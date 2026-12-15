@@ -6,9 +6,8 @@ unlocks it. The planned paid features are the AI lanes beyond
 bring-your-own-key extraction, the Team and Business connector packs, MCP
 webhooks for agent workflows, SSO and similar. The MCP server's read and write
 tools in `services/mcp` are Apache-2.0 and stay free. Nothing is gated yet.
-Everything outside `ee/` is Apache-2.0, a perpetual and irrevocable licence for
-each copy released under it; third-party dependencies keep their own licences
-(see `docs/licensing.md`).
+Everything outside `ee/` is Apache-2.0, and a release made under it stays under
+it; third-party dependencies keep their own licences (see `docs/licensing.md`).
 
 The code here is source-available under the HexProcure Commercial Licence (see
 `LICENSE`), licensor HEXENKRAFT s.r.o., Czech law. You can read it, modify it

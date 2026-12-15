@@ -20,7 +20,8 @@ hexprocure/                      public
                                  in services/mcp under Apache-2.0
   ee/
     LICENSE                      HexProcure Commercial Licence (source-available:
-                                 read, modify, contribute; production use needs a key)
+                                 read, modify, contribute; production use of a
+                                 paid feature needs a key)
                                  (version 1.0)
     README.md, features.ts       exist today: feature id to tier map, not yet used to
                                  gate anything
@@ -62,7 +63,7 @@ security reviewers like.
   self-host, and no hosting competitor is going to clone an SME P2P tool.
 - **`ee/`: HexProcure Commercial Licence**, modelled on the PostHog or Cal.com
   enterprise licence text: source visible, modification and contribution
-  allowed, production use requires a valid key, no removal of the key check.
+  allowed, production use of a paid feature requires a valid key, no removal of the key check.
 - **Trademark:** register or at least assert "HexProcure" in `TRADEMARK.md` (not
   yet in the repo) so forks cannot ship under the name.
 - **Contributions:** DCO sign-off for origin; the relicensing right for `ee/`
