@@ -42,17 +42,15 @@ export async function listUsers(): Promise<PublicUser[]> {
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Locks every active ADMIN row in id order, so two concurrent changes queue instead of both
- *  seeing the other admin as still active. The caller must still be one of them. */
-async function lockActiveAdmins(tx: Tx, actor: UserAdmin): Promise<Set<string>> {
+ *  seeing the other admin as still active. */
+async function lockActiveAdmins(tx: Tx): Promise<Set<string>> {
   const rows = await tx
     .select({ id: users.id })
     .from(users)
     .where(and(eq(users.role, "ADMIN"), isNull(users.deactivatedAt)))
     .orderBy(asc(users.id))
     .for("update");
-  const ids = new Set(rows.map((r) => r.id));
-  if (actor.role !== "ADMIN") throw new DomainError("FORBIDDEN", "Requires ADMIN role");
-  return ids;
+  return new Set(rows.map((r) => r.id));
 }
 
 function assertActorStillAdmin(admins: Set<string>, actor: UserAdmin) {
@@ -73,7 +71,7 @@ export async function createUser(
 
   try {
     return await db.transaction(async (tx) => {
-      assertActorStillAdmin(await lockActiveAdmins(tx, actor), actor);
+      assertActorStillAdmin(await lockActiveAdmins(tx), actor);
       const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
       if (existing) throw new DomainError("INVALID_STATE", "Email already registered");
       const [user] = await tx.insert(users).values({ name, email, role, passwordHash }).returning(PUBLIC);
@@ -102,7 +100,7 @@ export async function updateUser(actor: UserAdmin, id: string, changes: UserChan
   if (name === undefined && role === undefined && active === undefined) return bad("Nothing to change: send name, role or active");
 
   return db.transaction(async (tx) => {
-    const admins = await lockActiveAdmins(tx, actor);
+    const admins = await lockActiveAdmins(tx);
     const [target] = await tx.select(PUBLIC).from(users).where(eq(users.id, id)).for("update");
     if (!target) throw new DomainError("NOT_FOUND", "User not found");
 
