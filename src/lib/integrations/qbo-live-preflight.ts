@@ -23,3 +23,17 @@ export function qboLivePreflight(
     message: `QBO live smoke SKIPPED: missing env ${missing.join(", ")}`,
   };
 }
+
+export function isQboLiveRequired(value: string | undefined): boolean {
+  return value === "1" || value?.toLowerCase() === "true";
+}
+
+/** The smoke truncates its database, so only hexprocure_test* names are allowed. */
+export function isTestDatabaseUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    return /^\/hexprocure_test/.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}

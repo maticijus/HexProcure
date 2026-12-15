@@ -12,9 +12,9 @@ How to run the QuickBooks Online contract smoke (`tests/live/qbo-live.test.ts`) 
 | `QBO_LIVE_REFRESH_TOKEN` | Refresh token from the Playground "Get tokens" step | yes |
 | `INTEGRATION_ENC_KEY` | You generate it: `openssl rand -base64 32` | yes |
 | `QBO_SANDBOX` | Leave unset or `true`. `false` makes the smoke refuse to run | no |
-| `QBO_LIVE_REQUIRED` | Set `1` to turn a skip into a failure (CI, release checks) | no |
+| `QBO_LIVE_REQUIRED` | Set `1` or `true` to turn a skip into a failure (CI, release checks) | no |
 
-`DATABASE_URL` comes from `.env.test`. The smoke truncates that database, so it must be a test database.
+`DATABASE_URL` comes from `.env.test`, unless your shell already exports one (the shell wins). The smoke truncates that database, so it refuses to run unless the database name starts with `hexprocure_test`. A dev database URL in the shell fails the run before any query.
 
 ## 2. `.env.qbo-live` template
 
@@ -52,6 +52,7 @@ npm run test:qbo-live
 | Skip | `QBO live smoke SKIPPED: missing env <names joined by ", ">`, no database query | 0 |
 | Skip made a failure | Same names, with `QBO_LIVE_REQUIRED=1` | non-zero |
 | Refusal | `Refusing to run the smoke against live QBO` when `QBO_SANDBOX=false`, no HTTP call | non-zero |
+| Refusal | `Refusing to run the smoke: DATABASE_URL must name a hexprocure_test* database`, no query | non-zero |
 
 The smoke never prints a token and code never writes secrets to disk.
 

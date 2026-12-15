@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isQboLiveRequired, isTestDatabaseUrl, qboLivePreflight } from "./qbo-live-preflight";
+import {
+  isQboLiveRequired,
+  isTestDatabaseUrl,
+  qboLivePreflight,
+} from "./qbo-live-preflight";
 
 const FULL = {
   QBO_CLIENT_ID: "a",
@@ -42,9 +46,17 @@ describe("qboLivePreflight", () => {
 
 describe("isTestDatabaseUrl", () => {
   it("accepts hexprocure_test names only", () => {
-    expect(isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/hexprocure_test")).toBe(true);
-    expect(isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/hexprocure_test_hpnl_t3?sslmode=disable")).toBe(true);
-    expect(isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/hexprocure_dev")).toBe(false);
+    expect(
+      isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/hexprocure_test"),
+    ).toBe(true);
+    expect(
+      isTestDatabaseUrl(
+        "postgresql://u:p@127.0.0.1:5432/hexprocure_test_hpnl_t3?sslmode=disable",
+      ),
+    ).toBe(true);
+    expect(
+      isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/hexprocure_dev"),
+    ).toBe(false);
     expect(isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/")).toBe(false);
     expect(isTestDatabaseUrl(undefined)).toBe(false);
     expect(isTestDatabaseUrl("not a url")).toBe(false);
