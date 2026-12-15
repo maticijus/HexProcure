@@ -56,7 +56,7 @@ export async function login(
   }
   const [user] = await db.select().from(users).where(eq(users.email, email.toLowerCase()));
   const verified = verifyPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
-  if (!user?.passwordHash || !verified) {
+  if (!user?.passwordHash || !verified || user.deactivatedAt) {
     throw new DomainError("FORBIDDEN", "Invalid credentials");
   }
   await purgeExpiredSessions();

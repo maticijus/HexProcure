@@ -156,6 +156,9 @@ export const ROUTE_SCOPES: readonly RouteEntry[] = [
   R("POST", "/suppliers/:id/archive", "master-data:write"),
   R("POST", "/suppliers/import", "master-data:write"),
   R("POST", "/users/:id/sessions/revoke", null),
+  R("GET", "/users", null),
+  R("POST", "/users", null),
+  R("PATCH", "/users/:id", null),
 ];
 
 const segments = (path: string) => path.split("/").filter(Boolean);

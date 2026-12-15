@@ -189,7 +189,7 @@ export async function verifyApiToken(
   if (!row) return null;
 
   const [user] = await db.select().from(users).where(eq(users.id, row.userId));
-  if (!user) return null;
+  if (!user || user.deactivatedAt) return null;
 
   await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.id));
 
