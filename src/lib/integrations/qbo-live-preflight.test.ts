@@ -11,13 +11,24 @@ const FULL = {
 
 describe("qboLivePreflight", () => {
   it("runs when every name is set", () => {
-    expect(qboLivePreflight(FULL)).toEqual({ run: true, missing: [], message: "" });
+    expect(qboLivePreflight(FULL)).toEqual({
+      run: true,
+      missing: [],
+      message: "",
+    });
   });
 
   it("lists missing names in contract order and formats the skip message", () => {
-    const r = qboLivePreflight({ QBO_LIVE_REFRESH_TOKEN: "d", QBO_CLIENT_ID: "a" });
+    const r = qboLivePreflight({
+      QBO_LIVE_REFRESH_TOKEN: "d",
+      QBO_CLIENT_ID: "a",
+    });
     expect(r.run).toBe(false);
-    expect(r.missing).toEqual(["QBO_CLIENT_SECRET", "QBO_LIVE_REALM_ID", "INTEGRATION_ENC_KEY"]);
+    expect(r.missing).toEqual([
+      "QBO_CLIENT_SECRET",
+      "QBO_LIVE_REALM_ID",
+      "INTEGRATION_ENC_KEY",
+    ]);
     expect(r.message).toBe(
       "QBO live smoke SKIPPED: missing env QBO_CLIENT_SECRET, QBO_LIVE_REALM_ID, INTEGRATION_ENC_KEY",
     );
