@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { qboLivePreflight } from "./qbo-live-preflight";
+import { isQboLiveRequired, isTestDatabaseUrl, qboLivePreflight } from "./qbo-live-preflight";
 
 const FULL = {
   QBO_CLIENT_ID: "a",
@@ -37,5 +37,27 @@ describe("qboLivePreflight", () => {
   it("treats empty strings as missing", () => {
     const r = qboLivePreflight({ ...FULL, QBO_CLIENT_ID: "" });
     expect(r.missing).toEqual(["QBO_CLIENT_ID"]);
+  });
+});
+
+describe("isTestDatabaseUrl", () => {
+  it("accepts hexprocure_test names only", () => {
+    expect(isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/hexprocure_test")).toBe(true);
+    expect(isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/hexprocure_test_hpnl_t3?sslmode=disable")).toBe(true);
+    expect(isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/hexprocure_dev")).toBe(false);
+    expect(isTestDatabaseUrl("postgresql://u:p@127.0.0.1:5432/")).toBe(false);
+    expect(isTestDatabaseUrl(undefined)).toBe(false);
+    expect(isTestDatabaseUrl("not a url")).toBe(false);
+  });
+});
+
+describe("isQboLiveRequired", () => {
+  it("accepts 1 and true, rejects unset and 0", () => {
+    expect(isQboLiveRequired("1")).toBe(true);
+    expect(isQboLiveRequired("true")).toBe(true);
+    expect(isQboLiveRequired("TRUE")).toBe(true);
+    expect(isQboLiveRequired(undefined)).toBe(false);
+    expect(isQboLiveRequired("0")).toBe(false);
+    expect(isQboLiveRequired("")).toBe(false);
   });
 });
