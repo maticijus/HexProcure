@@ -141,7 +141,8 @@ INTEGRATION_ENC_KEY=                  # openssl rand -base64 32
   (injected fetch, same pattern as webhook/OCR tests): happy path, rotating refresh,
   401→REVOKED, idempotent double-dispatch.
 - Contract smoke (manual, gated): with real sandbox credentials,
-  `SKIP_QBO_LIVE !== true npm run test:qbo-live` exercises sandbox end-to-end.
+  `npm run test:qbo-live` exercises sandbox end-to-end. Without them it skips with a
+  printed reason; see `docs/qbo-live-runbook.md`.
 
 ## 9. Acceptance criteria
 
@@ -189,25 +190,22 @@ connection `EXPIRED` and notifies once, instead of failing on every dispatch.
 
 ### Live contract smoke (criterion 2, real sandbox)
 
-Not part of `npm test` or `npx vitest run`. One command, run once credentials exist:
+Not part of `npm test` or `npx vitest run`. Setup, env contract and run steps are in
+`docs/qbo-live-runbook.md`. In short:
 
 ```bash
-QBO_CLIENT_ID=... QBO_CLIENT_SECRET=... QBO_SANDBOX=true \
-INTEGRATION_ENC_KEY="$(openssl rand -base64 32)" \
-QBO_LIVE_REALM_ID=<sandbox company id> QBO_LIVE_REFRESH_TOKEN=<sandbox refresh token> \
 npm run test:qbo-live
 ```
 
-Optional: `QBO_LIVE_VENDOR_ID` (defaults to `1`). Obtain the realm id and refresh token
-from the Intuit developer account (app keys, then the OAuth 2.0 Playground against
-the sandbox company). It runs against the `hexprocure_test` database from `.env.test`
-and refuses to run with `QBO_SANDBOX=false`. A missing variable fails the run; it is
-never skipped.
+Behaviour: if any of `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`, `QBO_LIVE_REALM_ID`,
+`QBO_LIVE_REFRESH_TOKEN`, `INTEGRATION_ENC_KEY` is unset, the suite is skipped, prints
+`QBO live smoke SKIPPED: missing env <names>` and exits 0 without a database query.
+`QBO_LIVE_REQUIRED=1` turns that skip into a failure naming the same variables.
+`QBO_SANDBOX=false` is always a failure. The run uses the `hexprocure_test` database from
+`.env.test` and truncates it.
 
-Known risk for the first live run: the PO mapper emits `VendorRef` as
-`{ "value": <supplier>, "name": <supplier> }` (`src/lib/integrations/qbo.ts`), where
-`<supplier>` is the HexProcure supplier name from the event payload
-(`src/lib/services/p2p/purchase-orders.ts`), while the QBO API expects the vendor id
-in `value`. The stubbed tests cannot see this; the first live run is expected to
-confirm or correct it.
-
+Vendor handling: the connector resolves the QBO vendor id by name lookup (create if
+absent) and stores it in `qbo_sync_map` (`resolveVendorId` in
+`src/lib/integrations/qbo-connector.ts`), then passes that id to the mapper. The earlier
+VendorRef risk (supplier name sent as `VendorRef.value`) no longer applies and is removed.
+The old optional vendor-id variable of the smoke is gone: no code read it.
