@@ -4,6 +4,8 @@
 
 Open-source procure-to-pay for small and mid-sized businesses: RFQ quote comparison, requisitions, rule-based approvals, purchase orders, goods receipt and invoice matching, with budget control, ERP/AP integrations and AI-assisted invoice intake.
 
+**Website:** [hexenkraft.cz/hexprocure.html](https://hexenkraft.cz/hexprocure.html), with screenshots and the short version of this page.
+
 **Demo:** [3:25 walkthrough on YouTube](https://youtu.be/84E99d2E-c0) ([download](https://github.com/maticijus/hexprocure/releases/tag/demo-2026-12-08)). Also in [Pirate English](https://youtu.be/w3DTe2ZTqLc), the same app in another locale pack.
 
 **Status:** v0.1.0. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
