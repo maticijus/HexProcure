@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeEach, afterAll } from "vitest";
+import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { auditEvents, sessions, users } from "@/lib/db/schema";
+import { apiTokens, auditEvents, sessions, users } from "@/lib/db/schema";
 import { truncateAll } from "@/lib/testing/seed";
 import { hashPassword } from "@/lib/auth";
 import { createApiToken, verifyApiToken } from "./api-tokens";
@@ -11,7 +11,7 @@ import { createUser, deactivateUser, listUsers, reactivateUser, updateUser } fro
 
 type Role = "REQUESTER" | "MANAGER" | "FINANCE" | "ADMIN";
 
-async function mk(role: Role, name = role) {
+async function mk(role: Role, name: string = role) {
   const [u] = await db
     .insert(users)
     .values({ name, email: `${name.toLowerCase()}-${crypto.randomUUID()}@hex.test`, role, passwordHash: hashPassword("password123") })
@@ -221,5 +221,79 @@ describe("last active ADMIN", () => {
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const admins = await db.select().from(users).where(eq(users.role, "ADMIN"));
     expect(admins.filter((u) => u.deactivatedAt === null)).toHaveLength(1);
+  });
+});
+
+describe("tokens an ADMIN minted for another owner", () => {
+  const mint = (minter: { id: string }, owner: { id: string }) =>
+    createApiToken({ name: "t", userId: owner.id, createdBy: minter.id, scopes: ["requisitions:read"] });
+
+  it("deactivation revokes them in the same call and audits the count, but keeps the user's own tokens restorable", async () => {
+    const admin = await mk("ADMIN");
+    const leaver = await mk("ADMIN");
+    const owner = await mk("MANAGER");
+    const forOther = await mint(leaver, owner);
+    const own = await createApiToken({ name: "own", userId: leaver.id, createdBy: leaver.id, scopes: ["requisitions:read"] });
+    const byOtherAdmin = await mint(admin, owner);
+
+    await deactivateUser(admin, leaver.id);
+
+    expect(await verifyApiToken(forOther.plaintext)).toBeNull();
+    expect(await verifyApiToken(byOtherAdmin.plaintext)).not.toBeNull();
+    const [row] = await db.select().from(apiTokens).where(eq(apiTokens.id, forOther.id));
+    expect(row.revokedAt).not.toBeNull();
+    const [ownRow] = await db.select().from(apiTokens).where(eq(apiTokens.id, own.id));
+    expect(ownRow.revokedAt).toBeNull();
+    const [event] = await db.select().from(auditEvents).where(eq(auditEvents.action, "API_TOKENS_REVOKED"));
+    expect(event).toMatchObject({ entityId: leaver.id, actorUserId: admin.id });
+    expect(event.payload).toMatchObject({ count: 1 });
+  });
+
+  it("demotion from ADMIN revokes them, a role change that keeps ADMIN does not", async () => {
+    const admin = await mk("ADMIN");
+    const other = await mk("ADMIN");
+    const owner = await mk("MANAGER");
+    const token = await mint(other, owner);
+    await updateUser(admin, other.id, { name: "Renamed" });
+    expect(await verifyApiToken(token.plaintext)).not.toBeNull();
+    await updateUser(admin, other.id, { role: "FINANCE" });
+    expect(await verifyApiToken(token.plaintext)).toBeNull();
+  });
+});
+
+describe("no-op and name changes", () => {
+  it("a PATCH that changes nothing returns the user and writes no audit row", async () => {
+    const admin = await mk("ADMIN");
+    const target = await mk("MANAGER", "Same");
+    const result = await updateUser(admin, target.id, { role: "MANAGER", name: target.name });
+    expect(result).toMatchObject({ id: target.id, role: "MANAGER", name: target.name });
+    expect(await db.select().from(auditEvents)).toHaveLength(0);
+  });
+
+  it("a name change is audited with the old and new name", async () => {
+    const admin = await mk("ADMIN");
+    const target = await mk("MANAGER", "Before");
+    await updateUser(admin, target.id, { name: "CFO" });
+    const [event] = await db.select().from(auditEvents).where(eq(auditEvents.action, "USER_RENAMED"));
+    expect(event).toMatchObject({ entityId: target.id, actorUserId: admin.id });
+    expect(event.payload).toMatchObject({ from: "Before", to: "CFO" });
+  });
+});
+
+describe("create errors never carry the password hash", () => {
+  const ok = { name: "A", email: "a@hex.test", role: "REQUESTER", password: "longenough" };
+
+  it("rejects an email with a control character or more than 254 characters before it reaches the database", async () => {
+    const admin = await mk("ADMIN");
+    expect((await fails(createUser(admin, { ...ok, email: "a@b.c\u0000d" })))?.code).toBe("VALIDATION");
+    expect((await fails(createUser(admin, { ...ok, email: `${"a".repeat(250)}@hex.test` })))?.code).toBe("VALIDATION");
+  });
+
+  it("turns an unexpected database error into a message without the query parameters", async () => {
+    const admin = await mk("ADMIN");
+    const spy = vi.spyOn(db, "transaction").mockRejectedValueOnce(new Error('insert into "users" params: scrypt$secret-hash'));
+    const err = await fails(createUser(admin, ok));
+    spy.mockRestore();
+    expect(err?.message).not.toMatch(/secret-hash|scrypt|params/);
   });
 });

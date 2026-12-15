@@ -88,6 +88,14 @@ describe("/api/v1/users", () => {
     expect((await patch(apiRequest(admin, "PATCH", {}), idParams(crypto.randomUUID()))).status).toBe(400);
   });
 
+  it("a PATCH that changes nothing answers 200, not 500", async () => {
+    const admin = await sessionCookie("ADMIN");
+    const user = await (await create(apiRequest(admin, "POST", body))).json();
+    const res = await patch(apiRequest(admin, "PATCH", { role: "MANAGER" }), idParams(user.id));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ role: "MANAGER" });
+  });
+
   it("a deactivated user's existing session is rejected on the API", async () => {
     const admin = await sessionCookie("ADMIN");
     const manager = await sessionCookie("MANAGER");
