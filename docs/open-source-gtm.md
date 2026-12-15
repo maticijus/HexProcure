@@ -15,21 +15,23 @@ hexprocure/                      public
   LICENSE                        Apache-2.0, applies to everything outside ee/
   src/, services/, drizzle/      Community tier: full P2P loop, OCR, CSV, webhooks,
                                  email, BYOK lane 1, QBO connector (exists today).
-                                 Planned, not in the repo: Xero connector,
-                                 read-only MCP server
+                                 Planned, not in the repo: Xero connector.
+                                 The MCP server (read and write tools) exists
+                                 in services/mcp under Apache-2.0
   ee/
     LICENSE                      HexProcure Commercial Licence (source-available:
-                                 read, modify, contribute; production use needs a key)
-                                 (draft for legal review)
+                                 read, modify, contribute; production use of a
+                                 paid feature needs a key)
+                                 (version 1.0)
     README.md, features.ts       exist today: feature id to tier map, not yet used to
                                  gate anything
     ai/                          planned: lanes 2 to 7
     connectors/                  planned: Team and Business connector packs, McpConnector
-    mcp-write/                   planned: write tools for the HexProcure MCP server
+    mcp-webhooks/                planned: webhooks for agent workflows (business)
     sso/, audit-export/          planned
-  src/lib/license.ts             verifies a signed licence (Ed25519; the public key is
-                                 read from HEXPROCURE_LICENSE_PUBLIC_KEY); returns the
-                                 tier and limits
+  src/lib/license.ts             verifies a signed licence (Ed25519; the Licensor's
+                                 public key is pinned in the file); returns the
+                                 tier, licensee and expiry
 
 hexprocure-cloud/                private
   licence issuer (private key), billing (Stripe), tenant provisioning,
@@ -61,18 +63,19 @@ security reviewers like.
   self-host, and no hosting competitor is going to clone an SME P2P tool.
 - **`ee/`: HexProcure Commercial Licence**, modelled on the PostHog or Cal.com
   enterprise licence text: source visible, modification and contribution
-  allowed, production use requires a valid key, no removal of the key check.
+  allowed, production use of a paid feature requires a valid key, no removal of the key check.
 - **Trademark:** register or at least assert "HexProcure" in `TRADEMARK.md` (not
   yet in the repo) so forks cannot ship under the name.
-- **Contributions:** a lightweight CLA or DCO sign-off so `ee/` contributions
-  can be relicensed. DCO is enough.
+- **Contributions:** DCO sign-off for origin; the relicensing right for `ee/`
+  contributions comes from section 7 of `ee/LICENSE`.
 
 ## 4. Licence mechanics
 
 - `src/lib/license.ts` verifies a signed JWT (Ed25519) offline, reads
-  `tier`, `expiresAt`, `aiDocsPerMonth`, `connectors[]`. Public key in the
-  `HEXPROCURE_LICENSE_PUBLIC_KEY` env var (not committed), private key only in
-  `hexprocure-cloud`. `scripts/license-sign.ts` signs test tokens.
+  `tier`, `licensee`, `exp`. The Licensor's public key is pinned in that file;
+  the private key is held offline by the Licensor, encrypted at rest, and is never committed.
+  `scripts/license-sign.ts` signs tokens, `scripts/license-keygen.ts` and
+  `scripts/license-key-encrypt.ts` manage the key.
 - `HEXPROCURE_LICENSE` env var carries the token. Absent or invalid means
   Community: the app runs and nothing crashes. Planned, not built: `ee/` features
   rendering as locked with an upgrade link (no feature is gated yet;
@@ -82,7 +85,7 @@ security reviewers like.
   include `ee/` locked.
 - Planned: usage counters (AI documents) in the existing `llm_usage` table (it
   exists and logs every LLM call), so the cap is enforced where the cost is
-  incurred. `aiDocsPerMonth` is parsed from the licence but not enforced.
+  incurred. The token carries no usage limit today; one is added with the meter.
 
 ## 5. Before the repo earns traffic: hygiene
 
@@ -129,8 +132,10 @@ In priority order, each a small pull request:
 
 - **Decided 2026-12-04 by the founder:** the core moves from MIT to Apache-2.0, for the NOTICE attribution that forks carry forward and the patent grant. `ee/` keeps its commercial licence. See `docs/licensing.md`.
 
+- **Published 2026-12-15:** `ee/LICENSE` is the HexProcure Commercial Licence, version 1.0 (Licensor HEXENKRAFT s.r.o., Czech law). The Licensor's public key is pinned in `src/lib/license.ts`; `HEXPROCURE_LICENSE_PUBLIC_KEY` is no longer read. Still no paid feature code, and nothing is gated.
+
 Still open:
 
-- `ee/` licence text: `ee/LICENSE` is a draft for legal review; adapt PostHog's or Cal.com's, or have counsel draft the final one.
+- A Czech advokát read of `ee/LICENSE` before the first paid key is issued.
 - Name of the private repo and whether it sits under HEXENKRAFT's GitHub org.
 - DCO versus CLA for contributions: DCO kept, no CLA (2026-12-04, see `docs/licensing.md`).

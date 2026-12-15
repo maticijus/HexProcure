@@ -3,6 +3,22 @@
 All notable changes to HexProcure are documented here, grouped loosely per
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Licence
+
+- `ee/LICENSE` is now the HexProcure Commercial Licence, version 1.0, effective
+  15 December 2026 (Licensor HEXENKRAFT s.r.o., Czech law). It replaces the
+  draft text. No feature is gated yet.
+- The Licensor's public key is pinned in `src/lib/license.ts`.
+  `HEXPROCURE_LICENSE_PUBLIC_KEY` is no longer read; remove it from your
+  environment.
+- `ee/features.ts`: the planned paid feature `mcp-write-tools` (team) is
+  replaced by `mcp-agent-webhooks` (business). The MCP read and write tools in
+  `services/mcp` are Apache-2.0 and stay free.
+- `GET /api/v1/license` returns a status (`none`, `invalid`, `expired`,
+  `active`) next to the tier.
+
 ## [0.2.0] - 2026-12-15
 
 Sourcing, contracts, categories and agent access on top of the procure-to-pay

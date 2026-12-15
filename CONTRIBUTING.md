@@ -23,6 +23,10 @@ Fix a missed sign-off with `git commit --amend -s` or `git rebase --signoff`.
 Code outside `ee/` is contributed under the Apache License, Version 2.0 in
 `LICENSE`: under its section 5, a contribution you submit is licensed on the
 same terms, with no additional terms or conditions.
-Contributions to `ee/` are accepted under the HexProcure Commercial Licence in
-`ee/LICENSE`. By sending a contribution to `ee/` you confirm you have the right
-to grant the rights in section 6 of `ee/LICENSE`.
+A contribution to `ee/` is made under section 7 of the HexProcure Commercial
+Licence in `ee/LICENSE`: a non-exclusive, sublicensable licence to
+HEXENKRAFT s.r.o., which may also make the contribution available under
+other terms. For a file in `ee/`, the "licence indicated in the file" in
+the DCO text is that licence, which is not an open source licence. The DCO
+sign-off certifies origin; by sending the contribution you also confirm you
+hold the rights needed to grant the section 7 licence.

@@ -1,10 +1,14 @@
+// SPDX-License-Identifier: LicenseRef-HexProcure-Commercial
+// Copyright (c) 2026 HEXENKRAFT s.r.o. See ee/LICENSE.
 import { describe, expect, it } from "vitest";
 import { FEATURES, featureTier, isFeatureEnabled } from "./features";
 import type { License, Tier } from "@/lib/license";
 
-const lic = (tier: Tier): License => ({ tier, licensee: "t", expiresAt: "", aiDocsPerMonth: 0, connectors: [] });
+const lic = (tier: Tier): License => ({ tier, licensee: "t", expiresAt: "" });
 
 describe("ee features", () => {
+  // ee/LICENSE section 1 pins a Feature's Tier to the release named in the Order.
+  // Moving a feature to a higher tier here shrinks existing keys: change this map only in a new major release.
   it("maps every feature to its minimum tier", () => {
     expect(FEATURES).toEqual({
       "ai-triage": "team",
@@ -15,7 +19,7 @@ describe("ee features", () => {
       "supplier-screening-full": "business",
       "connectors-team-pack": "team",
       "connectors-business-pack": "business",
-      "mcp-write-tools": "team",
+      "mcp-agent-webhooks": "business",
       sso: "business",
       "multi-currency": "team",
     });

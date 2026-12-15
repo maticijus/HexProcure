@@ -16,7 +16,8 @@
     "test:e2e:pirate": "E2E_LOCALE=pirate playwright test",
     "mcp:test": "npm --prefix services/mcp test",
     "license:keygen": "tsx scripts/license-keygen.ts",
-    "license:sign": "tsx scripts/license-sign.ts"
+    "license:sign": "tsx scripts/license-sign.ts",
+    "license:encrypt": "tsx scripts/license-key-encrypt.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.135.0",

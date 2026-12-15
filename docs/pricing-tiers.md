@@ -32,7 +32,7 @@ below is a proposal for the founder to confirm; market benchmarks are in section
 | AI lane 6: supplier screening (VIES, GLEIF, OpenSanctions) | no | VAT validation only | full screening with evidence PDFs |
 | AI lane 7: anomaly flags for approvers | no | no | included |
 | ERP connectors | built: CSV export, email, signed webhooks, QuickBooks Online (self-configured) | built: the same four, with HexProcure support; planned: Xero, Sage, Pohoda, DATEV export | planned: Team pack plus Business Central, NetSuite, Odoo, SAP Business One |
-| HexProcure MCP server (planned, see `erp-integration-route.md`; no code yet) | read-only tools | read and write tools | read and write plus webhooks for agent workflows |
+| HexProcure MCP server (`services/mcp`, Apache-2.0; read and write tools shipped in HexProcure v0.2.0) | read and write tools | read and write tools | read and write tools, plus webhooks for agent workflows (planned) |
 | Multi-currency display | no | yes | yes |
 | SSO (OIDC) | no | no | yes |
 | Session revocation, token scopes and expiry | basic | yes | yes |

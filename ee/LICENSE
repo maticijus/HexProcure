@@ -1,73 +1,271 @@
-HexProcure Commercial Licence (Draft for legal review)
+HexProcure Commercial Licence
+Version 1.0, effective 15 December 2026
+Abbreviation: LicenseRef-HexProcure-Commercial
 
 Copyright (c) 2026 HEXENKRAFT s.r.o. All rights reserved.
 
-This licence applies to every file in the ee/ directory of the HexProcure
-repository and to nothing else. All files outside ee/ are licensed under the
-Apache License, Version 2.0 in the root LICENSE file; third-party
-dependencies keep their own licences (see docs/licensing.md).
+Licensor: HEXENKRAFT s.r.o., company ID (IČO) 296 65 931, registered seat V
+zahradách 2462/31, Libeň, 180 00 Praha 8, Czech Republic, registered in the
+Commercial Register kept by the Municipal Court in Prague, Section C, Insert
+450419 ("Licensor").
+
+This licence covers every file in the ee/ directory of the HexProcure
+repository and nothing else. Files outside ee/ are licensed under the Apache
+License, Version 2.0 in the root LICENSE file; third-party dependencies keep
+their own licences (see docs/licensing.md). This directory is source-available,
+not open source. Third-party components in the Software remain under the
+licence given by their owner.
 
 1. Definitions
 
-"Software" means the files in the ee/ directory and any copy or modification
-of them. "Licence Key" means a signed token issued by the Licensor and verified
-by the check in src/lib/license.ts. "Licensor" means HEXENKRAFT s.r.o.
+"Software" means the files in the ee/ directory of the HexProcure repository,
+in source or object form, and any copy, modification or derivative work of
+them. "Feature" means a feature id listed in the feature map in ee/features.ts
+in the release named in Your Order or, if none is named, in the latest release
+at the Order date. "Tier" means the team or business tier named in that map;
+the business Tier covers every team Feature. "Licence Key" means a signed
+token issued by the Licensor that names a Tier, You as licensee and a validity
+period; it is valid while a Licence Check that is not a defeated Licence Check
+accepts it and the Licensor has not revoked it under section 8. "Licence
+Check" means the code in the HexProcure repository that verifies a Licence
+Key. "Order" means the order that You sign or confirm in writing, including by
+electronic means, against the Licensor's quote, that identifies You and under
+which the Licensor issues a Licence Key. "Production Use" means any use of the
+Software other than evaluation, development, testing or contribution,
+including use for Your own operations or for Your customers. Running
+HexProcure with every paid Feature off is not Production Use of the Software
+and needs no Licence Key. "You" means the person who accepts this licence; for
+Production Use, "You" means the legal entity, public body, non-profit
+organisation or entrepreneur named in the Order, and the individual who signs
+the Order confirms that they can bind it and is not the licensee. "Affiliate"
+means an entity that controls You, that You control, or that is under common
+control with You, where control means more than half of the voting rights;
+Affiliates named in the Order may use the Licence Key as You. Use of the
+Software by a contractor only to operate it for You or a named Affiliate is
+Your use.
 
-2. Grant to view, modify and contribute
+2. Who may accept this licence, and how
 
-You may view, copy and modify the Software, and you may send contributions to
-the Licensor, for the purposes of evaluation, development, testing and
-contribution. This grant needs no Licence Key.
+The free grant in section 3 and the contribution licence in section 7 are open
+to any person. Production Use under section 4 is offered to legal entities,
+public bodies, non-profit organisations, and entrepreneurs within the meaning
+of Sections 420(1) and 421 of Act No. 89/2012 Coll., the Czech Civil Code. It
+is not offered to consumers. By copying, modifying or using the Software You
+accept this licence; where You act for an organisation, You confirm that You
+are authorised to bind it. This is an offer to an indeterminate circle of
+persons that is accepted by that conduct, without notice to the Licensor
+(Section 2373 of the Civil Code). The licence for Production Use is concluded
+through Your Order, as section 4 describes. If You are a consumer, sections 8,
+9, 10 and 11 apply only to the extent the mandatory law of Your habitual
+residence allows.
 
-3. Production use needs a licence key
+3. Free grant: view, modify, test and contribute
 
-You may use the Software in production only while you hold a valid Licence Key
-for the tier that covers the feature you use. "Production" means any use that
-is not evaluation, development or testing, including use for your own business
-or for your customers. A Licence Key is personal to its licensee and may not be
-shared or resold.
+The Licensor grants You a non-exclusive, territorially unlimited, free of
+charge licence to view, copy, modify and test the Software, to distribute it
+and make it available to the public as section 6 permits, to publish patches
+to it, and to send contributions to the Licensor, for the purposes of
+evaluation, development, testing and contribution. This grant needs no Licence
+Key and carries no remuneration. It lasts for the whole duration of the
+economic rights to the Software unless it ends under section 8. For as long as
+a licence under this section or section 4 is in force, the Licensor also
+grants You a licence under patent claims it can license that are necessarily
+infringed by using the Software as the Licensor provides it, for that use
+only; this patent licence ends if You sue the Licensor for patent infringement
+relating to the Software. This licence gives You no rights other than those it
+states.
 
-4. No circumvention
+4. Production Use needs a Licence Key
 
-You may not remove, disable, weaken or work around the licence check, the
-feature tier map, or any notice that identifies the Software as licensed. You
-may not generate, forge or modify a Licence Key.
+For the validity period of Your Licence Key, the Licensor grants You a
+non-exclusive licence to install, run and back up the Software on Your own
+systems, including failover systems, for Production Use of each Feature that
+Your Tier covers, within the limits stated in the Licence Key and the Order.
+You obtain a Licence Key through an Order that identifies You. By placing the
+Order You accept this licence, including sections 8, 9, 10 and 11, expressly
+and in writing. The remuneration for Production Use is the fee stated in the
+Order. A numeric or named limit in the Licence Key binds You only if the Order
+states what is counted, the period and the fee if You go over; going over such
+a limit is a contract matter under the Order and not copyright infringement.
+On request the Licensor issues, once per organisation, a free trial Licence
+Key valid for up to 30 days that allows Production Use of the Tier it names
+for evaluation. No Order is needed for a trial. For a trial, sections 9 and 10
+apply as they apply to the free grant, and the trial ends when the trial
+Licence Key expires. A trial on live data outside a trial Licence Key is
+Production Use. A Licence Key is issued to the licensee named in it and may
+not be shared, lent, resold or offered to third parties other than named
+Affiliates and contractors as section 1 describes. It passes to a legal
+successor, or with a transfer of Your business or part of it, only with the
+Licensor's written consent (Sections 2365 and 2383 of the Civil Code), which
+the Licensor will not refuse unless the successor would offer the Software as
+a hosted service or fees are unpaid. Production Use with no Licence Key where
+You have never held one, or with a forged Licence Key, is not licensed and
+infringes the Licensor's copyright; section 10 does not limit the Licensor's
+claims for such use. Use during a stop period under section 8, and between
+expiry of a Licence Key and the Licensor's notice, only to stop and to export
+Your data, is allowed and is not infringement.
 
-5. No redistribution as a standalone product
+5. No circumvention
 
-You may not sell, sublicense or distribute the Software, or a product that
-substantially consists of it, as a standalone offering or as part of a
-competing hosted service. You may distribute copies that keep this licence and
-all notices intact, such as a fork made for contribution.
+A "defeated Licence Check" is a Licence Check that has been moved, changed,
+disabled, weakened or worked around, or that verifies a Licence Key against a
+public key that the Licensor has not published in the HexProcure repository.
+You may not make Production Use of the Software together with a defeated
+Licence Check, and in Production Use You may not remove or obscure any
+functionality in the Software that the Licence Key protects. You may not
+generate, forge, modify or extend a Licence Key. You may test the Licence
+Check, including in a security assessment, on a system that is not in
+Production Use. You may not remove or obscure a notice that identifies the
+Software as licensed. Nothing in this licence restricts a right that the law
+grants a lawful user of a computer program and that cannot be narrowed by
+agreement, such as error correction, a backup copy, study of the program's
+principles and decompilation for interoperability under Section 66(1) and (6)
+of Act No. 121/2000 Coll., the Czech Copyright Act.
 
-6. Contributions
+6. Redistribution, notices and trademarks
 
-Contributions to ee/ are accepted under this licence. By sending a
-contribution you confirm you have the right to grant the rights in this
-section and grant the Licensor the right to use, relicense and
-distribute it as part of the Software.
+You may not sell, sublicense, rent or distribute the Software, or a product or
+service of which the Software is the main thing being sold, as a standalone
+offering. You may not let a third party, other than a named Affiliate, use the
+Software as a customer of a hosted or managed service that You sell, and You
+may not offer a service whose main function the Software provides to third
+parties in that way. You may run the Software on systems a contractor operates
+for You, and You may use it to carry out procurement for Your own business, for
+named Affiliates and for Your customers, as long as Your customers do not
+themselves access or use the Software. You may distribute copies that keep this
+licence and all notices intact, such as a fork made for contribution or an
+internal copy for Your own deployment. You must ensure that anyone who gets a
+copy from You also gets a copy of these terms. If You modify the Software, You
+must state in modified copies that You have modified it. This licence gives You
+no right to use the names HexProcure or HEXENKRAFT, or their logos, except to
+state where the Software comes from.
 
-7. Termination
+7. Contributions
 
-This licence ends automatically if you breach it. On termination you must stop
-production use of the Software and delete your copies used in production. The
-Licensor may revoke a Licence Key for non-payment or breach. Sections 4, 5, 8
-and 9 survive termination.
+If You send a contribution to the Licensor for inclusion in the Software, You
+grant the Licensor a non-exclusive, irrevocable, territorially unlimited, free
+of charge licence to use that contribution in all known ways of use, for the
+whole duration of the economic rights to it. This includes the right to
+modify, combine and distribute the contribution, to grant sublicences, and to
+make it available to third parties under this licence or under other terms.
+The licence is irrevocable and lasts for the whole duration of the economic
+rights because each contribution becomes part of a published code base that
+others rely on, which is a serious reason within Section 2000 of the Civil
+Code. You keep the copyright in Your contribution and in any modification You
+do not send to the Licensor. Your moral rights are not waived; You consent to
+changes to the contribution and to its publication with or without Your name
+(Section 11(1) to (3) of the Copyright Act). The Developer Certificate of
+Origin in CONTRIBUTING.md certifies origin; for a file in ee/, the licence
+indicated in the file is this licence, which is not an open source licence. By
+sending the contribution You confirm that You hold the rights needed to grant
+this licence. A public fork that is not sent to the Licensor is not a
+contribution.
 
-8. No warranty
+8. Term and termination
 
-The Software is provided "as is", without warranty of any kind, express or
-implied, including merchantability, fitness for a particular purpose and
-non-infringement.
+This licence runs until terminated. It ends automatically if You generate,
+forge, modify or extend a Licence Key. If You make Production Use and have
+never held a Licence Key, or make Production Use together with a defeated
+Licence Check, You must stop that Production Use within 14 days after the
+Licensor's written notice; if You do not, the Licensor may withdraw from this
+licence by notice. If Your Licence Key expires, or You use a Feature outside
+the Tier that covers it, You must stop that use within 14 days after the
+Licensor's written notice; if You do not, the Licensor may withdraw from
+section 4 and the Order by notice, and the free grant in section 3 continues.
+The 14 days after notice under this section are the stop period. For any other
+breach, the Licensor may, if You do not cure the breach within 30 days after
+the Licensor's written notice, withdraw from this licence by notice, which
+also revokes the Licence Key, and You must stop Production Use within 14 days
+after that notice. The Licensor may also, if You fail to pay an undisputed fee
+in the Order within 30 days after a written reminder, withdraw from section 4
+and the Order by notice, which also revokes the Licence Key, and You must stop
+Production Use within 14 days after that notice; the free grant in section 3
+continues. Withdrawal has effect only for the future. On termination of
+Production Use You stop Production Use and keep Your data. You may keep one
+copy of the Software for 90 days to export Your data, and for longer where the
+law requires You to keep records, and You may use that copy only to read those
+records. Fees for the period before termination are not refunded where
+termination follows Your breach; fees prepaid for the period after termination
+are refunded. Sections 1, 5, 7, 9, 10, 11 and 12, the sentence of section 2
+about consumers, the prohibitions, notice duties and trademark sentence in
+section 6, and the rights and duties in this section survive termination.
 
-9. Limitation of liability
+9. Warranty and defects
 
-To the extent the law allows, the Licensor is not liable for any indirect or
-consequential loss, or for any claim in excess of the fees you paid in the
-twelve months before the claim arose.
+The Software is provided "as is". The Licensor gives no warranty of
+merchantability, fitness for a particular purpose, non-infringement,
+uninterrupted or error-free operation, or that Your own procurement process
+meets the laws that apply to You. Under the free grant in section 3 You have
+no rights from defective performance beyond those that mandatory law attaches
+to gratuitous performance. For Production Use, You waive in Your Order, to the
+extent Section 1916(2) of the Civil Code permits, Your rights from defective
+performance, including those under Sections 2389c and 2389d of the Civil Code,
+except the rights in the next two sentences. The Licensor will offer a
+correction of a security defect in the Software within 30 days after Your
+written notice, and a correction of any other material defect within a
+reasonable time. If it does not, You may claim a proportionate refund of the
+fee for the affected period. The Licensor has no other duty to supply updates.
 
-10. General
+10. Limitation of liability
 
-This licence is the whole agreement about the Software. If a part is
-unenforceable, the rest stays in force. Questions and licence keys:
-licensing@hexprocure.dev (placeholder, founder confirms).
+To the extent permitted by law, the Licensor's total liability arising out of
+or in connection with the Software is limited to the fees You paid to the
+Licensor for the Software in the twelve months before the event giving rise to
+the claim. The Licensor is not liable for indirect, incidental or
+consequential loss, lost profits, loss of data, fines or regulatory penalties.
+The cap, and the exclusion of loss of data and of fines, do not apply to a
+claim that the Software as the Licensor provided it infringes a third party's
+copyright or trade secret, or to a fine caused by a defect the Licensor
+confirmed and did not correct under section 9; for those claims the Licensor's
+total liability is limited to twice the fees You paid in the twelve months
+before the event giving rise to the claim. The Order may require the Licensor
+to defend an infringement claim. Nothing in this licence limits liability that
+cannot be limited by law, in particular for harm caused intentionally or by
+gross negligence, harm to a person's natural rights, or harm to a weaker party
+(Section 2898 of the Civil Code).
+
+11. Governing law and courts
+
+This licence and any dispute arising out of it are governed by the laws of the
+Czech Republic, excluding its conflict of law rules. The United Nations
+Convention on Contracts for the International Sale of Goods does not apply.
+For Production Use, the courts of the Czech Republic have exclusive
+jurisdiction, and the court with local jurisdiction for the Licensor's
+registered seat decides, as agreed in Your Order. The Order may instead name
+an arbitral institution seated in the Czech Republic. If You are a consumer,
+the courts that the law of Your habitual residence makes competent decide.
+This licence is written in English and the English text governs.
+
+12. General
+
+This licence, together with the Order under which a Licence Key was issued, is
+the whole agreement about the Software. The Order may add support terms, named
+Affiliates, limits, a data-processing arrangement, an intellectual-property
+indemnity and, where You are a public body, the clauses that public
+procurement law requires; if the Order and this licence conflict, the Order
+prevails, and Czech law under section 11 still governs. If a part is
+unenforceable, the rest stays in force and the unenforceable part is replaced
+by the valid rule that comes closest to its purpose. Where You are an
+entrepreneur, the parties agree that Sections 1799 and 1800 of the Civil Code
+(adhesion contracts) do not apply, as Section 1801 permits between
+entrepreneurs. Unless You are a consumer, You consent in advance to the
+Licensor assigning this licence to a legal successor or to an entity that
+acquires the HexProcure business (Sections 1895 and 1897(1) of the Civil
+Code); the assignment takes effect towards You when the Licensor emails it to
+the address in Your Order or, for the free grant, publishes it in the
+HexProcure repository. If the assignee offers the Software as a hosted
+service, You may end Production Use on 30 days' written notice and fees
+prepaid for the unused period are refunded. Notices under this licence are in
+writing; email is writing. A notice to You goes to the email address in Your
+Order; a notice to a person without an Order may be given by publication in
+the HexProcure repository. A notice to the Licensor goes to the address stated
+in the Order or, if none is stated, to the address at the end of this licence;
+the Licensor may publish a replacement address in the HexProcure repository,
+and notices then go there. A notice takes effect on the next business day in
+the Czech Republic after it is sent. The Licensor may publish a new version of
+this licence; it applies to releases of the Software published after it. A
+Licence Key stays on the version accepted in the Order until the key expires,
+including if You install a later release; You move to a new version for
+Production Use only by a new Order.
+
+Licence Keys, notices and licensing questions: matic@hexenkraft.cz

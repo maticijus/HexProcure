@@ -1,6 +1,7 @@
 # Licensing
 
-Since 2026-12-04 the repository has two licences.
+The repository has two licences: since 2026-12-04 the core is Apache-2.0 (MIT
+before), and `ee/` carries its own licence.
 
 | Part | Licence | File |
 |---|---|---|
@@ -53,7 +54,7 @@ HexProcure says so in its README or about page, for example:
 ## `ee/`: commercial
 
 Code in `ee/` is not covered by the Apache licence. You can read, modify and
-contribute to it; production use needs a licence key. Terms: `ee/LICENSE`,
+contribute to it; production use of a paid feature needs a licence key. Terms: `ee/LICENSE`,
 overview: `ee/README.md`. A fork of the core may leave `ee/` out.
 
 ## Earlier versions stay MIT

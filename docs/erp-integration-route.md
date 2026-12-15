@@ -28,6 +28,11 @@ HexProcure ───────────────────────
 A standalone process in `services/mcp/` (TypeScript, official MCP SDK) that
 authenticates with a HexProcure API token (`hxp_…`, scoped) and exposes:
 
+Status 2026-12-15: the read and write tools shipped in `services/mcp` under
+Apache-2.0 (HexProcure v0.2.0) and are free in every tier. The Tier column below is the
+original plan and no longer applies to them; the planned paid MCP feature is
+webhooks for agent workflows (`mcp-agent-webhooks`, Business).
+
 | Tool | Tier | Notes |
 |---|---|---|
 | `list_requisitions`, `get_requisition`, `list_purchase_orders`, `get_purchase_order`, `list_invoices`, `get_invoice`, `get_budget_status`, `spend_summary` | Community (read-only) | thin wrappers over existing `/api/v1` routes |
@@ -89,7 +94,7 @@ research pass also recommends leading with HexProcure's own MCP server
 1. **Prerequisites (from the review):** dispatcher claim step and retry policy, connector fan-out, token scopes and expiry. Without these an MCP connector would inherit double delivery and unscoped tokens.
 2. **HexProcure MCP server, read-only tools.** Smallest useful deliverable; demoable with Claude Desktop in a day. Ships in Community.
 3. **`McpConnector` plus one target.** QuickBooks Online first, because mappers already exist, the OAuth flow is specced in `qbo-live-spec.md`, and Intuit ships an official MCP server. Replace the bespoke `qbo-connector.ts` with the generic path once parity is proven.
-4. **Write tools on the HexProcure MCP server.** Team tier.
+4. **Write tools on the HexProcure MCP server.** Shipped in HexProcure v0.2.0, Apache-2.0, free in every tier.
 5. **Connector packs.** Xero next (official MCP server, same OAuth2 shape as QBO), then Odoo and Business Central as the first Business pack targets, then DATEV export, Pohoda and Exact for the home markets, then NetSuite and SAP B1.
 
 ## 5. Open decisions for the founder
