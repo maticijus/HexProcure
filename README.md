@@ -8,7 +8,7 @@ Open-source procure-to-pay for small and mid-sized businesses: RFQ quote compari
 
 **Demo:** [3:25 walkthrough on YouTube](https://youtu.be/84E99d2E-c0) ([download](https://github.com/maticijus/hexprocure/releases/tag/demo-2026-12-08)). Also in [Pirate English](https://youtu.be/w3DTe2ZTqLc), the same app in another locale pack.
 
-**Status:** v0.1.0. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
+**Status:** v0.2.0, an early release. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
 
 ## Why
 
@@ -409,7 +409,7 @@ The core in this repository is Apache-2.0 and free to self-host with no seat cap
 [`ee/`](ee/) carries the source-available [HexProcure Commercial Licence](ee/LICENSE)
 (a draft) and `ee/features.ts`, the map from planned paid features (AI lanes,
 connector packs, SSO and more) to the tier that will unlock them. No feature is
-gated yet: everything in v0.1.0 works without a key. A license key in
+gated yet: everything in v0.2.0 works without a key. A license key in
 `HEXPROCURE_LICENSE`, verified offline against `HEXPROCURE_LICENSE_PUBLIC_KEY`,
 sets the tier shown by `GET /api/v1/license`; without a valid key the app runs
 as Community. Tiers and prices:

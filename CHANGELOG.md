@@ -3,6 +3,67 @@
 All notable changes to HexProcure are documented here, grouped loosely per
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-15
+
+Sourcing, contracts, categories and agent access on top of the procure-to-pay
+core, plus a restyled UI and a string catalog.
+
+### Licence
+
+Everything outside `ee/` is licensed under the Apache License, Version 2.0, see
+`LICENSE` and `NOTICE`. Copies of the code outside `ee/` published before the
+switch remain licensed to their recipients under MIT, including the `v0.1.0`
+tag. Details: [docs/licensing.md](docs/licensing.md).
+
+### Added
+
+- **Sourcing**: RFQs with two or three suppliers, quotes side by side with the
+  lowest total and lowest line prices marked, and an award that creates a draft
+  requisition
+- **Contracts**: a register with dates, value, owner, notice period and the
+  signed document; EXPIRING flag, dashboard card, `GET /api/v1/contracts/expiring`
+  and one mail per notice deadline
+- **Categories**: a two-level spend category tree with owners and preferred
+  suppliers, a category on requisition, template and PO lines, starter groups,
+  CSV import and spend by category
+- **Agent tokens**: scoped API tokens, an optional auto-approve limit per order
+  and per rolling 24 hours in one currency, `GET /auth/tokens/me`, and
+  `Idempotency-Key` on writes. See [docs/agents.md](docs/agents.md)
+- **MCP server** (`services/mcp`, stdio): an agent can read procurement state,
+  draft and submit requisitions, record receipts, and work with RFQs, contracts
+  and categories through the REST API
+- **Audit log page** for admins with filters and agent attribution, and
+  `GET /api/v1/audit-log`
+- **Request status**: `GET /requisitions/:id/status` with the next action and
+  the current approver
+- **Locales**: every UI string in a catalog under `src/lib/i18n/`, validated
+  locale packs, and a Pirate English pack as the second locale
+- **Demo data**: `npm run seed:demo`
+- **QuickBooks Online**: live OAuth connect, encrypted rotating tokens,
+  idempotent PO and Bill push, vendor matching by DisplayName. Covered by
+  stubbed tests; the live test against an Intuit sandbox has not been run yet
+- **Master data**: admin pages for suppliers, cost centers, budgets and
+  approval rules; a record is archived, not deleted
+
+### Changed
+
+- Sessions are stored server-side (migration `0009_sessions`): every user is
+  logged out once on upgrade
+- UI restyle: design tokens, Inter, new app shell, dashboard and login
+- Next.js 16.4.5 (security advisories)
+
+### Upgrading from 0.1.0
+
+Sixteen new migrations, `0006` to `0021`. Back up the database, then run
+`node --env-file=.env scripts/migrate.mjs`; with Docker Compose, migrations run
+before the app starts. See [docs/deployment.md](docs/deployment.md).
+
+### Known gaps
+
+- The QuickBooks live test (`npm run test:qbo-live`) still needs Intuit sandbox
+  credentials
+- Rate limiting is single-instance in-memory; there is no Redis adapter yet
+
 ## [0.1.0] - 2026-08-25
 
 First public release of the procure-to-pay core: requisition → rule-based
@@ -81,4 +142,5 @@ management UI.
 - Pull-based integration dispatch — schedule it with cron in production
 - No payments execution; invoice approval is the end of the loop
 
+[0.2.0]: https://github.com/maticijus/hexprocure/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/maticijus/hexprocure/releases/tag/v0.1.0
