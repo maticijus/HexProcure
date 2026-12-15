@@ -15,8 +15,9 @@ hexprocure/                      public
   LICENSE                        Apache-2.0, applies to everything outside ee/
   src/, services/, drizzle/      Community tier: full P2P loop, OCR, CSV, webhooks,
                                  email, BYOK lane 1, QBO connector (exists today).
-                                 Planned, not in the repo: Xero connector,
-                                 read-only MCP server
+                                 Planned, not in the repo: Xero connector.
+                                 The MCP server (read and write tools) exists
+                                 in services/mcp under Apache-2.0
   ee/
     LICENSE                      HexProcure Commercial Licence (source-available:
                                  read, modify, contribute; production use needs a key)
@@ -25,7 +26,7 @@ hexprocure/                      public
                                  gate anything
     ai/                          planned: lanes 2 to 7
     connectors/                  planned: Team and Business connector packs, McpConnector
-    mcp-write/                   planned: write tools for the HexProcure MCP server
+    mcp-webhooks/                planned: webhooks for agent workflows (business)
     sso/, audit-export/          planned
   src/lib/license.ts             verifies a signed licence (Ed25519; the Licensor's
                                  public key is pinned in the file); returns the
@@ -64,14 +65,14 @@ security reviewers like.
   allowed, production use requires a valid key, no removal of the key check.
 - **Trademark:** register or at least assert "HexProcure" in `TRADEMARK.md` (not
   yet in the repo) so forks cannot ship under the name.
-- **Contributions:** a lightweight CLA or DCO sign-off so `ee/` contributions
-  can be relicensed. DCO is enough.
+- **Contributions:** DCO sign-off for origin; the relicensing right for `ee/`
+  contributions comes from section 7 of `ee/LICENSE`.
 
 ## 4. Licence mechanics
 
 - `src/lib/license.ts` verifies a signed JWT (Ed25519) offline, reads
   `tier`, `licensee`, `exp`. The Licensor's public key is pinned in that file;
-  the private key stays on the founder's machine, encrypted at rest.
+  the private key is held offline by the Licensor, encrypted at rest, and is never committed.
   `scripts/license-sign.ts` signs tokens, `scripts/license-keygen.ts` and
   `scripts/license-key-encrypt.ts` manage the key.
 - `HEXPROCURE_LICENSE` env var carries the token. Absent or invalid means

@@ -13,6 +13,9 @@ All notable changes to HexProcure are documented here, grouped loosely per
 - The Licensor's public key is pinned in `src/lib/license.ts`.
   `HEXPROCURE_LICENSE_PUBLIC_KEY` is no longer read; remove it from your
   environment.
+- `ee/features.ts`: the planned paid feature `mcp-write-tools` (team) is
+  replaced by `mcp-agent-webhooks` (business). The MCP read and write tools in
+  `services/mcp` are Apache-2.0 and stay free.
 - `GET /api/v1/license` returns a status (`none`, `invalid`, `expired`,
   `active`) next to the tier.
 

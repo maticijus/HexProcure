@@ -19,7 +19,7 @@ describe("ee features", () => {
       "supplier-screening-full": "business",
       "connectors-team-pack": "team",
       "connectors-business-pack": "business",
-      "mcp-write-tools": "team",
+      "mcp-agent-webhooks": "business",
       sso: "business",
       "multi-currency": "team",
     });
