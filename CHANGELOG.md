@@ -11,13 +11,14 @@ core, plus a restyled UI and a string catalog.
 ### Licence
 
 Everything outside `ee/` is licensed under the Apache License, Version 2.0, see
-`LICENSE` and `NOTICE`. Copies of the code outside `ee/` published before the
-switch remain licensed to their recipients under MIT, including the `v0.1.0`
-tag. Details: [docs/licensing.md](docs/licensing.md).
+`LICENSE` and `NOTICE`. Up to the commit that switched the licence, the core was
+published under the MIT licence, including the `v0.1.0` tag; a copy of those
+versions stays available under MIT. Details:
+[docs/licensing.md](docs/licensing.md).
 
 ### Added
 
-- **Sourcing**: RFQs with two or three suppliers, quotes side by side with the
+- **Sourcing**: RFQs to up to 20 suppliers, quotes side by side with the
   lowest total and lowest line prices marked, and an award that creates a draft
   requisition
 - **Contracts**: a register with dates, value, owner, notice period and the
@@ -25,7 +26,7 @@ tag. Details: [docs/licensing.md](docs/licensing.md).
   and one mail per notice deadline
 - **Categories**: a two-level spend category tree with owners and preferred
   suppliers, a category on requisition, template and PO lines, starter groups,
-  CSV import and spend by category
+  CSV import and spend by category tree
 - **Agent tokens**: scoped API tokens, an optional auto-approve limit per order
   and per rolling 24 hours in one currency, `GET /auth/tokens/me`, and
   `Idempotency-Key` on writes. See [docs/agents.md](docs/agents.md)
@@ -39,9 +40,16 @@ tag. Details: [docs/licensing.md](docs/licensing.md).
 - **Locales**: every UI string in a catalog under `src/lib/i18n/`, validated
   locale packs, and a Pirate English pack as the second locale
 - **Demo data**: `npm run seed:demo`
-- **QuickBooks Online**: live OAuth connect, encrypted rotating tokens,
-  idempotent PO and Bill push, vendor matching by DisplayName. Covered by
-  stubbed tests; the live test against an Intuit sandbox has not been run yet
+- **QuickBooks Online**: vendors are matched by DisplayName or created, and
+  an event that cannot succeed is marked FAILED. Covered by stubbed tests;
+  the live test against an Intuit sandbox has not been run yet
+- **Optional LLM line-item extraction** for invoice intake, off unless
+  `ANTHROPIC_API_KEY` is set. With the key set, invoice text leaves the
+  server; see "What leaves the server when the LLM provider is on" in the
+  README
+- **Licence key check**: `HEXPROCURE_LICENSE` and
+  `HEXPROCURE_LICENSE_PUBLIC_KEY` set the tier shown by `GET /api/v1/license`.
+  No feature is gated
 - **Master data**: admin pages for suppliers, cost centers, budgets and
   approval rules; a record is archived, not deleted
 
@@ -54,9 +62,18 @@ tag. Details: [docs/licensing.md](docs/licensing.md).
 
 ### Upgrading from 0.1.0
 
-Sixteen new migrations, `0006` to `0021`. Back up the database, then run
-`node --env-file=.env scripts/migrate.mjs`; with Docker Compose, migrations run
-before the app starts. See [docs/deployment.md](docs/deployment.md).
+- **`AUTH_SECRET` is checked at startup.** It must be at least 32 characters
+  and not a placeholder such as `change-me`, or the app does not start.
+  Generate one with `openssl rand -hex 32`. A new secret signs every user out
+- **Self-registration is closed in production** unless
+  `ALLOW_SELF_REGISTRATION=true`
+- **Behind a reverse proxy, set `TRUST_PROXY=true`.** Without it the
+  forwarded client address is ignored and all clients share one rate limit
+- **Sixteen new migrations**, `0006` to `0021`. Back up the database, then run
+  `node --env-file=.env scripts/migrate.mjs`; with Docker Compose, migrations
+  run before the app starts
+- New optional settings are listed in `.env.example`. See
+  [docs/deployment.md](docs/deployment.md)
 
 ### Known gaps
 
