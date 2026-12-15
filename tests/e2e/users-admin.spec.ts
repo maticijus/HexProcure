@@ -9,7 +9,7 @@ test("admin creates a manager, the manager signs in, admin deactivates, the mana
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Name", { exact: true }).fill("E2E Manager");
   await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Role", { exact: true }).selectOption("MANAGER");
+  await page.locator("form select").selectOption("MANAGER");
   await page.getByLabel("Initial password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create user" }).click();
   const row = page.getByRole("row", { name: new RegExp(email) });
