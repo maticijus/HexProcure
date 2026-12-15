@@ -1,6 +1,6 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { sessions, users } from "@/lib/db/schema";
+import { apiTokens, sessions, users } from "@/lib/db/schema";
 import { hashPassword } from "@/lib/auth";
 import { audit, DomainError, pgError } from "./p2p/shared";
 
@@ -8,6 +8,8 @@ type Role = typeof users.$inferSelect.role;
 const ROLES: readonly Role[] = ["REQUESTER", "MANAGER", "FINANCE", "ADMIN"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_NAME = 120;
+const MAX_EMAIL = 254;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /** Never select or return the password hash. */
 const PUBLIC = {
@@ -64,7 +66,9 @@ export async function createUser(
   if (actor.role !== "ADMIN") throw new DomainError("FORBIDDEN", "Requires ADMIN role");
   const name = parseName(input.name);
   const role = parseRole(input.role);
-  if (typeof input.email !== "string" || !EMAIL_RE.test(input.email)) return bad("A valid email is required");
+  if (typeof input.email !== "string" || input.email.length > MAX_EMAIL || CONTROL.test(input.email) || !EMAIL_RE.test(input.email)) {
+    return bad("A valid email is required");
+  }
   if (typeof input.password !== "string" || input.password.length < 8) return bad("Password must be at least 8 characters");
   const email = input.email.toLowerCase();
   const passwordHash = hashPassword(input.password);
@@ -79,8 +83,10 @@ export async function createUser(
       return user;
     });
   } catch (error) {
+    if (error instanceof DomainError) throw error;
     if (pgError(error).code === "23505") throw new DomainError("INVALID_STATE", "Email already registered");
-    throw error;
+    // A driver error carries the query parameters, which include the password hash; keep it out of logs.
+    throw new Error("User could not be created");
   }
 }
 
@@ -104,6 +110,7 @@ export async function updateUser(actor: UserAdmin, id: string, changes: UserChan
     const [target] = await tx.select(PUBLIC).from(users).where(eq(users.id, id)).for("update");
     if (!target) throw new DomainError("NOT_FOUND", "User not found");
 
+    const nameChanges = name !== undefined && name !== target.name;
     const roleChanges = role !== undefined && role !== target.role;
     const deactivates = active === false && target.deactivatedAt === null;
     const reactivates = active === true && target.deactivatedAt !== null;
@@ -119,8 +126,10 @@ export async function updateUser(actor: UserAdmin, id: string, changes: UserChan
     }
     assertActorStillAdmin(admins, actor);
 
+    if (!nameChanges && !roleChanges && !deactivates && !reactivates) return target;
+
     const set: Partial<typeof users.$inferInsert> = {};
-    if (name !== undefined) set.name = name;
+    if (nameChanges) set.name = name;
     if (roleChanges) set.role = role;
     if (deactivates) set.deactivatedAt = new Date();
     if (reactivates) set.deactivatedAt = null;
@@ -132,6 +141,17 @@ export async function updateUser(actor: UserAdmin, id: string, changes: UserChan
         .set({ revokedAt: new Date() })
         .where(and(eq(sessions.userId, target.id), isNull(sessions.revokedAt)));
     }
+    const leavesAdmin = deactivates || (roleChanges && target.role === "ADMIN");
+    if (leavesAdmin) {
+      // Agent tokens this ADMIN minted for other owners would otherwise outlive their access.
+      const revoked = await tx
+        .update(apiTokens)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(apiTokens.createdBy, target.id), ne(apiTokens.userId, target.id), isNull(apiTokens.revokedAt)))
+        .returning({ id: apiTokens.id });
+      if (revoked.length > 0) await audit(tx, "user", target.id, "API_TOKENS_REVOKED", actor.id, { count: revoked.length });
+    }
+    if (nameChanges) await audit(tx, "user", target.id, "USER_RENAMED", actor.id, { from: target.name, to: name });
     if (roleChanges) await audit(tx, "user", target.id, "USER_ROLE_CHANGED", actor.id, { from: target.role, to: role });
     if (deactivates) await audit(tx, "user", target.id, "USER_DEACTIVATED", actor.id, {});
     if (reactivates) await audit(tx, "user", target.id, "USER_REACTIVATED", actor.id, {});
