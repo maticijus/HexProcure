@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { Money } from "./money";
+import { Money, parseMajorAmount } from "./money";
 
 describe("Money construction", () => {
   it("creates money from minor units", () => {
@@ -76,5 +76,54 @@ describe("Money comparison", () => {
     expect(() =>
       Money.of(1, "EUR").isLessThanOrEqual(Money.of(1, "USD")),
     ).toThrow(/currency mismatch/i);
+  });
+});
+
+describe("parseMajorAmount", () => {
+  const ok = (input: string, currency: string, minor: number) =>
+    expect(parseMajorAmount(input, currency)).toEqual({ ok: true, minor });
+  const bad = (input: string, currency: string, reason: string, opts?: { allowZero?: boolean }) =>
+    expect(parseMajorAmount(input, currency, opts)).toEqual({ ok: false, reason });
+
+  it("reads major units into integer minor units", () => {
+    ok("500", "EUR", 50_000);
+    ok("500.00", "EUR", 50_000);
+    ok("1000.5", "EUR", 100_050);
+    ok("0.01", "EUR", 1);
+    ok(" 12.34 ", "USD", 1_234);
+  });
+
+  it("uses the currency's own decimals", () => {
+    ok("500", "CZK", 50_000);
+    ok("500", "JPY", 500);
+    ok("1.234", "KWD", 1_234);
+  });
+
+  it("is exact where floats are not", () => {
+    ok("1.15", "EUR", 115);
+    ok("19.99", "EUR", 1_999);
+    ok("0.29", "EUR", 29);
+  });
+
+  it("rejects more decimals than the currency allows", () => {
+    bad("1.001", "EUR", "decimals");
+    bad("500.5", "JPY", "decimals");
+    bad("1.0000", "EUR", "decimals");
+  });
+
+  it("rejects negatives, signs, separators, exponents and junk", () => {
+    for (const input of ["-1", "+1", "1,000", "1e3", "0x10", "abc", "", "  ", ".5", "5.", "1.2.3", "NaN", "Infinity"]) bad(input, "EUR", "format");
+  });
+
+  it("rejects zero unless allowed", () => {
+    bad("0", "EUR", "range");
+    bad("0.00", "EUR", "range");
+    expect(parseMajorAmount("0", "EUR", { allowZero: true })).toEqual({ ok: true, minor: 0 });
+  });
+
+  it("rejects values over the integer cap", () => {
+    ok("21474836.47", "EUR", 2_147_483_647);
+    bad("21474836.48", "EUR", "range");
+    bad("99999999999999999999", "EUR", "range");
   });
 });

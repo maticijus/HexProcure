@@ -24,6 +24,9 @@ export async function POST(
     } catch {
       to = undefined;
     }
+    if (to !== undefined && actor.token) {
+      throw new DomainError("VALIDATION", "A token request cannot choose the recipient; the PO goes to the supplier's stored address");
+    }
     const result = await sendPurchaseOrder(id, actor.id, to);
     return NextResponse.json(result);
   } catch (error) {

@@ -1,5 +1,9 @@
 import { sql } from "drizzle-orm";
-import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+
+import { categories } from "./schema/categories";
+
+export * from "./schema/categories";
 
 export const userRole = pgEnum("user_role", [
   "REQUESTER",
@@ -39,12 +43,18 @@ export const suppliers = pgTable("suppliers", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   email: text("email"),
-});
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+}, (t) => [
+  uniqueIndex("suppliers_active_name_uq").on(sql`lower(${t.name})`).where(sql`${t.archivedAt} IS NULL`),
+]);
 
 export const costCenters = pgTable("cost_centers", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-});
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+}, (t) => [
+  uniqueIndex("cost_centers_active_name_uq").on(sql`lower(${t.name})`).where(sql`${t.archivedAt} IS NULL`),
+]);
 
 export const approvalRules = pgTable("approval_rules", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -53,6 +63,7 @@ export const approvalRules = pgTable("approval_rules", {
   maxMinor: integer("max_minor"),
   approverRole: text("approver_role").notNull(),
   currency: text("currency").notNull().default("EUR"),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
 });
 
 export const budgets = pgTable(
@@ -65,6 +76,7 @@ export const budgets = pgTable(
     yearMonth: text("year_month").notNull(),
     budgetedMinor: integer("budgeted_minor").notNull(),
     currency: text("currency").notNull().default("EUR"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("budget_cc_month_uq").on(t.costCenterId, t.yearMonth)],
 );
@@ -94,6 +106,11 @@ export const requisitions = pgTable("requisitions", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
+  autoApprovedTokenId: uuid("auto_approved_token_id").references(() => apiTokens.id),
+  autoApprovedTotalMinor: integer("auto_approved_total_minor"),
+  autoApprovedAt: timestamp("auto_approved_at", { withTimezone: true }),
+  /** Caller-supplied reference (an agent's request_id), so a draft can be found after a lost response. */
+  clientReference: text("client_reference"),
 });
 
 export const requisitionLines = pgTable("requisition_lines", {
@@ -105,6 +122,7 @@ export const requisitionLines = pgTable("requisition_lines", {
   quantity: integer("quantity").notNull(),
   unitPriceMinor: integer("unit_price_minor").notNull(),
   kind: poLineKind("kind").notNull().default("GOODS"),
+  categoryId: uuid("category_id").references(() => categories.id),
 });
 
 export const approvals = pgTable("approvals", {
@@ -154,6 +172,7 @@ export const poLines = pgTable("po_lines", {
   quantityOrdered: integer("quantity_ordered").notNull(),
   unitPriceMinor: integer("unit_price_minor").notNull(),
   kind: poLineKind("kind").notNull().default("GOODS"),
+  categoryId: uuid("category_id").references(() => categories.id),
 });
 
 export const receipts = pgTable("receipts", {
@@ -220,7 +239,30 @@ export const apiTokens = pgTable("api_tokens", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdBy: uuid("created_by").references(() => users.id),
+  scopes: text("scopes").array().notNull().default(sql`'{}'`),
+  kind: text("kind").$type<"user" | "agent">().notNull().default("user"),
+  agentLabel: text("agent_label"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  autoApproveLimitMinor: integer("auto_approve_limit_minor"),
+  autoApproveDailyLimitMinor: integer("auto_approve_daily_limit_minor"),
+  autoApproveCurrency: text("auto_approve_currency"),
 });
+
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    tokenId: uuid("token_id")
+      .notNull()
+      .references(() => apiTokens.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    statusCode: integer("status_code"),
+    response: jsonb("response").$type<unknown>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tokenId, t.key], name: "idempotency_keys_pk" })],
+);
 
 export const sessions = pgTable("sessions", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -266,6 +308,7 @@ export const orderTemplateLines = pgTable("order_template_lines", {
   quantity: integer("quantity").notNull(),
   unitPriceMinor: integer("unit_price_minor").notNull(),
   kind: poLineKind("kind").notNull().default("GOODS"),
+  categoryId: uuid("category_id").references(() => categories.id),
 });
 
 export const integrationConnectionStatus = pgEnum("integration_connection_status", [
@@ -290,21 +333,29 @@ export const integrationsConnections = pgTable("integrations_connections", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const qboSyncMap = pgTable("qbo_sync_map", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  eventId: uuid("event_id")
-    .notNull()
-    .references(() => integrationEvents.id),
-  entityType: text("entity_type").notNull(),
-  localEntityId: uuid("local_entity_id").notNull(),
-  qboEntityId: text("qbo_entity_id").notNull(),
-  syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const qboSyncMap = pgTable(
+  "qbo_sync_map",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // null for VENDOR rows: a vendor is cached per supplier, not per event
+    eventId: uuid("event_id").references(() => integrationEvents.id),
+    entityType: text("entity_type").notNull(),
+    localEntityId: uuid("local_entity_id").notNull(),
+    qboEntityId: text("qbo_entity_id").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("qbo_sync_map_vendor_uq")
+      .on(t.localEntityId)
+      .where(sql`${t.entityType} = 'VENDOR'`),
+  ],
+);
 
 export const attachmentEntityType = pgEnum("attachment_entity_type", [
   "requisition",
   "purchase_order",
   "invoice",
+  "contract",
 ]);
 
 export const attachments = pgTable("attachments", {
@@ -331,7 +382,7 @@ export const auditEvents = pgTable("audit_events", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}, (t) => [index("audit_events_created_idx").on(t.createdAt.desc(), t.id.desc())]);
 
 export const integrationEventStatus = pgEnum("integration_event_status", [
   "PENDING",
@@ -364,3 +415,6 @@ export const llmUsage = pgTable("llm_usage", {
   error: text("error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export * from "./schema/sourcing";
+export * from "./schema/contracts";

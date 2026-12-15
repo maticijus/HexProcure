@@ -1,0 +1,143 @@
+[
+ {
+  "out": "banner.jpg",
+  "kind": "banner",
+  "w": 1280,
+  "h": 640,
+  "pic": "pic-hero.jpg",
+  "title": "HexProcure",
+  "line": "Open-source procure-to-pay for small business",
+  "alt": "HexProcure banner"
+ },
+ {
+  "out": "social-preview.jpg",
+  "kind": "banner",
+  "w": 1280,
+  "h": 640,
+  "pic": "pic-hero.jpg",
+  "title": "HexProcure",
+  "line": "Open-source procure-to-pay for small business"
+ },
+ {
+  "out": "card-core.jpg",
+  "kind": "card",
+  "w": 1200,
+  "h": 675,
+  "pic": "pic-core.jpg",
+  "k": "Module",
+  "title": "Procure-to-pay",
+  "line": "Requisitions, approvals, purchase orders, receipts, invoice matching"
+ },
+ {
+  "out": "card-sourcing.jpg",
+  "kind": "card",
+  "w": 1200,
+  "h": 675,
+  "pic": "pic-sourcing.jpg",
+  "k": "Module",
+  "title": "Sourcing",
+  "line": "RFQs, side-by-side quotes, award"
+ },
+ {
+  "out": "card-contracts.jpg",
+  "kind": "card",
+  "w": 1200,
+  "h": 675,
+  "pic": "pic-contracts.jpg",
+  "k": "Module",
+  "title": "Contracts",
+  "line": "Contract register with renewal warnings"
+ },
+ {
+  "out": "card-categories.jpg",
+  "kind": "card",
+  "w": 1200,
+  "h": 675,
+  "pic": "pic-categories.jpg",
+  "k": "Module",
+  "title": "Categories",
+  "line": "Category tree, owners, spend by category",
+  "size": "125% auto",
+  "bgc": "#F0E3C4"
+ },
+ {
+  "out": "card-agents.jpg",
+  "kind": "card",
+  "w": 1200,
+  "h": 675,
+  "pic": "pic-agents.jpg",
+  "k": "Module",
+  "title": "Agent-ready",
+  "line": "Scoped agent tokens with spend limits, MCP server"
+ },
+ {
+  "out": "card-pirate.jpg",
+  "kind": "card",
+  "w": 1200,
+  "h": 675,
+  "pic": "pic-pirate.jpg",
+  "k": "Locale",
+  "title": "Pirate English",
+  "line": "A complete joke locale. Switch it on.",
+  "layout": "wide"
+ },
+ {
+  "out": "thumb-core.jpg",
+  "kind": "thumb",
+  "w": 1280,
+  "h": 720,
+  "pic": "pic-core.jpg",
+  "title": "Requisition to invoice"
+ },
+ {
+  "out": "thumb-sourcing.jpg",
+  "kind": "thumb",
+  "w": 1280,
+  "h": 720,
+  "pic": "pic-sourcing.jpg",
+  "title": "Quotes side by side"
+ },
+ {
+  "out": "thumb-contracts.jpg",
+  "kind": "thumb",
+  "w": 1280,
+  "h": 720,
+  "pic": "pic-contracts.jpg",
+  "title": "Renewal warnings"
+ },
+ {
+  "out": "thumb-categories.jpg",
+  "kind": "thumb",
+  "w": 1280,
+  "h": 720,
+  "pic": "pic-categories.jpg",
+  "title": "Spend by category",
+  "size": "125% auto",
+  "bgc": "#F0E3C4"
+ },
+ {
+  "out": "thumb-agents.jpg",
+  "kind": "thumb",
+  "w": 1280,
+  "h": 720,
+  "pic": "pic-agents.jpg",
+  "title": "Agents with spend limits"
+ },
+ {
+  "out": "thumb-pirate.jpg",
+  "kind": "thumb",
+  "w": 1280,
+  "h": 720,
+  "pic": "pic-pirate.jpg",
+  "title": "Pirate demo",
+  "layout": "wide"
+ },
+ {
+  "out": "avatar.png",
+  "kind": "avatar",
+  "w": 512,
+  "h": 512,
+  "pic": "pic-hero.jpg",
+  "title": "HexProcure"
+ }
+]

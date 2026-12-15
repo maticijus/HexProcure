@@ -50,3 +50,7 @@ coverage/
 # playwright
 /test-results/
 /playwright-report/
+
+# local tool state
+.omc/
+graphify-out/

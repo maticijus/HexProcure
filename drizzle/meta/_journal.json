@@ -78,6 +78,83 @@
       "when": 1792660000000,
       "tag": "0010_outbox_delivered_connectors",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1792750000000,
+      "tag": "0011_qbo_sync_map_vendor",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1792750001000,
+      "tag": "0012_master_data_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1792840000000,
+      "tag": "0013_master_data_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1792926400000,
+      "tag": "0014_api_token_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1792930000000,
+      "tag": "0015_sourcing",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1793000000000,
+      "tag": "0016_contracts",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1793100000000,
+      "tag": "0017_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1793200000000,
+      "tag": "0018_requisition_client_reference",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1793300000000,
+      "tag": "0019_category_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1793400000000,
+      "tag": "0020_audit_events_created_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1793500000000,
+      "tag": "0021_quote_entered_by_token",
+      "breakpoints": true
     }
   ]
 }

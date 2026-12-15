@@ -10,6 +10,7 @@ These come from the product as shipped. An idea that breaks one of them is a
 different product.
 
 1. **Drafts, never actions.** AI output is a proposal a human confirms. The LLM never approves, orders, pays, or changes a state machine.
+   This rule is about the LLM embedded in HexProcure. External agents are a different case: an agent that holds an API token acts through scoped tokens (`docs/api-contract.md`), with an operator-set per-order and daily spend limit that auto-approves small orders, the normal approval rules above it, and every write attributed to the token in the audit trail.
 2. **Deterministic core stays deterministic.** Matching, budgets, approval routing, money arithmetic stay in `src/domain` with zero AI. AI feeds inputs into them or explains their outputs.
 3. **Schema at the boundary.** Every LLM response is validated against a JSON schema and normalized in a pure domain function before anything else touches it. Free text from the model is display-only.
 4. **Documents are untrusted input.** Invoice text, supplier emails and attachments can contain injected instructions. Prompts put them in a data role, structured outputs constrain what comes back, and the model is never given a tool that changes state.
@@ -36,7 +37,8 @@ different product.
 
 ### 4. Spend categorisation
 **Pain.** Analytics groups by supplier, cost center and month. The API contract promises `category` and it does not exist because nobody categorises lines.
-**What.** Classify each PO line description into a fixed category tree (a trimmed UNSPSC level 2 list shipped as a constant). Batch job, cached per normalised description, result stored on `po_lines.category`. Unlocks `groupBy=category`, savings analysis and the risk work below.
+**Status.** The manual category model now exists: a two-level tree, `category_id` on requisition, order-template and PO lines, preferred suppliers per category, and `groupBy=category` in analytics. LLM classification remains a later lane.
+**What.** Classify each uncategorised PO line description into the existing category tree and propose it for human confirmation. Batch job, cached per normalised description, result written to `po_lines.category_id`. Unlocks savings analysis and the risk work below.
 **Friction.** Medium. Needs a migration and a backfill job; Message Batches API halves the cost.
 
 ### 5. Duplicate and near-duplicate invoice detection

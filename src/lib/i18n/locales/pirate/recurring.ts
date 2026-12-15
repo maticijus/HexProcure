@@ -1,0 +1,25 @@
+import type { Messages } from "../../index";
+
+export const recurring: Messages = {
+  "recurring.create_template": "Chart the tide",
+  "recurring.unit_price": "Price each (€)",
+  "recurring.line_description": "What it be",
+  "recurring.first_run": "First tide",
+  "recurring.yearly": "EVERY VOYAGE",
+  "recurring.quarterly": "EVERY SEASON",
+  "recurring.monthly": "EVERY MOON",
+  "recurring.cadence": "How often",
+  "recurring.saas_renewals": "SaaS renewals (the tides o' software)",
+  "recurring.new_template": "New tide chart",
+  "recurring.run_due_templates_now": "Run due tides now",
+  "recurring.no_templates_yet": "No tide charts yet. The tides roll in on their own, with no map.",
+  "recurring.recurring_orders": "Recurring Tides (Recurring Orders)",
+  "recurring.schedule_line": "{cadence} · next tide {date}",
+  "recurring.active": "UNDER SAIL",
+  "recurring.paused": "BECALMED",
+  "recurring.template_created": "Tide charted ✓",
+  "recurring.creation_failed": "Charting failed. Check the fields and try again.",
+  "recurring.confirm_run": "Generate scribbled (DRAFT) requisitions fer all due tides now?",
+  "recurring.generated": "Generated {count} draft requisition(s)",
+  "recurring.run_failed": "Run failed. Try again.",
+};

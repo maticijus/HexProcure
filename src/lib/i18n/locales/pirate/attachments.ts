@@ -1,0 +1,26 @@
+import type { Messages } from "../../index";
+
+export const attachments: Messages = {
+  "attachments.no_attachments_yet": "No parchments yet. Not a single scrap in the hold.",
+  "attachments.delete": "Overboard",
+  "attachments.recent_attachments": "Recent parchments",
+  "attachments.file_pdf_png_jpeg_webp": "File (pdf/png/jpeg/webp/txt/zip · max 10 MB, no whales)",
+  "attachments.attach_to": "Pin it t'",
+  "attachments.document_type": "Kind o' parchment",
+  "attachments.attachments": "Parchments (Attachments)",
+  "attachments.type_requisition": "Loot request",
+  "attachments.type_purchase_order": "Purchase order",
+  "attachments.type_invoice": "Invoice",
+  "attachments.uploaded": "Hauled aboard ✓",
+  "attachments.upload_failed": "Upload failed. The file slipped overboard.",
+  "attachments.confirm_delete": "Throw this parchment overboard?",
+  "attachments.delete_failed": "Delete failed. It clings t' the hull.",
+  "attachments.uploading": "Haulin' aboard…",
+  "attachments.upload": "Haul aboard",
+  "attachments.entity_requisition": "Loot request {id} ({status})",
+  "attachments.entity_po": "PO {id} ({status})",
+  "attachments.entity_invoice": "Invoice {number}",
+  "attachments.meta_line": "{type} · {size} KB",
+  "attachments.type_contract": "Contract",
+  "attachments.entity_contract": "Contract {number}: {title}",
+};

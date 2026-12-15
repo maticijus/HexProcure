@@ -1,5 +1,7 @@
 import type { db } from "@/lib/db";
+import { MAX_TOTAL_MINOR, totalWithinLimit } from "@/domain/sourcing";
 import { auditEvents } from "@/lib/db/schema";
+import { currentTokenAttribution } from "@/lib/services/actor-context";
 
 export class DomainError extends Error {
   constructor(
@@ -10,7 +12,9 @@ export class DomainError extends Error {
       | "FORBIDDEN"
       | "LLM_UNAVAILABLE"
       | "LICENSE_REQUIRED"
-      | "VALIDATION",
+      | "VALIDATION"
+      | "UNAUTHENTICATED"
+      | "RATE_LIMITED",
     message: string,
     readonly details?: unknown,
   ) {
@@ -18,7 +22,23 @@ export class DomainError extends Error {
   }
 }
 
+/** Roles allowed to turn an approved requisition into a purchase order. */
+export const ORDER_ROLES: ReadonlySet<string> = new Set(["MANAGER", "FINANCE", "ADMIN"]);
+
+/** One guard for every path that writes requisition lines: the total must fit the integer column. */
+export function assertTotalWithinLimit(lines: readonly { quantity: number; unitPriceMinor: number }[]) {
+  if (!totalWithinLimit(lines)) {
+    throw new DomainError("VALIDATION", `total must be at most ${MAX_TOTAL_MINOR} minor units`);
+  }
+}
+
 export type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function withToken(payload: Record<string, unknown> | undefined) {
+  const token = currentTokenAttribution();
+  if (!token || (payload && "token" in payload)) return payload;
+  return { ...payload, token };
+}
 
 export async function audit(
   tx: DbOrTx,
@@ -33,7 +53,7 @@ export async function audit(
     entityId,
     action,
     actorUserId: actorUserId ?? null,
-    payload,
+    payload: withToken(payload),
   });
 }
 

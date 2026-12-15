@@ -7,7 +7,8 @@ export interface IntegrationEvent {
     | "APPROVAL_REQUESTED"
     | "REQUISITION_DECIDED"
     | "INVOICE_EXCEPTION"
-    | "INTEGRATION_ERROR";
+    | "INTEGRATION_ERROR"
+    | "CONTRACT_EXPIRING";
   payload: Record<string, unknown>;
 }
 

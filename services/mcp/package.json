@@ -1,0 +1,50 @@
+{
+  "name": "hexprocure-mcp",
+  "version": "0.3.0",
+  "mcpName": "io.github.maticijus/hexprocure",
+  "license": "Apache-2.0",
+  "description": "MCP server (stdio) for HexProcure: an agent reads procurement state and drafts and submits purchase requests through the REST API",
+  "homepage": "https://hexenkraft.cz/hexprocure.html",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maticijus/hexprocure.git",
+    "directory": "services/mcp"
+  },
+  "bugs": "https://github.com/maticijus/hexprocure/issues",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "procurement",
+    "procure-to-pay",
+    "purchase-orders",
+    "hexprocure"
+  ],
+  "type": "module",
+  "bin": {
+    "hexprocure-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "start": "node dist/index.js",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  }
+}

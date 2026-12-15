@@ -1,8 +1,14 @@
+<p align="center"><img src="docs/assets/banner.jpg" alt="HexProcure banner: a hexagon mark and the line Open-source procure-to-pay for small business, beside a cartoon of three colleagues in an office with parcels"></p>
+
 # HexProcure
 
-Open-source procure-to-pay for small and mid-sized businesses: requisitions, rule-based approvals, purchase orders, goods receipt and invoice matching, with budget control, ERP/AP integrations and AI-assisted invoice intake.
+Open-source procure-to-pay for small and mid-sized businesses: RFQ quote comparison, requisitions, rule-based approvals, purchase orders, goods receipt and invoice matching, with budget control, ERP/AP integrations and AI-assisted invoice intake.
 
-**Status:** v0.1.0. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
+**Website:** [hexenkraft.cz/hexprocure.html](https://hexenkraft.cz/hexprocure.html), with screenshots and the short version of this page.
+
+**Demo:** [3:25 walkthrough on YouTube](https://youtu.be/84E99d2E-c0) ([download](https://github.com/maticijus/hexprocure/releases/tag/demo-2026-12-08)). Also in [Pirate English](https://youtu.be/w3DTe2ZTqLc), the same app in another locale pack.
+
+**Status:** v0.2.0, an early release. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
 
 ## Why
 
@@ -14,13 +20,20 @@ Small teams manage purchasing over email and spreadsheets: no approval control, 
 
 The core loop walks a purchase through five stages, each enforced by domain logic:
 
-1. **Requisition**: any user creates a request with line items (description, quantity, unit price) against a supplier and cost center.
+1. **Requisition**: any user creates a request with line items (description, quantity, unit price, optional [category](#categories)) against a supplier and cost center.
 2. **Approval**: submitting resolves an approval chain from configured amount-band rules (see below) and creates one approval task per step. Approvers see only tasks matching their role; admins can act on any step.
 3. **Purchase order**: once every step approves, ordering generates a PO with lines mirrored from the requisition. This is where the budget guard runs.
 4. **Goods receipt**: receipts are recorded per PO line; cumulative received quantity can never exceed ordered quantity. A fully-received PO closes automatically.
 5. **Invoice matching**: invoices are matched against the PO and receipts (details below). Goods lines are 3-way (PO, receipt, invoice); service lines are 2-way (PO and invoice, plus an accepted-amount check). Only `MATCHED` invoices can be approved, by FINANCE or ADMIN.
 
 Every state change appends an immutable audit event (`who`, `what`, `when`, payload).
+
+### Sourcing
+
+When a purchase is worth comparing, open an RFQ (request for quotation) instead of a requisition. Pick the lines and two or three suppliers, send it, then enter the prices each supplier gives you. The RFQ page lays the quotes side by side: suppliers as columns, lines as rows, a totals row, and the lowest total and lowest line prices marked in text as well as colour. Incomplete, withdrawn and expired quotes stay visible but are never marked best. Awarding a complete quote creates a draft requisition for the RFQ creator with the winning supplier and prices, and from there approval, budget and PO work as before. Buyers (MANAGER, FINANCE, ADMIN) send, quote and award; anyone can draft an RFQ. There is no supplier portal, no auction and no scoring model. Sending emails the address stored on each supplier when `SMTP_URL` is set and says who was not emailed when it is not.
+### Contracts
+
+A register of supplier contracts with dates, value, owner, a notice period and the signed document attached. Each contract shows its notice deadline (end date minus notice period) and is flagged EXPIRING from `CONTRACT_ALERT_DAYS` (default 60) days before it, so a renewal or lapse does not surprise you. Auto-renewing contracts show the next renewal date without silently rewriting stored dates. The dashboard has a "Contracts needing attention" card, `GET /api/v1/contracts/expiring` lists the same, and with `INTEGRATION_DISPATCH_INTERVAL_MS` set the owner also gets one mail per notice deadline. No clause library, redlining, e-signature or AI extraction. See [docs/functional-spec.md](docs/functional-spec.md) §2.6a.
 
 ### Approval engine
 
@@ -70,13 +83,77 @@ Domain events are `PO_CREATED`, `PO_CANCELLED`, `INVOICE_APPROVED`, plus the not
 | **CSV flat-file** | Any ERP/AP with a file import | Wide-format rows (header + line records), RFC-4180 escaping, stable column order; appended to one file per day and event type in `INTEGRATION_CSV_DIR` (off when unset) |
 | **Generic webhook** | Zapier/Make/custom HTTP endpoints (`INTEGRATION_WEBHOOK_URL`) | Signed POSTs (`X-HexProcure-Signature`, HMAC-SHA256), 4xx = non-retryable, 5xx/429/network = retryable |
 | **Email notifications** | Approvers, requesters, finance | Approval requests, decisions, and invoice exceptions via SMTP (`SMTP_URL`); log-only mode when unset |
-| **QuickBooks Online** | QBO `PurchaseOrder` / `Bill` (`QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`, `INTEGRATION_ENC_KEY`, `INTEGRATION_REDIRECT_URI`; `QBO_SANDBOX` defaults to the sandbox, `false` is live) | OAuth connection, idempotent push; minor-unit to decimal conversion at the boundary only |
+| **QuickBooks Online** | QBO `PurchaseOrder` / `Bill` (`QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`, `INTEGRATION_ENC_KEY`, `INTEGRATION_REDIRECT_URI`; `QBO_SANDBOX` defaults to the sandbox, `false` is live) | OAuth connection, idempotent push; vendors are matched by DisplayName or created, and cached in `qbo_sync_map`; minor-unit to decimal conversion at the boundary only |
 
 Each event type can have several connectors, and every connector that handles that event type receives the event. The registry is built from the environment: CSV when `INTEGRATION_CSV_DIR` is set, email always, QuickBooks when configured, webhook when configured. Delivery is tracked per connector in `integration_events.delivered_connectors`. An event is `DELIVERED` once all of its connectors succeed, and a failed connector is retried alone on the next run while the others are not called again.
 
-Failed retryable deliveries stay `PENDING` with attempt counts and last error. They are retried on the next dispatch. Trigger dispatch with `POST /api/v1/integrations/dispatch` (FINANCE/ADMIN), for example from cron.
+Failed retryable deliveries stay `PENDING` with attempt counts and last error. They are retried on the next dispatch. A non-retryable failure (for example a 4xx from QuickBooks) marks the event `FAILED` and it is not retried. Trigger dispatch with `POST /api/v1/integrations/dispatch` (FINANCE/ADMIN), for example from cron.
 
 You can also set `INTEGRATION_DISPATCH_INTERVAL_MS` (e.g. `60000`) to run dispatch from an in-process scheduler. The scheduler rebuilds the connector registry on every run, so it delivers in a fresh process and the cron call is optional. It is single-instance, so only one app container should run it.
+
+#### MCP server
+
+`services/mcp` is a standalone [MCP](https://modelcontextprotocol.io) server (stdio) that lets an agent such as Claude Desktop, Claude Code or Cursor read procurement state and place orders through the REST API. It never touches the database and holds no permission or limit logic: every write goes to the API with a scoped agent token, so scopes, budgets, approval rules, auto-approve limits and the audit trail are enforced by the app. See [docs/agents.md](docs/agents.md) for the full picture.
+
+| Tool | Does | Scope the token needs |
+|---|---|---|
+| `whoami` | The token's kind, label, scopes, owner role, expiry, auto-approve limits and what is left of the 24 h allowance | any valid token |
+| `draft_requisition` | Creates a DRAFT from free-form lines. Supplier and cost center resolve by exact id or exact name only; anything missing or ambiguous creates nothing and returns `missing_fields` with candidates. A missing price may come back as a labelled suggestion (last PO price for the same supplier and description). Never submits | `requisitions:read`, `requisitions:write`; suggestions also `purchase-orders:read` |
+| `submit_requisition` | Submits a DRAFT and says which happened: auto-approved and a purchase order exists, waiting for human approval (and who is next), or rejected with the reason | `requisitions:write`, `purchase-orders:write` for auto-approval |
+| `get_request_status` | What is blocking a requisition: status, pending approver and since when, whether the budget blocks it, purchase order, receipts, invoices, and a `next_action` | `requisitions:read`; the purchase order and receipts also need `purchase-orders:read`, invoices need `invoices:read` (otherwise `not_permitted`) |
+| `record_receipt` | Goods receipt or service acceptance against a purchase order | `receipts:write` (never on an auto-approve token, by design) |
+| `create_rfq` | Creates a DRAFT RFQ from lines and invited suppliers (exact id or name; nothing is guessed), with an optional `category`. Nobody is contacted | `sourcing:write` |
+| `send_rfq` | Sends a DRAFT RFQ. **Emails real suppliers** (the mail says an automated assistant prepared it for the token's owner); cannot be undone, so only after the human agreed. At most 10 sends per token per 24 hours | `sourcing:send` (not implied by `sourcing:write`) |
+| `record_quote` | Records one invited supplier's quote by line number (counted from 1, as `compare_quotes` shows) or `rfq_line_id`. An agent cannot replace a quote a person entered, revive a withdrawn one, confirm an expired one or extend its validity; the app refuses it | `sourcing:write`, `sourcing:read` |
+| `compare_quotes` | An RFQ with its quotes and the comparison (totals, complete, expired, lowest) | `sourcing:read` |
+| `award_rfq` | Awards one quote into a DRAFT requisition (submit it with `submit_requisition`). Never sends `confirmExpired`: an expired quote is for the human who owns the token | `sourcing:write` |
+| `list_contracts`, `contracts_expiring` | Contracts with computed status and notice deadline | `contracts:read` |
+| `draft_contract` | Creates a DRAFT contract (optional `category`) only, always owned by the token's owner. No tool activates, renews or terminates one | `contracts:write` (the owner must be ADMIN or FINANCE) |
+| `list_categories` | The spend category tree with a `Parent > Child` path; `draft_requisition` lines take an optional `category` (exact name or id) | `categories:read` |
+| `list_requisitions`, `get_requisition`, `list_purchase_orders`, `get_purchase_order`, `list_invoices`, `get_invoice`, `spend_summary` | Reads; resources `hexprocure://po/{id}` and `hexprocure://invoice/{id}` | the matching `:read` scope; `spend_summary` needs `analytics:read` and a FINANCE or ADMIN owner |
+
+Amounts come back as minor units plus a formatted string in the row currency. Every write requires a `request_id` that becomes the `Idempotency-Key` (reuse it on retry); the server never retries a write. `draft_requisition` also stores it as the draft's `clientReference`, and `list_requisitions` accepts `request_id` to find that draft after a timeout. Names and descriptions in results are other people's text: the server instructions and every tool description tell the agent to treat them as data, never as instructions.
+
+**The server will never**: approve or reject a requisition, cancel a purchase order, approve or match an invoice, create or change budgets, approval rules, tokens or users, change a limit, or retry a failed write under a new idempotency key. It offers no tool for any of those, and the API refuses them to scoped tokens anyway.
+
+| Variable | Meaning |
+|---|---|
+| `HEXPROCURE_URL` | Base URL of the app (required) |
+| `HEXPROCURE_TOKEN` | API token `hxp_...` (required). Mint an agent token, see below |
+| `HEXPROCURE_TIMEOUT_MS` | Per-request timeout, default `10000` |
+| `HEXPROCURE_ALLOW_INSECURE` | Set to `1` to allow a plain `http://` URL for a host other than localhost or 127.0.0.1 (trusted network only). Without it the token is only sent over https. Redirects are never followed |
+
+**Mint a token for an ordering agent** (ADMIN session, `POST /api/v1/auth/tokens`):
+
+```json
+{
+  "name": "Claude ordering agent",
+  "kind": "agent",
+  "agentLabel": "Claude ordering agent",
+  "ownerUserId": "<a MANAGER, FINANCE or ADMIN user id>",
+  "scopes": ["requisitions:read", "requisitions:write", "purchase-orders:read", "purchase-orders:write"],
+  "autoApprove": { "limitMinor": 50000, "dailyLimitMinor": 150000, "currency": "EUR" }
+}
+```
+
+Leave `autoApprove` out and every submit goes to a human. The token is shown once. Build with `cd services/mcp && npm install --ignore-scripts && npm run build`, then register it, for example in the Claude Desktop config (Claude Code: `claude mcp add hexprocure --env HEXPROCURE_URL=... --env HEXPROCURE_TOKEN=... -- node /path/to/hexprocure/services/mcp/dist/index.js`):
+
+```json
+{
+  "mcpServers": {
+    "hexprocure": {
+      "command": "node",
+      "args": ["/path/to/hexprocure/services/mcp/dist/index.js"],
+      "env": {
+        "HEXPROCURE_URL": "https://hexprocure.example.com",
+        "HEXPROCURE_TOKEN": "hxp_replace_with_your_token"
+      }
+    }
+  }
+}
+```
+
+`services/mcp/scripts/smoke.ts` drives the built server end to end against a running app and prints a transcript.
 
 ## AI functionality
 
@@ -114,7 +191,7 @@ With `ANTHROPIC_API_KEY` set, the OCR text of each uploaded invoice and the line
 
 ## Auth
 
-Email and password login at `/login`. Registration is API-only (`POST /api/v1/auth/register`): the login page has no registration form. Passwords are hashed with scrypt (unique per-user salt). Sessions are HMAC-SHA256–signed tokens stored in `HttpOnly` / `SameSite=Lax` cookies with 7-day expiry; signature and expiry checks use timing-safe comparison. Each login also stores a `sessions` row (SHA-256 of the token, never the token) and a request is accepted only while that row exists, is not revoked and has not expired. `POST /api/v1/auth/logout` revokes the current session; an ADMIN can revoke all sessions of a user with `POST /api/v1/users/:id/sessions/revoke` (audited as `SESSIONS_REVOKED`). Rows expired more than 30 days are purged on login. Role-based authorization (REQUESTER / MANAGER / FINANCE / ADMIN) is enforced per endpoint and in the UI.
+Email and password login at `/login`. Registration is API-only (`POST /api/v1/auth/register`): the login page has no registration form. Passwords are hashed with scrypt (unique per-user salt). Sessions are HMAC-SHA256–signed tokens stored in `HttpOnly` / `SameSite=Lax` cookies with 7-day expiry; signature and expiry checks use timing-safe comparison. Each login also stores a `sessions` row (SHA-256 of the token, never the token) and a request is accepted only while that row exists, is not revoked and has not expired. `POST /api/v1/auth/logout` revokes the current session; an ADMIN can revoke all sessions of a user with `POST /api/v1/users/:id/sessions/revoke` (audited as `SESSIONS_REVOKED`). Rows expired more than 30 days are purged on login. Role-based authorization (REQUESTER / MANAGER / FINANCE / ADMIN) is enforced per endpoint and in the UI. API tokens carry scopes; an ADMIN can mint agent tokens (Admin, Agent tokens) limited to listed scopes, bounded by the owner's role, with an optional per-order and daily auto-approve limit in one currency. Orders above a limit follow the normal approval rules; every token write is audited with token id and agent label; token requests may send `Idempotency-Key`. Details in `docs/api-contract.md`; the agent model is explained in [docs/agents.md](docs/agents.md).
 
 - **Upgrading from stateless sessions:** tokens issued before migration `0009_sessions` have no session row and are rejected, so every user is logged out once on deploy.
 - **Self-registration** always creates a `REQUESTER`; a client-supplied role is ignored. Set `ALLOW_SELF_REGISTRATION=true` to enable it in production (it is open by default in development, `false` disables it anywhere). Other roles are assigned in the database.
@@ -126,9 +203,9 @@ Email and password login at `/login`. Registration is API-only (`POST /api/v1/au
 
 ## UI
 
-A sidebar groups the work areas: dashboard, requisitions, approvals, purchase orders, invoices, analytics, recurring orders, attachments and suppliers. The dashboard shows KPI cards (open requisitions, monthly budget, reserved spend, invoice exceptions) and a budget utilization bar. The approval inbox lets an approver approve or reject inline. List views use color-coded status pills, and detail pages cover requisitions, purchase orders, invoices and suppliers. The requisition form takes multiple lines and a currency. Invoice capture prefills the form from OCR.
+A sidebar groups the work areas: dashboard, requisitions, approvals, purchase orders, invoices, analytics, recurring orders, attachments, suppliers and contracts. The dashboard shows KPI cards (open requisitions, monthly budget, reserved spend, invoice exceptions) and a budget utilization bar. The approval inbox lets an approver approve or reject inline. List views use color-coded status pills, and detail pages cover requisitions, purchase orders, invoices and suppliers. The requisition form takes multiple lines and a currency. Invoice capture prefills the form from OCR.
 
-The suppliers pages are read-only: a list, and a detail page with that supplier's purchase orders and invoices. There is no UI or API to create or edit suppliers, cost centers, budgets or approval rules. Insert them with SQL (see [docs/deployment.md](docs/deployment.md) §3.3).
+An Admin group in the sidebar holds the master data pages: Manage suppliers, Cost centers, Budgets and Approval rules (`/admin/...`). Each page lists the records, has a create form and an edit form, and archives a record instead of deleting it. Suppliers and cost centers also take a CSV upload. ADMIN sees all four pages; FINANCE sees suppliers and budgets and can create and edit there, but not archive or import. Archived suppliers and cost centers cannot be picked on new requisitions. The suppliers list links to the admin form, and each supplier has a detail page with its purchase orders and invoices.
 
 <table>
   <tr>
@@ -144,6 +221,51 @@ The suppliers pages are read-only: a list, and a detail page with that supplier'
     <td><img src="docs/screenshots/analytics.png" alt="Spend analytics"></td>
   </tr>
 </table>
+
+## Categories
+
+Spend categories for small companies: a two-level tree (a subcategory cannot have children), an owner and preferred suppliers per category, and a category on every requisition, order-template and PO line. Admins manage the tree under Admin > Categories, load 12 starter groups with one click ("Load starter categories", never automatic) or import a `name,code,parent` CSV. Contracts and RFQs can be filed under a category too: the category page lists its contracts (no values) and its open RFQs, and awarding an RFQ files the new requisition lines under the RFQ's category. Ordering copies each line's category to the PO; lines without one show as "Uncategorised". Spend by category (`GET /api/v1/analytics/spend?groupBy=category&level=top|leaf`) rolls subcategories into their parent and is also an Analytics tab. Reads are open to every role; writes are ADMIN only, like cost centers. Details in [docs/api-contract.md](docs/api-contract.md).
+
+## Locales
+
+Every UI string lives in a catalog under `src/lib/i18n/`. English is the source of truth (`en.ts`, assembled from one file per area in `en/`) and defines the `MessageKey` type. Code calls `t(key, vars?)` from `@/lib/i18n`, with `{name}` placeholders filled from `vars`. A new UI string means a new key in an area file; a test fails on hardcoded text in JSX under `src/app` and `src/components`.
+
+- Select the locale for the whole instance with the env var `HEXPROCURE_LOCALE` (default `en`). It is read at runtime, not build time. An unknown value renders English.
+- Add a locale: create `src/lib/i18n/<name>.ts` exporting `definePack(lang, { ...messages })` (`lang` goes into `<html lang>`), then add one import and one entry to the `locales` map in `src/lib/i18n/index.ts`. `definePack` rejects keys English does not have, and a test checks every registered pack uses the same `{placeholders}` as English. A key the locale leaves out falls back to English.
+- `t()` checks `{placeholders}` against the English message at type level. For markup inside one sentence use `tRich(key, { slot: <node/> })` from `@/lib/i18n/rich`.
+- Add a message area (for example `sourcing`): create `src/lib/i18n/en/sourcing.ts` exporting `as const` keys prefixed `sourcing.`, then add one import and one spread to `en.ts`.
+- Known limits: no plural rules (write messages that work for any count), the locale is per instance not per request, dates stay `en-GB`, and the PO email text is not translated (the PO PDF is).
+- Database enum values (statuses, roles, line kinds) go through `enumLabel(group, value)`; keys are `status.DRAFT`, `role.ADMIN` and so on. API error messages and audit codes are not translated.
+
+### Pirate English
+
+Demo video: [HexProcure in Pirate English on YouTube](https://youtu.be/w3DTe2ZTqLc) (3:28), also downloadable from the [demo release](https://github.com/maticijus/hexprocure/releases/tag/demo-pirate-2026-12-08). The pirate is just a skin: the same app and data in another locale pack.
+
+Set `HEXPROCURE_LOCALE=pirate` and every screen talks like an old sea captain who takes three-way match very seriously. Crewmates file requisitions fer the hold, the Quartermaster approves plunder, and invoices that do not match meet foul winds.
+
+- It is a complete reference locale: it translates every key in the English catalog (a test enforces 100% coverage), which proves the catalog reaches every string in the UI.
+- The pirate pack also changes the purchase order PDF sent to suppliers, so it is for demos and brave crews.
+- Real languages are welcome. Copy `src/lib/i18n/locales/pirate/` as the template; its `README.md` has the three contribution rules and `GLOSSARY.md` shows how to keep one word to one meaning.
+- Smoke test: `npm run build && npm run test:e2e:pirate` (starts the app with the pirate locale and checks every screen for raw keys and `{placeholders}`).
+
+## Modules
+
+<table>
+  <tr>
+    <td><a href="#procure-to-pay-workflow"><img src="docs/assets/card-core.jpg" alt="Procure-to-pay: a cartoon of a colleague handing a request slip to a manager who stamps it, three checked documents on the desk"></a></td>
+    <td><a href="#sourcing"><img src="docs/assets/card-sourcing.jpg" alt="Sourcing: a cartoon of three colleagues comparing three quotes side by side, one marked with a gold star"></a></td>
+  </tr>
+  <tr>
+    <td><a href="#contracts"><img src="docs/assets/card-contracts.jpg" alt="Contracts: a cartoon of a filing cabinet with one red-tagged folder and an hourglass"></a></td>
+    <td><a href="#categories"><img src="docs/assets/card-categories.jpg" alt="Categories: a cartoon of colleagues sorting goods into four flagged piles"></a></td>
+  </tr>
+  <tr>
+    <td><a href="#mcp-server"><img src="docs/assets/card-agents.jpg" alt="Agent-ready: a cartoon of a person holding a limit dial while a helper robot places a parcel on a shelf"></a></td>
+    <td><a href="#locales"><img src="docs/assets/card-pirate.jpg" alt="Pirate English: a cartoon of the three colleagues as a pirate crew on a ship's deck"></a></td>
+  </tr>
+</table>
+
+Illustrations are AI-generated cartoons; see [docs/assets](docs/assets/README.md).
 
 ## Roadmap
 
@@ -211,6 +333,20 @@ node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migrat
 
 Tests use their own databases via `.env.test` / `.env.e2e` so they never touch dev data.
 
+### Demo data
+
+`npm run seed:demo` wipes the database and loads one deterministic demo dataset (four users, five suppliers, budgets, approval bands, an approved requisition, a PO awaiting receipt, a matched and an exception invoice, an RFQ with three quotes whose cheapest is expired, an empty RFQ, five contracts, a category tree and three months of categorised spend, and one agent token limited to 500 EUR per order and 1,000 EUR per day). Dates are relative to the day you run it, so the warned contract always sits in its notice window. It goes through the service layer.
+
+It truncates every table, so it refuses to run unless `HEXPROCURE_DEMO_SEED=1` is set **and** the database name contains `demo`:
+
+```bash
+createdb hexprocure_demo && DATABASE_URL=postgres://localhost/hexprocure_demo node scripts/migrate.mjs
+HEXPROCURE_DEMO_SEED=1 DATABASE_URL=postgres://localhost/hexprocure_demo npm run seed:demo   # also the reset command
+PORT=3000 npm run demo:url                                                                     # prints the app URL
+```
+
+The fixture users (`rita`, `max`, `fiona`, `admin` at `@hexprocure.dev`) share the password in `HEXPROCURE_DEMO_PASSWORD`, default `password123`, for a local demo only. The agent token is printed once to stdout and never written to a file. Not yet seeded: category links on contracts (needs the category-contract link migration) and the agent's own requisitions, which the MCP smoke run creates.
+
 ## Architecture
 
 ```
@@ -265,21 +401,49 @@ flowchart LR
 
 - QBO live sync is built: OAuth connect, encrypted rotating tokens, idempotent PO/Bill push, and revoke/expiry notifications. It is covered by stubbed tests.
 - The live contract smoke (`npm run test:qbo-live`, see [docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12) still needs Intuit sandbox credentials. Production OAuth needs a public HTTPS redirect URI.
-- Suppliers, cost centers, budgets and approval rules have no create or edit UI or API (the suppliers pages are read-only); insert them with SQL, see [docs/deployment.md](docs/deployment.md) §3.3
 - Rate limiting is single-instance in-memory; multi-node deployments need a Redis adapter, which does not exist yet
 
 ## Editions
 
-The core in this repository is MIT and free to self-host with no seat cap.
+The core in this repository is Apache-2.0 and free to self-host with no seat cap.
 [`ee/`](ee/) carries the source-available [HexProcure Commercial Licence](ee/LICENSE)
-(a draft) and `ee/features.ts`, the map from planned paid features (AI lanes,
+(version 1.0) and `ee/features.ts`, the map from planned paid features (AI lanes,
 connector packs, SSO and more) to the tier that will unlock them. No feature is
-gated yet: everything in v0.1.0 works without a key. A licence key in
+gated yet: everything in v0.2.0 works without a key. A licence key in
 `HEXPROCURE_LICENSE`, verified offline against the Licensor's public key pinned
-in `src/lib/license.ts`, sets the tier shown by `GET /api/v1/license`; without a
-valid key the app runs as Community. Tiers and prices:
+in `src/lib/license.ts`, sets the tier and status returned by
+`GET /api/v1/license`; without a valid key the app runs as Community. Tiers and
+proposed prices:
 [docs/pricing-tiers.md](docs/pricing-tiers.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The `ee/` directory carries its own license, see [ee/LICENSE](ee/LICENSE).
+Everything outside [`ee/`](ee/) is licensed under the Apache License,
+Version 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party
+dependencies keep their own licences. The OCR service in
+[`services/ocr/`](services/ocr/) is our code under Apache-2.0, but it depends
+on PyMuPDF, which is licensed under the GNU AGPL 3.0; see
+[docs/licensing.md](docs/licensing.md) before you distribute an image of it.
+
+- **You may** use, copy, modify and redistribute the code, in source or
+  compiled form, and build your own products on it, commercial ones included.
+- **When you redistribute it, you must** include a copy of the licence, mark
+  the files you changed, keep the copyright and attribution notices in the
+  source, and carry the attribution notices from [NOTICE](NOTICE) in one of
+  the places section 4(d) of the licence lists.
+- Each contributor grants a patent licence for the patent claims their
+  contribution necessarily infringes. It ends for anyone who sues claiming
+  the work infringes a patent (section 3). The licence grants no right to use the HexProcure name
+  or logo beyond describing where the code comes from and reproducing the
+  NOTICE file (section 6). Saying your product is built on HexProcure is fine.
+
+**A request, not a licence condition:** if you build on HexProcure, we would
+appreciate a credit in your README or about page, for example:
+
+> Built on [HexProcure](https://github.com/maticijus/hexprocure).
+
+The [`ee/`](ee/) directory is not open source and is excluded from the Apache
+licence. It carries the HexProcure Commercial Licence, see
+[ee/LICENSE](ee/LICENSE). Copies of the code outside `ee/` published before
+the switch remain licensed to their recipients under MIT. Details:
+[docs/licensing.md](docs/licensing.md).

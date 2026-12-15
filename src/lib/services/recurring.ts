@@ -1,14 +1,15 @@
-import { and, eq, lte, sql } from "drizzle-orm";
+import { and, eq, isNotNull, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
-  auditEvents,
   orderTemplateLines,
   orderTemplates,
   requisitionLines,
   requisitions,
+  costCenters,
+  suppliers,
   users,
 } from "@/lib/db/schema";
-import { DomainError } from "./p2p";
+import { assertTotalWithinLimit, audit, DomainError } from "./p2p/shared";
 import { addMonthsIso, cadenceStepMonths, type Cadence } from "./recurring-cadence";
 
 export interface CreateOrderTemplateInput {
@@ -19,7 +20,7 @@ export interface CreateOrderTemplateInput {
   cadence: Cadence;
   nextRunDate?: string;
   active?: boolean;
-  lines: { description: string; quantity: number; unitPriceMinor: number; kind?: "GOODS" | "SERVICE" }[];
+  lines: { description: string; quantity: number; unitPriceMinor: number; kind?: "GOODS" | "SERVICE"; categoryId?: string | null }[];
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,6 +34,7 @@ export async function createOrderTemplate(input: CreateOrderTemplateInput) {
   if (input.lines.length === 0) {
     throw new DomainError("VALIDATION", "at least one line is required");
   }
+  assertTotalWithinLimit(input.lines);
 
   return db.transaction(async (tx) => {
     const [requester] = await tx.select().from(users).where(eq(users.id, input.requesterId));
@@ -58,15 +60,11 @@ export async function createOrderTemplate(input: CreateOrderTemplateInput) {
         quantity: l.quantity,
         unitPriceMinor: l.unitPriceMinor,
         kind: l.kind ?? "GOODS",
+        categoryId: l.categoryId ?? null,
       })),
     );
 
-    await tx.insert(auditEvents).values({
-      entityType: "order_template",
-      entityId: template.id,
-      action: "CREATED",
-      actorUserId: input.requesterId,
-    });
+    await audit(tx, "order_template", template.id, "CREATED", input.requesterId);
 
     return template;
   });
@@ -74,6 +72,8 @@ export async function createOrderTemplate(input: CreateOrderTemplateInput) {
 
 export interface GenerationResult {
   created: number;
+  /** Due templates left untouched because their supplier or cost center is archived. */
+  skipped: { templateId: string; reason: string }[];
 }
 
 /** Generates DRAFT requisitions for all due active templates and advances their
@@ -90,9 +90,27 @@ export async function generateDueRequisitions(
       .where(and(eq(orderTemplates.active, true), lte(orderTemplates.nextRunDate, today)));
 
     let created = 0;
+    const skipped: GenerationResult["skipped"] = [];
     for (const template of due) {
       // serialize concurrent dispatchers per template
       await tx.execute(sql`SELECT id FROM order_templates WHERE id = ${template.id} FOR UPDATE`);
+
+      const [archivedSupplier] = await tx
+        .select({ id: suppliers.id })
+        .from(suppliers)
+        .where(and(eq(suppliers.id, template.supplierId), isNotNull(suppliers.archivedAt)));
+      const [archivedCostCenter] = await tx
+        .select({ id: costCenters.id })
+        .from(costCenters)
+        .where(and(eq(costCenters.id, template.costCenterId), isNotNull(costCenters.archivedAt)));
+      if (archivedSupplier || archivedCostCenter) {
+        const reason = `${archivedSupplier ? "supplier" : "cost center"} archived`;
+        console.warn(
+          `recurring: skipped template ${template.id} (${reason}) supplier=${template.supplierId} costCenter=${template.costCenterId}`,
+        );
+        skipped.push({ templateId: template.id, reason });
+        continue;
+      }
 
       const lines = await tx
         .select()
@@ -117,6 +135,7 @@ export async function generateDueRequisitions(
           quantity: l.quantity,
           unitPriceMinor: l.unitPriceMinor,
           kind: l.kind,
+          categoryId: l.categoryId,
         })),
       );
 
@@ -126,15 +145,9 @@ export async function generateDueRequisitions(
         .set({ nextRunDate: nextDate })
         .where(eq(orderTemplates.id, template.id));
 
-      await tx.insert(auditEvents).values({
-        entityType: "order_template",
-        entityId: template.id,
-        action: "ORDER_GENERATED",
-        actorUserId,
-        payload: { requisitionId: requisition.id },
-      });
+      await audit(tx, "order_template", template.id, "ORDER_GENERATED", actorUserId, { requisitionId: requisition.id });
       created++;
     }
-    return { created };
+    return { created, skipped };
   });
 }

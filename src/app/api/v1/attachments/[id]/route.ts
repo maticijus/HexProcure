@@ -7,9 +7,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    await getActor(request);
+    const actor = await getActor(request);
     const { id } = await params;
-    const { row, content } = await getAttachmentContent(id);
+    const { row, content } = await getAttachmentContent(id, actor);
     return new Response(new Uint8Array(content), {
       headers: {
         "content-type": row.mimeType,

@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
 import Link from "next/link";
-import { StatusPill } from "@/components/ui";
+import { StatusPill, BTN_SECONDARY, TABLE_HEAD, PageHeader } from "@/components/ui";
 import { formatMoney } from "@/lib/format";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
+import { t } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -24,28 +25,27 @@ export default async function InvoicesPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-xl font-bold">Invoices</h1>
+      <PageHeader title={t("invoices.page_title")}>
         <Link
           href="/invoices/new"
-          className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-dark)]"
+          className={BTN_SECONDARY}
         >
-          + New invoice
+          {t("invoices.new_invoice_2")}
         </Link>
-      </div>
-      <div className="rounded-xl bg-white shadow-sm border border-gray-100 overflow-hidden">
-        <table className="w-full text-sm">
+      </PageHeader>
+      <div className="rounded-xl bg-white shadow-sm border border-gray-100 overflow-x-auto">
+        <table className="w-full text-[13px]">
           <thead>
-            <tr className="text-left text-xs uppercase tracking-wide text-gray-500 bg-gray-50">
-              <th className="px-5 py-3">Number</th>
-              <th className="px-5 py-3">Supplier</th>
-              <th className="px-5 py-3">Total</th>
-              <th className="px-5 py-3">Status</th>
+            <tr className={TABLE_HEAD}>
+              <th className="px-5 py-3">{t("common.number")}</th>
+              <th className="px-5 py-3">{t("common.supplier")}</th>
+              <th className="px-5 py-3">{t("common.total")}</th>
+              <th className="px-5 py-3">{t("common.status")}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-t border-gray-50 hover:bg-gray-50/60">
+              <tr key={r.id} className="border-t border-gray-100 hover:bg-[var(--bg-canvas)]">
                 <td className="px-5 py-3 font-medium">
                   <Link href={`/invoices/${r.id}`} className="text-[var(--brand)] hover:underline">{r.number}</Link>
                 </td>
@@ -59,7 +59,7 @@ export default async function InvoicesPage() {
               </tr>
             ))}
             {rows.length === 0 && (
-              <tr><td colSpan={4} className="px-5 py-8 text-center text-gray-400">No invoices yet</td></tr>
+              <tr><td colSpan={4} className="px-5 py-8 text-center text-gray-400">{t("invoices.no_invoices_yet")}</td></tr>
             )}
           </tbody>
         </table>

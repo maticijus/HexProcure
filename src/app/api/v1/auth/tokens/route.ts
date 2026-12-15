@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
-import { createApiToken, listApiTokens } from "@/lib/services/api-tokens";
+import { createApiToken, listApiTokens, type CreateApiTokenInput } from "@/lib/services/api-tokens";
+import { isUuid } from "@/lib/ids";
 import { errorToResponse, getActor, readJson } from "@/lib/api/helpers";
+
+type TokenBody = Partial<Omit<CreateApiTokenInput, "userId" | "createdBy">> & { ownerUserId?: string };
 
 export async function GET(request: Request) {
   try {
@@ -11,7 +14,7 @@ export async function GET(request: Request) {
         { status: 403 },
       );
     }
-    return NextResponse.json({ tokens: await listApiTokens(actor.id) });
+    return NextResponse.json({ tokens: await listApiTokens(actor.id, { includeAgents: true }) });
   } catch (error) {
     return errorToResponse(error);
   }
@@ -26,14 +29,33 @@ export async function POST(request: Request) {
         { status: 403 },
       );
     }
-    const body = await readJson<{ name?: string }>(request);
+    const body = await readJson<TokenBody>(request);
     if (!body.name?.trim()) {
       return NextResponse.json(
         { error: { code: "VALIDATION", message: "name is required" } },
         { status: 400 },
       );
     }
-    return NextResponse.json(await createApiToken({ name: body.name, userId: actor.id }), { status: 201 });
+    const agent = body.kind === "agent";
+    if (body.ownerUserId !== undefined && (!agent || !isUuid(body.ownerUserId))) {
+      return NextResponse.json(
+        { error: { code: "VALIDATION", message: "ownerUserId is only for agent tokens and must be a user id" } },
+        { status: 400 },
+      );
+    }
+    return NextResponse.json(
+      await createApiToken({
+        name: body.name,
+        userId: body.ownerUserId ?? actor.id,
+        createdBy: actor.id,
+        kind: body.kind,
+        agentLabel: body.agentLabel,
+        scopes: body.scopes,
+        autoApprove: body.autoApprove,
+        expiresAt: body.expiresAt,
+      }),
+      { status: 201 },
+    );
   } catch (error) {
     return errorToResponse(error);
   }

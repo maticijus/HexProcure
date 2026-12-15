@@ -59,3 +59,28 @@ export class Money {
     return this.amount <= other.amount;
   }
 }
+
+/** Largest amount a Postgres integer column holds, in minor units. */
+export const MAX_MINOR_AMOUNT = 2_147_483_647;
+
+/** Decimal places of a currency's minor unit (2 for EUR, 0 for JPY, 3 for KWD). */
+export function currencyDigits(currency: string): number {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+}
+
+export type AmountParse = { ok: true; minor: number } | { ok: false; reason: "format" | "decimals" | "range" };
+
+/** What a person types ("500", "500.00") to integer minor units, exactly (no floats).
+ *  Digits and one optional decimal point only: no sign, separators or exponent. Rejects more
+ *  decimals than the currency has, zero (unless allowed) and anything above the integer cap. */
+export function parseMajorAmount(input: string, currency: string, options: { allowZero?: boolean } = {}): AmountParse {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(input.trim());
+  if (!match) return { ok: false, reason: "format" };
+  const digits = currencyDigits(currency);
+  const fraction = match[2] ?? "";
+  if (fraction.length > digits) return { ok: false, reason: "decimals" };
+  const minorText = (match[1] + fraction.padEnd(digits, "0")).replace(/^0+(?=\d)/, "");
+  const minor = minorText.length > 10 ? Infinity : Number(minorText);
+  if (minor > MAX_MINOR_AMOUNT || (minor === 0 && !options.allowZero)) return { ok: false, reason: "range" };
+  return { ok: true, minor };
+}

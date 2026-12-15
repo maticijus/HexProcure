@@ -1,0 +1,17 @@
+# Generation prompts
+
+Grok Imagine through the `grok` CLI (`image_edit`, one call at a time), edited from the existing three-character cast sheet of the HexProcure cartoon demo (Rita, Max, Fiona) so the style matches. 2026-12-04. Output size is 1280x720, the largest the tool returned.
+
+Shared prefix for every prompt:
+
+> Use image_edit with cast-sheet.jpg in the current folder as the source. Keep the three characters exactly as drawn (same faces, hair, clothes, flat cartoon style with dark outlines, cream backdrop with deep navy and soft blue accents): the curly red-haired woman in the mustard cardigan, the grey-bearded man in the light blue shirt, the woman in the green suit. Wide 16:9 frame, subjects centered and filling the frame. Absolutely no text, letters, numbers, logos or signs anywhere; paper documents show only blank space or abstract lines; any laptop is generic with no logo; mugs are plain without writing. Scene:
+
+Scenes (final picks: hero take c, core c, sourcing b, contracts b, categories b, agents e, pirate b):
+
+- hero: the three colleagues stand together in a bright small-company office, smiling and relaxed, around a tall stack of delivered parcels with a few paper slips, a generic laptop on a desk, a navy chair and a plant.
+- core: the curly red-haired woman hands one paper request slip to the grey-bearded man at a desk, who presses a round stamp onto it; the woman in the green suit lines up three sheets of paper side by side on the desk, each with a green check mark, and a delivered parcel waits on the floor beside the desk.
+- sourcing: the three colleagues stand around a table on which three different sheets of paper lie side by side, each with a small different colored parcel placed on it (blue, orange, green); the grey-bearded man puts a gold star sticker on the middle sheet while the others nod.
+- contracts: the woman in the green suit stands beside a tall wooden filing cabinet full of neat folders; one folder sticks out with a bright red tag and a small hourglass sits on top of the cabinet; the curly red-haired woman points at the red-tagged folder, the grey-bearded man holds a pen, ready to act.
+- categories: the curly red-haired woman and the grey-bearded man sort goods into four neat piles on the floor, each pile marked by a different colored flag: pens and loose blank paper, tangled cables, apples and oranges, hand tools; goods are loose with no packaging and no printed packaging; the woman in the green suit holds a tablet showing only colored bars and points at the piles.
+- agents: the grey-bearded man holds a large round limit dial knob with one hand on it, standing in the exact center of the frame; on his left the curly red-haired woman gives a thumbs up; on his right a friendly small round generic blue helper robot (simple, no resemblance to any known mascot or product) places a parcel on a shelf by itself, the woman in the green suit stands beside the robot watching with a tablet. All four figures are grouped tightly in the middle 70 percent of the frame, no laptop in the scene, no mug.
+- pirate: the three colleagues as a cheerful pirate crew on the deck of a wooden sailing ship at sea: the curly red-haired woman in a captain's tricorn hat at the ship's wheel, the grey-bearded man with an eye patch and a spyglass, the woman in a green coat holding a rolled treasure map, with parcels stacked as treasure chests, sails and blue sea behind. Still the same flat cartoon style, friendly, no weapons.

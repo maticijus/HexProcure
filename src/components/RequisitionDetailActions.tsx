@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApprovalActions } from "@/components/ApprovalActions";
-import { ErrorNote } from "@/components/ui";
+import { ErrorNote, BTN_PRIMARY } from "@/components/ui";
 import { postJson } from "@/lib/client-api";
+import { t } from "@/lib/i18n";
 
 interface Props {
   requisitionId: string;
@@ -15,7 +16,7 @@ interface Props {
   poId: string | null;
 }
 
-const PRIMARY = "rounded-lg bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-dark)] disabled:opacity-50";
+const PRIMARY = BTN_PRIMARY;
 
 export function RequisitionDetailActions({ requisitionId, canSubmit, pendingApprovalId, canOrder, poId }: Props) {
   const router = useRouter();
@@ -37,10 +38,10 @@ export function RequisitionDetailActions({ requisitionId, canSubmit, pendingAppr
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      {canSubmit && <button onClick={submit} disabled={busy} className={PRIMARY}>Submit</button>}
+      {canSubmit && <button onClick={submit} disabled={busy} className={PRIMARY}>{t("requisitions.submit")}</button>}
       {pendingApprovalId && <ApprovalActions approvalId={pendingApprovalId} />}
-      {canOrder && !poId && <button onClick={order} disabled={busy} className={PRIMARY}>Create purchase order</button>}
-      {poId && <Link href={`/purchase-orders/${poId}`} className="text-sm text-[var(--brand)] hover:underline">View purchase order</Link>}
+      {canOrder && !poId && <button onClick={order} disabled={busy} className={PRIMARY}>{t("requisitions.create_purchase_order")}</button>}
+      {poId && <Link href={`/purchase-orders/${poId}`} className="text-[13px] text-[var(--brand)] hover:underline">{t("requisitions.view_purchase_order")}</Link>}
       <ErrorNote message={error} />
     </div>
   );

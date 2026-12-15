@@ -14,7 +14,7 @@ const amount = (p: Record<string, unknown>) =>
 
 type NotificationEvent = Extract<
   IntegrationEvent["type"],
-  "APPROVAL_REQUESTED" | "REQUISITION_DECIDED" | "INVOICE_EXCEPTION" | "INTEGRATION_ERROR"
+  "APPROVAL_REQUESTED" | "REQUISITION_DECIDED" | "INVOICE_EXCEPTION" | "INTEGRATION_ERROR" | "CONTRACT_EXPIRING"
 >;
 
 const NOTIFICATION_TYPES: NotificationEvent[] = [
@@ -22,6 +22,7 @@ const NOTIFICATION_TYPES: NotificationEvent[] = [
   "REQUISITION_DECIDED",
   "INVOICE_EXCEPTION",
   "INTEGRATION_ERROR",
+  "CONTRACT_EXPIRING",
 ];
 
 /** Renders a notification event into a mail message.
@@ -73,6 +74,24 @@ export function renderNotification(event: IntegrationEvent): MailMessage | null 
           `The QuickBooks Online connection is ${String(p.status ?? "unavailable")}: ${String(p.reason ?? "no detail")}.\n` +
           `Queued events stay pending until an admin reconnects in HexProcure → Integrations.`,
       };
+    case "CONTRACT_EXPIRING": {
+      const what = p.hasNoticePeriod ? "notice deadline" : "end date";
+      const passed = p.deadlinePassed === true;
+      const verb = passed ? "passed on" : "is";
+      const ends = p.hasNoticePeriod && p.endDate ? ` The contract ends on ${p.endDate}.` : "";
+      const renewal = !p.autoRenew
+        ? ""
+        : passed
+          ? "\nThe notice deadline has passed, so it renews automatically."
+          : "\nIt renews automatically unless you act before the notice deadline.";
+      return {
+        to,
+        subject: `Contract ${p.number} needs attention: ${what} ${verb} ${p.noticeDeadline}`,
+        text:
+          `${p.title} (${p.supplier}): the ${what} ${verb} ${p.noticeDeadline}.${ends}${renewal}\n` +
+          `Open it in HexProcure → Contracts (contract ${p.contractId}).`,
+      };
+    }
     default:
       throw new Error(`Unsupported notification event type: ${event.type}`);
   }

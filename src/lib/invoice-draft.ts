@@ -1,4 +1,5 @@
 import type { ProposedInvoiceLine } from "@/domain/invoice-lines";
+import { t } from "@/lib/i18n";
 
 export interface PoLineOption {
   id: string;
@@ -62,7 +63,7 @@ export function applyExtracted(lines: DraftLine[], proposed: ProposedInvoiceLine
 export function unmatchedNote(lines: DraftLine[], proposed: ProposedInvoiceLine[]): string | null {
   const matched = matchedIds(proposed);
   const count = lines.filter((l) => !matched.has(l.poLineId)).length;
-  return count === 0 ? null : `${count} ${count === 1 ? "line" : "lines"} not found on the invoice, quantity set to 0`;
+  return count === 0 ? null : t(count === 1 ? "invoices.lines_not_found_one" : "invoices.lines_not_found_other", { count });
 }
 
 export function toInvoicePayload(lines: DraftLine[], currency: string): InvoicePayloadLine[] {

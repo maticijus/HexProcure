@@ -1,5 +1,5 @@
 HexProcure Commercial Licence
-Version 1.0, effective 21 October 2026
+Version 1.0, effective 15 December 2026
 Abbreviation: LicenseRef-HexProcure-Commercial
 
 Copyright (c) 2026 HEXENKRAFT s.r.o. All rights reserved.
@@ -10,10 +10,11 @@ Commercial Register kept by the Municipal Court in Prague, Section C, Insert
 450419 ("Licensor").
 
 This licence covers every file in the ee/ directory of the HexProcure
-repository and nothing else. Files outside ee/ are licensed under the MIT
-licence in the root LICENSE file. This directory is source-available, not open
-source. Third-party components in the Software remain under the licence given
-by their owner.
+repository and nothing else. Files outside ee/ are licensed under the Apache
+License, Version 2.0 in the root LICENSE file; third-party dependencies keep
+their own licences (see docs/licensing.md). This directory is source-available,
+not open source. Third-party components in the Software remain under the
+licence given by their owner.
 
 1. Definitions
 

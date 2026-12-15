@@ -38,6 +38,8 @@ export interface MatchException {
   invoiceLineIndex: number;
   poLineId?: string;
   detail: string;
+  /** The two numbers behind the exception, so screens can format them. Rows saved earlier have none. */
+  figures?: { actual: number; expected: number };
 }
 
 export type MatchResult =
@@ -83,6 +85,7 @@ function checkServiceLine(
       ...base,
       type: "OVER_INVOICED_AMOUNT",
       detail: `Cumulative invoiced ${cumulative} exceeds ordered ${orderedAmount}`,
+      figures: { actual: cumulative, expected: orderedAmount },
     });
   }
   if (cumulative > accepted) {
@@ -90,6 +93,7 @@ function checkServiceLine(
       ...base,
       type: "SERVICE_NOT_ACCEPTED",
       detail: `Cumulative invoiced ${cumulative} exceeds accepted ${accepted}`,
+      figures: { actual: cumulative, expected: accepted },
     });
   }
   return exceptions;
@@ -112,6 +116,7 @@ function checkGoodsLine(
       ...base,
       type: "QUANTITY_MISMATCH",
       detail: `Cumulative invoiced ${cumulative}, received ${received}`,
+      figures: { actual: cumulative, expected: received },
     });
   }
   if (cumulative > poLine.quantityOrdered) {
@@ -119,6 +124,7 @@ function checkGoodsLine(
       ...base,
       type: "OVER_INVOICED",
       detail: `Cumulative invoiced ${cumulative} exceeds ordered ${poLine.quantityOrdered}`,
+      figures: { actual: cumulative, expected: poLine.quantityOrdered },
     });
   }
   if (!priceWithinTolerance(poLine.unitPriceMinor, line.unitPriceMinor)) {
@@ -126,6 +132,7 @@ function checkGoodsLine(
       ...base,
       type: "PRICE_MISMATCH",
       detail: `Invoiced ${line.unitPriceMinor} vs PO ${poLine.unitPriceMinor}`,
+      figures: { actual: line.unitPriceMinor, expected: poLine.unitPriceMinor },
     });
   }
   return exceptions;

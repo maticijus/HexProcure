@@ -73,11 +73,28 @@ stateDiagram-v2
 ### 2.6 Attachments
 - Files on requisitions, POs, invoices. Allowlist pdf/png/jpeg/webp/txt/zip, ≤10 MB, stored on local disk (`file-store.ts`) under a random storage key. Delete by uploader or ADMIN.
 
+### 2.6a Contracts
+A register of supplier contracts for a 5 to 200 person company: title, type, supplier, owner, start and end date, notice period, auto-renew with a renewal term, total value, cost center, an optional category, notes, and the signed document attached. There is no clause library, redlining, e-signature or AI extraction.
+- Stored status is only DRAFT, ACTIVE or TERMINATED. Allowed moves: DRAFT to ACTIVE, ACTIVE to TERMINATED (reason required). Only DRAFT contracts can be deleted or fully edited. An ACTIVE contract takes only notes, owner and category edits plus an explicit end-date extension (`renew`).
+- Effective status for a given day (`src/domain/contracts.ts`, pure, today is always passed in; services compute today in `HEXPROCURE_TIMEZONE`, default UTC; list filters run in SQL that a test compares with the domain over every boundary day): EXPIRED when the running term has ended; EXPIRING from `CONTRACT_ALERT_DAYS` (default 60) before the notice deadline until the end date; otherwise ACTIVE. Notice deadline is end date minus notice period days (the end date itself when there is no notice period); open-ended contracts have no deadline and never expire.
+- Auto-renew contracts never become EXPIRED. The running term is the stored end date, rolled forward in whole renewal terms (always counted from the stored end date, so a 31 January end stays on month-end) until it is today or later. The next renewal end date is shown, but stored dates are never changed by the clock.
+- Who sees what: every signed-in role sees that a contract exists with number, title, supplier, type, status, dates, notice deadline, next renewal and owner, so a requester can tell that a contract covers a supplier. Value, currency, notes, termination reason, cost center and documents are for ADMIN, FINANCE and the contract owner; everyone else gets a "Restricted" marker in the UI and `restricted: true` in the API. One pure function (`contractView`) decides this for the API, the list, the detail page, the supplier page and the dashboard card. Tokens follow their owner user's role.
+- Alerts: the dashboard card "Contracts needing attention" (max 5) and `GET /contracts/expiring` list contracts at or past their notice deadline. When `INTEGRATION_DISPATCH_INTERVAL_MS` is set the in-process scheduler also queues one `CONTRACT_EXPIRING` mail event to the owner per contract and notice deadline (`last_alerted_for_deadline`), delivered by the email connector (log only when `SMTP_URL` is unset). Without the scheduler, use the card and the API.
+
 ### 2.7 Money
 All amounts are integers in minor units wrapped in `Money` (`src/domain/money.ts`). Arithmetic refuses mixed currencies, fractional minor units, and negative results unless allowed. Supported currencies: EUR, USD, GBP, CZK, PLN, CHF (requisition default EUR); display uses each currency's own fraction digits.
 
 ### 2.8 Audit
 Every state change appends to `audit_events` (`entityType`, `entityId`, `action`, `actorUserId`, `payload`). Append-only.
+
+### 2.9 Sourcing (RFQ and quote comparison)
+For a purchase worth comparing, a buyer asks a few suppliers for a price before the requisition exists.
+- An RFQ has a number (`RFQ-0001`), title, one currency, optional due date, cost center and category, 1 to 30 lines (description, whole quantity, optional unit) and 1 to 20 invited active suppliers. Archived suppliers cannot be invited.
+- Status: DRAFT, SENT, CLOSED, AWARDED, CANCELLED. Lines and invitations are editable in DRAFT only. SENT emails each invited supplier at the address stored on the supplier record (never an arbitrary address); without `SMTP_URL`, or for a supplier with no address, the RFQ is still sent and the response names who was not emailed.
+- A buyer (MANAGER, FINANCE, ADMIN) enters each supplier's quote: a unit price per line, optional validity date, lead time and notes. Entering again replaces it. A quote may be incomplete; it is listed but cannot win. A supplier can be withdrawn.
+- The comparison puts suppliers in columns and lines in rows with a totals row. The lowest total and the lowest price per line are marked with text and a check mark as well as colour. Incomplete, withdrawn and expired quotes are shown with their own label and never marked lowest. Ties mark every tied quote.
+- Award takes one complete quote. In one transaction under a row lock the RFQ becomes AWARDED and a DRAFT requisition is created for the RFQ creator with the awarded supplier, the RFQ lines and the quoted prices. The RFQ keeps the link; the requisition detail shows "From RFQ-xxxx". Awarding twice or concurrently produces one requisition. Approval, budget guard and PO creation are unchanged.
+- Out of scope: supplier portal, auctions, scoring models.
 
 ## 3. Integrations
 
@@ -108,10 +125,18 @@ flowchart LR
 
 ## 4. Analytics
 - `GET /analytics/summary`: approved-invoice totals per currency and top supplier per currency. FINANCE/ADMIN only.
-- `GET /analytics/spend?groupBy=supplier|costCenter|month&from&to`: totals and document counts from approved invoices. FINANCE/ADMIN only (`groupBy` defaults to `supplier`).
+- `GET /analytics/spend?groupBy=supplier|costCenter|category|month&level=top|leaf&from&to`: totals and document counts from approved invoices. FINANCE/ADMIN only (`groupBy` defaults to `supplier`). `category` uses the category of each billed PO line, rolls subcategories into their parent with `level=top` and reports lines without a category as "Uncategorised" (section 4.1).
+
+### 4.1 Categories
+- A small tree for spend analysis: top-level categories with at most one level of subcategories, each with an optional short code and owner (a user), plus a supplier list per category where suppliers can be marked preferred. Archive replaces delete; a parent with active subcategories cannot be archived; names are unique per parent among active categories.
+- Every requisition line, order-template line and PO line carries an optional `category_id`. Ordering copies it from the requisition line; recurring generation copies it from the template line. Lines created before categories existed stay null and show as "Uncategorised". Archiving a category does not change lines already on documents.
+- The requisition form offers the active categories. When the chosen category has preferred suppliers and no supplier is selected yet, the form lists them as a hint; nothing is filled in automatically.
+- ADMIN manages categories in the admin area, including the "Load starter categories" action (12 common top-level groups, idempotent, explicit only). The supplier detail page lists the categories a supplier is linked to. Other roles read.
+- Contracts and RFQs can be filed under an active category (migration 0019). The category detail page (`/categories/:id`, any signed-in user) shows the owner and preferred suppliers, a Contracts block (number, title, supplier, effective status, notice deadline; never the value) and an Open RFQs block (DRAFT, SENT or CLOSED). The contract list filters with `?categoryId=`. Awarding an RFQ files each requisition line it creates under the RFQ's category.
+- Out of scope: automatic classification, UNSPSC import, category strategies and savings pipelines.
 
 ## 5. UI surfaces
-Dashboard, Requisitions (list, new, detail), Approvals inbox (inline approve/reject), Purchase orders (list, detail), Invoices (list, new, detail), Suppliers (list, detail), Attachments, Recurring templates, Analytics, Login. The requisition to PO to receipt to invoice flow runs in the UI and is covered by E2E tests. Server-rendered App Router pages with small client components.
+Dashboard, Requisitions (list, new, detail), Sourcing (RFQ list, new, detail with quote comparison), Approvals inbox (inline approve/reject), Purchase orders (list, detail), Invoices (list, new, detail), Suppliers (list, detail), Categories (detail), Contracts (list, new, edit, detail), Attachments, Recurring templates, Analytics, Login. The requisition to PO to receipt to invoice flow runs in the UI and is covered by E2E tests. Server-rendered App Router pages with small client components.
 
 ## 6. API surface (all under `/api/v1`)
 
@@ -119,11 +144,14 @@ Dashboard, Requisitions (list, new, detail), Approvals inbox (inline approve/rej
 |---|---|
 | Auth | `POST auth/register`, `auth/login`, `auth/logout`; `GET/POST auth/tokens`, `DELETE auth/tokens/:id`; `POST users/:id/sessions/revoke` |
 | Requisitions | `POST requisitions`, `POST requisitions/:id/submit`, `POST requisitions/:id/order` |
+| Sourcing | `GET/POST rfqs`, `GET/PATCH rfqs/:id`, `POST rfqs/:id/send`, `rfqs/:id/quotes`, `rfqs/:id/quotes/:quoteId/withdraw`, `rfqs/:id/close`, `rfqs/:id/cancel`, `rfqs/:id/award` |
 | Approvals | `POST approvals/:id/decide` |
 | Purchase orders | `POST purchase-orders/:id/receipts`, `GET purchase-orders/:id/pdf`, `POST purchase-orders/:id/send`, `POST purchase-orders/:id/cancel`, `GET purchase-orders/:id/lines` |
 | Invoices | `POST invoices`, `POST invoices/:id/match`, `POST invoices/:id/approve`, `POST invoices/extract` |
 | Attachments | `GET/POST attachments`, `GET/DELETE attachments/:id` |
+| Contracts | `GET/POST contracts`, `GET contracts/expiring`, `GET/PATCH/DELETE contracts/:id`, `POST contracts/:id/activate`, `contracts/:id/renew`, `contracts/:id/terminate` |
 | Recurring | `GET/POST order-templates`, `POST order-templates/run` |
+| Categories | `GET/POST categories`, `GET/PATCH categories/:id`, `POST categories/:id/archive`, `GET/POST categories/:id/suppliers`, `POST categories/starter`, `POST categories/import` |
 | Integrations | `POST integrations/dispatch`, `GET integrations/qbo/connect`, `GET integrations/qbo/callback`, `POST integrations/qbo/disconnect`, `GET integrations/qbo/status` |
 | Analytics | `GET analytics/summary`, `GET analytics/spend` |
 | Meta | `GET meta/options`, `GET meta/entities` |
@@ -133,11 +161,11 @@ Dashboard, Requisitions (list, new, detail), Approvals inbox (inline approve/rej
 Errors: `{ error: { code, message } }`; domain errors mapped centrally in `lib/api/helpers.ts` (400 validation, 401/403 auth, 404, 409 state, 422 domain rule).
 
 ## 7. Data model (Postgres, Drizzle)
-`users`, `sessions`, `suppliers`, `cost_centers`, `approval_rules`, `budgets`, `budget_reservations`, `requisitions`, `requisition_lines`, `approvals`, `purchase_orders`, `po_lines`, `receipts`, `receipt_lines`, `invoices`, `invoice_lines`, `api_tokens`, `order_templates`, `order_template_lines`, `integrations_connections`, `qbo_sync_map`, `attachments`, `audit_events`, `integration_events`, `llm_usage`. All money columns are `*_minor` integers with a `currency` text column.
+`users`, `sessions`, `suppliers`, `cost_centers`, `categories`, `category_suppliers`, `approval_rules`, `budgets`, `budget_reservations`, `requisitions`, `requisition_lines`, `approvals`, `purchase_orders`, `po_lines`, `receipts`, `receipt_lines`, `invoices`, `invoice_lines`, `api_tokens`, `order_templates`, `order_template_lines`, `integrations_connections`, `qbo_sync_map`, `attachments`, `contracts`, `audit_events`, `integration_events`, `llm_usage`, `rfqs`, `rfq_lines`, `rfq_suppliers`, `quotes`, `quote_lines`. All money columns are `*_minor` integers with a `currency` text column.
 
 ## 8. Quality and operations
-- Vitest: 50 test files, 421 tests against Postgres 16. Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
-- Playwright: 12 E2E tests in 7 files, run with `.env.e2e` (default port 3100).
+- Vitest: 75 test files, 608 tests against Postgres 16. Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
+- Playwright: 13 E2E tests in 8 files, run with `.env.e2e` (default port 3100).
 - Migrations: `drizzle/0000` to `0009`, applied by `scripts/migrate.mjs` (the `migrate` service in `compose.yaml`).
 - Deploy: multi-stage Dockerfile (standalone Next), `compose.yaml` with app, Postgres 16, OCR sidecar, one-shot migrate service. CI runs typecheck, lint, migrate, unit tests with coverage, build, Playwright and docker build; `claude-fix` workflow opens a fix PR on label.
 

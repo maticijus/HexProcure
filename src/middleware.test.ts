@@ -52,3 +52,22 @@ describe("middleware API rate limits", () => {
     expect(call("GET", "/api/v1/auth/register", "2.2.2.2").status).toBe(429);
   });
 });
+
+describe("bearer tokens", () => {
+  const bare = (path: string, authorization?: string) =>
+    middleware(
+      new NextRequest(`https://procure.example.com${path}`, {
+        method: "GET",
+        headers: { host: "procure.example.com", ...(authorization ? { authorization } : {}) },
+      }),
+    );
+
+  it("lets an API token request through without a cookie; the route verifies it", () => {
+    expect(bare("/api/v1/requisitions", "Bearer hxp_abc").status).toBe(200);
+  });
+  it("still refuses API calls with neither cookie nor Authorization header, and tokens on pages", () => {
+    expect(bare("/api/v1/requisitions").status).toBe(403);
+    expect(bare("/api/v1/requisitions", "Bearer other").status).toBe(200); // getActor answers 401, never the cookie
+    expect(bare("/dashboard", "Bearer hxp_abc").status).toBe(307);
+  });
+});

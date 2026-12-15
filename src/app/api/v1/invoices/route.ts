@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createInvoice } from "@/lib/services/p2p";
+import { withIdempotency } from "@/lib/api/idempotency";
 import { errorToResponse, getActor, readJson } from "@/lib/api/helpers";
+import { listInvoices, parseListQuery } from "@/lib/services/reads";
 
 interface CreateInvoiceBody {
   supplierId?: string;
@@ -17,32 +19,45 @@ interface CreateInvoiceBody {
 export async function POST(request: Request) {
   try {
     const actor = await getActor(request);
-    const body = await readJson<CreateInvoiceBody>(request);
-    if (!body.supplierId || !body.purchaseOrderId || !body.number?.trim()) {
-      return NextResponse.json(
-        { error: { code: "VALIDATION", message: "supplierId, purchaseOrderId and number are required" } },
-        { status: 400 },
+    return await withIdempotency(request, actor, async () => {
+      const body = await readJson<CreateInvoiceBody>(request);
+      if (!body.supplierId || !body.purchaseOrderId || !body.number?.trim()) {
+        return NextResponse.json(
+          { error: { code: "VALIDATION", message: "supplierId, purchaseOrderId and number are required" } },
+          { status: 400 },
+        );
+      }
+      if (!Array.isArray(body.lines) || body.lines.length === 0) {
+        return NextResponse.json(
+          { error: { code: "VALIDATION", message: "at least one invoice line is required" } },
+          { status: 400 },
+        );
+      }
+      const invoice = await createInvoice(
+        {
+          supplierId: body.supplierId,
+          purchaseOrderId: body.purchaseOrderId,
+          number: body.number,
+          lines: body.lines,
+        },
+        actor.id,
       );
-    }
-    if (!Array.isArray(body.lines) || body.lines.length === 0) {
       return NextResponse.json(
-        { error: { code: "VALIDATION", message: "at least one invoice line is required" } },
-        { status: 400 },
+        { id: invoice.id, status: invoice.status, number: invoice.number },
+        { status: 201 },
       );
-    }
-    const invoice = await createInvoice(
-      {
-        supplierId: body.supplierId,
-        purchaseOrderId: body.purchaseOrderId,
-        number: body.number,
-        lines: body.lines,
-      },
-      actor.id,
-    );
-    return NextResponse.json(
-      { id: invoice.id, status: invoice.status, number: invoice.number },
-      { status: 201 },
-    );
+    });
+  } catch (error) {
+    return errorToResponse(error);
+  }
+}
+
+export async function GET(request: Request) {
+  try {
+    await getActor(request);
+    const query = parseListQuery(request.url, "invoice");
+    const items = await listInvoices(query);
+    return NextResponse.json({ invoices: items, limit: query.limit, offset: query.offset });
   } catch (error) {
     return errorToResponse(error);
   }

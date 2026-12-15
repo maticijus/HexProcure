@@ -3,6 +3,8 @@ import { InvoiceForm, type PoOption } from "@/components/InvoiceForm";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import type { PoLineOption } from "@/lib/invoice-draft";
+import { t } from "@/lib/i18n";
+import { PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +33,9 @@ export default async function NewInvoicePage() {
     lines: r.lines ?? [],
   }));
   return (
-    <div className="max-w-3xl">
-      <h1 className="text-xl font-bold mb-6">New invoice</h1>
-      <InvoiceForm pos={pos} />
+    <div>
+      <PageHeader title={t("invoices.new_invoice")} />
+      <div className="max-w-3xl"><InvoiceForm pos={pos} /></div>
     </div>
   );
 }

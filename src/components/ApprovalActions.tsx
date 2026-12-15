@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { t } from "@/lib/i18n";
+import { BTN_DANGER, BTN_PRIMARY } from "@/components/ui";
 
 export function ApprovalActions({ approvalId }: { approvalId: string }) {
   const router = useRouter();
@@ -23,16 +25,16 @@ export function ApprovalActions({ approvalId }: { approvalId: string }) {
       <button
         disabled={busy}
         onClick={() => decide("approve")}
-        className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+        className={BTN_PRIMARY}
       >
-        Approve
+        {t("approvals.approve")}
       </button>
       <button
         disabled={busy}
         onClick={() => decide("reject")}
-        className="rounded-lg bg-white border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+        className={BTN_DANGER}
       >
-        Reject
+        {t("approvals.reject")}
       </button>
     </div>
   );

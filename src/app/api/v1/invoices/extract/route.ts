@@ -60,7 +60,7 @@ export async function POST(request: Request) {
       );
     }
     const problem = invoiceFileProblem(file);
-    if (problem) throw new DomainError("VALIDATION", problem);
+    if (problem) throw new DomainError("VALIDATION", problem.message);
     const rawPoId = form.get("purchaseOrderId");
     const purchaseOrderId = typeof rawPoId === "string" && rawPoId !== "" ? rawPoId : null;
     if (purchaseOrderId !== null && !UUID_RE.test(purchaseOrderId)) {

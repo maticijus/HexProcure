@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "drizzle-orm";
-import { Card, Fact, StatusPill, TABLE_HEAD } from "@/components/ui";
+import { Card, Fact, StatusPill, TABLE_HEAD, PageHeader } from "@/components/ui";
 import { RequisitionDetailActions } from "@/components/RequisitionDetailActions";
 import { db } from "@/lib/db";
-import { formatMoney } from "@/lib/format";
+import { formatDateValue, formatMoney } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
 import { getCurrentUser } from "@/lib/session";
 import { sumLinesMinor } from "@/lib/ui-text";
+import { enumLabel, t } from "@/lib/i18n";
+import { agentPriceLabels, agentSubmitters } from "@/lib/services/requisition-attribution";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +17,7 @@ interface Header {
   status: string; currency: string; supplier: string; cost_center: string;
   requester: string; requester_id: string; created_at: string;
 }
-interface Line { description: string; kind: string; quantity: number; unit_price_minor: number }
+interface Line { description: string; kind: string; quantity: number; unit_price_minor: number; category: string | null }
 interface ApprovalRow {
   id: string; approver_role: string; decision: string | null; comment: string | null;
   decided_at: string | null; decider: string | null;
@@ -32,15 +34,20 @@ async function load(id: string) {
     WHERE r.id = ${id}`)).rows as unknown as Header[];
   if (!header) return null;
   const lines = (await db.execute(sql`
-    SELECT description, kind, quantity, unit_price_minor FROM requisition_lines
-    WHERE requisition_id = ${id} ORDER BY description`)).rows as unknown as Line[];
+    SELECT rl.description, rl.kind, rl.quantity, rl.unit_price_minor, CASE WHEN cp.name IS NULL THEN c.name ELSE cp.name || ' / ' || c.name END AS category
+    FROM requisition_lines rl LEFT JOIN categories c ON c.id = rl.category_id
+    LEFT JOIN categories cp ON cp.id = c.parent_id
+    WHERE rl.requisition_id = ${id} ORDER BY rl.description`)).rows as unknown as Line[];
   const approvals = (await db.execute(sql`
     SELECT a.id, a.approver_role, a.decision, a.comment, a.decided_at, u.name AS decider
     FROM approvals a LEFT JOIN users u ON u.id = a.decided_by_user_id
     WHERE a.requisition_id = ${id} ORDER BY a.sequence`)).rows as unknown as ApprovalRow[];
   const [po] = (await db.execute(sql`
     SELECT id FROM purchase_orders WHERE requisition_id = ${id} AND status <> 'CANCELLED' LIMIT 1`)).rows as { id: string }[];
-  return { header, lines, approvals, poId: po?.id ?? null };
+  const [rfq] = (await db.execute(sql`SELECT id, number FROM rfqs WHERE requisition_id = ${id}`)).rows as { id: string; number: string }[];
+  const agentPrices = (await agentPriceLabels([id])).get(id) ?? null;
+  const submittedByAgent = (await agentSubmitters([id])).get(id) ?? null;
+  return { header, lines, approvals, poId: po?.id ?? null, rfq: rfq ?? null, agentPrices, submittedByAgent };
 }
 
 export default async function RequisitionDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -49,36 +56,43 @@ export default async function RequisitionDetailPage({ params }: { params: Promis
   if (!user || !isUuid(id)) notFound();
   const data = await load(id);
   if (!data) notFound();
-  const { header, lines, approvals, poId } = data;
+  const { header, lines, approvals, poId, rfq, agentPrices, submittedByAgent } = data;
   const total = sumLinesMinor(lines.map((l) => ({ quantity: l.quantity, unitPriceMinor: l.unit_price_minor })));
   const pending = approvals.find((a) => a.decision === null && (a.approver_role === user.role || user.role === "ADMIN"));
 
   return (
     <div>
-      <Link href="/requisitions" className="text-sm text-gray-500 hover:underline">Requisitions</Link>
-      <div className="flex items-center justify-between my-4">
-        <h1 className="text-xl font-bold">Requisition {id.slice(0, 8)}</h1>
+      <PageHeader title={t("requisitions.requisition_n", { id: id.slice(0, 8) })}>
         <span data-testid="status"><StatusPill status={header.status} /></span>
-      </div>
+      </PageHeader>
+      <Link href="/requisitions" className="mb-4 block w-fit text-[13px] text-gray-500 hover:underline">{t("requisitions.requisitions")}</Link>
+      {submittedByAgent && <p className="mb-2 text-[13px] font-semibold text-amber-700">{t(submittedByAgent.submitted ? "approvals.submitted_by_agent" : "approvals.created_by_agent", { label: submittedByAgent.label })}</p>}
+      {agentPrices && <p className="mb-4 text-[13px] text-amber-700">{t("sourcing.prices_by_agent", { label: agentPrices })}</p>}
+      {rfq && (
+        <p className="mb-4 text-[13px]">
+          <Link href={`/sourcing/${rfq.id}`} className="font-semibold text-[var(--brand)] hover:underline">{t("sourcing.from_rfq", { number: rfq.number })}</Link>
+        </p>
+      )}
       <Card>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-5">
-          <Fact label="Supplier">{header.supplier}</Fact>
-          <Fact label="Cost center">{header.cost_center}</Fact>
-          <Fact label="Requester">{header.requester}</Fact>
-          <Fact label="Total">{formatMoney(total, header.currency)}</Fact>
+          <Fact label={t("common.supplier")}>{header.supplier}</Fact>
+          <Fact label={t("common.cost_center")}>{header.cost_center}</Fact>
+          <Fact label={t("requisitions.requester")}>{header.requester}</Fact>
+          <Fact label={t("common.total")}>{formatMoney(total, header.currency)}</Fact>
         </div>
       </Card>
-      <Card title="Lines">
-        <table className="w-full text-sm">
+      <Card title={t("common.lines")}>
+        <table className="w-full text-[13px]">
           <thead><tr className={TABLE_HEAD}>
-            <th className="px-5 py-3">Kind</th><th className="px-5 py-3">Description</th>
-            <th className="px-5 py-3">Qty</th><th className="px-5 py-3">Unit price</th><th className="px-5 py-3">Line total</th>
+            <th className="px-5 py-3">{t("common.kind")}</th><th className="px-5 py-3">{t("common.description")}</th><th className="px-5 py-3">{t("categories.category")}</th>
+            <th className="px-5 py-3">{t("common.qty")}</th><th className="px-5 py-3">{t("common.unit_price")}</th><th className="px-5 py-3">{t("common.line_total")}</th>
           </tr></thead>
           <tbody>
             {lines.map((l, i) => (
-              <tr key={i} className="border-t border-gray-50">
-                <td className="px-5 py-3">{l.kind}</td>
+              <tr key={i} className="border-t border-gray-100">
+                <td className="px-5 py-3">{enumLabel("kind", l.kind)}</td>
                 <td className="px-5 py-3">{l.description}</td>
+                <td className="px-5 py-3">{l.category ?? t("categories.uncategorised")}</td>
                 <td className="px-5 py-3">{l.quantity}</td>
                 <td className="px-5 py-3">{formatMoney(l.unit_price_minor, header.currency)}</td>
                 <td className="px-5 py-3">{formatMoney(l.quantity * l.unit_price_minor, header.currency)}</td>
@@ -87,18 +101,18 @@ export default async function RequisitionDetailPage({ params }: { params: Promis
           </tbody>
         </table>
       </Card>
-      <Card title="Approval history">
-        <ul className="divide-y divide-gray-50 text-sm">
+      <Card title={t("requisitions.approval_history")}>
+        <ul className="divide-y divide-gray-100 text-[13px]">
           {approvals.map((a) => (
             <li key={a.id} className="px-5 py-3 flex justify-between">
-              <span>{a.approver_role}{a.decider ? `: ${a.decider}` : ""}{a.comment ? ` (${a.comment})` : ""}</span>
+              <span>{enumLabel("role", a.approver_role)}{a.decider ? `: ${a.decider}` : ""}{a.comment ? ` (${a.comment})` : ""}</span>
               <span className="text-gray-500">
-                {a.decision ?? "pending"}
-                {a.decided_at ? `, ${new Date(a.decided_at).toLocaleDateString("en-GB")}` : ""}
+                {a.decision ? enumLabel("decision", a.decision) : t("requisitions.pending")}
+                {a.decided_at ? `, ${formatDateValue(a.decided_at)}` : ""}
               </span>
             </li>
           ))}
-          {approvals.length === 0 && <li className="px-5 py-3 text-gray-400">Not submitted yet</li>}
+          {approvals.length === 0 && <li className="px-5 py-3 text-gray-400">{t("requisitions.not_submitted_yet")}</li>}
         </ul>
       </Card>
       <RequisitionDetailActions

@@ -19,6 +19,7 @@ export async function GET(
         kind: l.kind,
         quantityOrdered: l.quantityOrdered,
         unitPriceMinor: l.unitPriceMinor,
+        categoryId: l.categoryId,
       })),
     });
   } catch (error) {

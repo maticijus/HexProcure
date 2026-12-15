@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { enumLabel, t, type PlainKey } from "@/lib/i18n";
+import { BTN_PRIMARY, PageHeader } from "@/components/ui";
 
 interface AttachmentRow {
   id: string;
@@ -11,10 +13,27 @@ interface AttachmentRow {
   sizeBytes: number;
 }
 
-const ENTITY_TYPES = [
-  { value: "requisition", label: "Requisition" },
-  { value: "purchase_order", label: "Purchase order" },
-  { value: "invoice", label: "Invoice" },
+interface EntityRow {
+  id: string;
+  status?: string;
+  number?: string;
+  title?: string;
+}
+
+function entityLabel(type: string, e: EntityRow): string {
+  const id = e.id.slice(0, 8);
+  const status = enumLabel("status", e.status ?? "");
+  if (type === "requisition") return t("attachments.entity_requisition", { id, status });
+  if (type === "purchase_order") return t("attachments.entity_po", { id, status });
+  if (type === "contract") return t("attachments.entity_contract", { number: e.number ?? "", title: e.title ?? "" });
+  return t("attachments.entity_invoice", { number: e.number ?? "" });
+}
+
+const ENTITY_TYPES: { value: string; label: PlainKey }[] = [
+  { value: "requisition", label: "attachments.type_requisition" },
+  { value: "purchase_order", label: "attachments.type_purchase_order" },
+  { value: "invoice", label: "attachments.type_invoice" },
+  { value: "contract", label: "attachments.type_contract" },
 ];
 
 export default function AttachmentsPage() {
@@ -28,7 +47,7 @@ export default function AttachmentsPage() {
   const [busy, setBusy] = useState(false);
 
   const [listTick, setListTick] = useState(0);
-  const reloadList = () => setListTick((t) => t + 1);
+  const reloadList = () => setListTick((n) => n + 1);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,7 +66,7 @@ export default function AttachmentsPage() {
     if (!type) return;
     fetch(`/api/v1/meta/entities?type=${type}`)
       .then((r) => r.json())
-      .then((d) => setEntities(d.entities ?? []))
+      .then((d) => setEntities((d.entities ?? []).map((e: EntityRow) => ({ id: e.id, label: entityLabel(type, e) }))))
       .catch(() => setEntities([]));
   }, []);
 
@@ -65,7 +84,7 @@ export default function AttachmentsPage() {
     form.append("entityId", entityId);
     const res = await fetch("/api/v1/attachments", { method: "POST", body: form });
     if (res.ok) {
-      setMessage("Uploaded ✓");
+      setMessage(t("attachments.uploaded"));
       setFile(null);
       const input = document.getElementById("file-input") as HTMLInputElement | null;
       if (input) input.value = "";
@@ -73,24 +92,24 @@ export default function AttachmentsPage() {
       router.refresh();
     } else {
       const d = await res.json().catch(() => null);
-      setMessage(d?.error?.message ?? "Upload failed");
+      setMessage(d?.error?.message ?? t("attachments.upload_failed"));
     }
     setBusy(false);
   }
 
   async function remove(id: string) {
-    if (!confirm("Delete this attachment?")) return;
+    if (!confirm(t("attachments.confirm_delete"))) return;
     const res = await fetch(`/api/v1/attachments/${id}`, { method: "DELETE" });
     if (res.ok) reloadList();
-    else setMessage("Delete failed");
+    else setMessage(t("attachments.delete_failed"));
   }
 
   const inputCls =
-    "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-[var(--brand)] focus:outline-none";
+    "w-full rounded-lg border border-[#8c8c8c] bg-white px-3 py-1.5 min-h-9 text-[13px]";
 
   return (
     <div className="max-w-2xl">
-      <h1 className="text-xl font-bold mb-6">Attachments</h1>
+      <PageHeader title={t("attachments.attachments")} />
 
       <form
         onSubmit={(e) => {
@@ -100,8 +119,8 @@ export default function AttachmentsPage() {
         className="rounded-xl bg-white p-5 shadow-sm border border-gray-100 space-y-4 mb-8"
       >
         <div className="grid grid-cols-2 gap-4">
-          <label className="block text-sm font-medium text-gray-700">
-            Document type
+          <label className="block text-xs font-medium text-gray-700">
+            {t("attachments.document_type")}
             <select
               value={entityType}
               onChange={(e) => {
@@ -110,61 +129,61 @@ export default function AttachmentsPage() {
               }}
               className={`mt-1 ${inputCls}`}
             >
-              {ENTITY_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>{t.label}</option>
+              {ENTITY_TYPES.map((et) => (
+                <option key={et.value} value={et.value}>{t(et.label)}</option>
               ))}
             </select>
           </label>
-          <label className="block text-sm font-medium text-gray-700">
-            Attach to
+          <label className="block text-xs font-medium text-gray-700">
+            {t("attachments.attach_to")}
             <select required value={entityId} onChange={(e) => setEntityId(e.target.value)} className={`mt-1 ${inputCls}`}>
-              <option value="">Select…</option>
+              <option value="">{t("common.select")}</option>
               {entities.map((e) => (
                 <option key={e.id} value={e.id}>{e.label}</option>
               ))}
             </select>
           </label>
         </div>
-        <label className="block text-sm font-medium text-gray-700">
-          File (pdf/png/jpeg/webp/txt/zip · max 10 MB)
+        <label className="block text-xs font-medium text-gray-700">
+          {t("attachments.file_pdf_png_jpeg_webp")}
           <input
             id="file-input"
             type="file"
             required
             accept=".pdf,.png,.jpeg,.jpg,.webp,.txt,.zip"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className={`mt-1 w-full text-sm ${inputCls}`}
+            className={`mt-1 w-full text-[13px] ${inputCls}`}
           />
         </label>
-        {message && <p className="text-sm text-gray-600">{message}</p>}
+        {message && <p className="text-[13px] text-gray-600">{message}</p>}
         <button
           type="submit"
           disabled={busy}
-          className="rounded-lg bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-dark)] disabled:opacity-50"
+          className={BTN_PRIMARY}
         >
-          {busy ? "Uploading…" : "Upload"}
+          {busy ? t("attachments.uploading") : t("attachments.upload")}
         </button>
       </form>
 
-      <h2 className="font-semibold mb-3">Recent attachments</h2>
-      <div className="rounded-xl bg-white shadow-sm border border-gray-100 divide-y divide-gray-50">
+      <h2 className="text-sm font-semibold mb-3">{t("attachments.recent_attachments")}</h2>
+      <div className="rounded-xl bg-white shadow-sm border border-gray-100 divide-y divide-gray-100">
         {rows.map((r) => (
           <div key={r.id} className="flex items-center justify-between px-5 py-3">
             <div>
-              <a href={`/api/v1/attachments/${r.id}`} className="text-sm font-medium hover:text-[var(--brand)]">
+              <a href={`/api/v1/attachments/${r.id}`} className="text-[13px] font-medium hover:text-[var(--brand)]">
                 {r.filename}
               </a>
               <div className="text-xs text-gray-400">
-                {r.entityType.replace("_", " ")} · {(r.sizeBytes / 1024).toFixed(1)} KB
+                {t("attachments.meta_line", { type: enumLabel("entity", r.entityType), size: (r.sizeBytes / 1024).toFixed(1) })}
               </div>
             </div>
-            <button onClick={() => remove(r.id)} className="text-xs text-red-500 hover:underline">
-              Delete
+            <button onClick={() => remove(r.id)} className="text-xs text-red-600 hover:underline">
+              {t("attachments.delete")}
             </button>
           </div>
         ))}
         {rows.length === 0 && (
-          <p className="px-5 py-6 text-center text-sm text-gray-400">No attachments yet</p>
+          <p className="px-5 py-6 text-center text-[13px] text-gray-400">{t("attachments.no_attachments_yet")}</p>
         )}
       </div>
     </div>

@@ -23,6 +23,18 @@ test.describe("auth round-trip", () => {
     await expect(page.getByRole("heading", { name: "Welcome back, Rita" })).toBeVisible();
   });
 
+  test("root redirects to /login when signed out", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForURL("**/login");
+  });
+
+  test("root redirects to /dashboard when signed in", async ({ page }) => {
+    await login(page, "rita@hexprocure.dev");
+    await page.goto("/");
+    await page.waitForURL("**/dashboard");
+    await expect(page.getByRole("heading", { name: "Welcome back, Rita" })).toBeVisible();
+  });
+
   test("logout ends the session", async ({ page }) => {
     await login(page, "rita@hexprocure.dev");
     await page.getByRole("button", { name: "Sign out" }).click();

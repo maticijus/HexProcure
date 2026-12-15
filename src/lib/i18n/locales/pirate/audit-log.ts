@@ -1,0 +1,27 @@
+import type { Messages } from "../../index";
+
+export const auditLog: Messages = {
+  "audit_log.title": "Ship's Log (Audit log)",
+  "audit_log.filter_agent": "Parrot name",
+  "audit_log.filter_actor": "Crewmate",
+  "audit_log.filter_action": "Deed",
+  "audit_log.filter_entity": "Sort o' record",
+  "audit_log.filter_from": "From",
+  "audit_log.filter_to": "To",
+  "audit_log.apply": "Filter",
+  "audit_log.reset": "Clear the filters",
+  "audit_log.any": "Any",
+  "audit_log.col_time": "When",
+  "audit_log.col_actor": "Who",
+  "audit_log.col_action": "Deed",
+  "audit_log.col_entity": "Record",
+  "audit_log.col_detail": "The tale",
+  "audit_log.time_utc": "{time} UTC",
+  "audit_log.via_agent": "via parrot {label}",
+  "audit_log.via_token": "via parrot token",
+  "audit_log.system": "The ship itself",
+  "audit_log.empty": "No entries in the log match these filters. Calm seas, or the wrong filters.",
+  "audit_log.older": "Older entries",
+  "audit_log.invalid": "Those filters be no good: {message}",
+  "audit_log.unknown_user": "Unknown crewmate",
+};

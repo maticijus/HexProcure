@@ -1,15 +1,7 @@
-const QBO_LABELS: Record<string, string> = {
-  NEVER_CONNECTED: "Never connected",
-  NOT_CONFIGURED: "Not configured",
-  ACTIVE: "Connected",
-  EXPIRED: "Needs reconnect",
-  ERROR: "Needs reconnect",
-  REVOKED: "Disconnected",
-};
+import { enumLabel, hasEnumLabel } from "@/lib/i18n";
 
 export function qboStatusLabel(status: string): string {
-  const known = QBO_LABELS[status];
-  if (known) return known;
+  if (hasEnumLabel("qboStatus", status)) return enumLabel("qboStatus", status);
   const words = status.toLowerCase().replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

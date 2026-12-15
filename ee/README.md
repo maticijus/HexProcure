@@ -4,7 +4,7 @@ This directory holds the commercial licence, this README and `features.ts`, the
 single map from feature id to the minimum tier that unlocks it. The planned
 paid features are the AI lanes beyond bring-your-own-key extraction, the Team
 and Business connector packs, the write tools of the MCP server, SSO and
-similar. Nothing is gated yet. Everything outside `ee/` is MIT and stays free.
+similar. Nothing is gated yet. Everything outside `ee/` is Apache-2.0 and stays free.
 
 The code here is source-available under the HexProcure Commercial Licence (see
 `LICENSE`), licensor HEXENKRAFT s.r.o., Czech law. You can read it, modify it

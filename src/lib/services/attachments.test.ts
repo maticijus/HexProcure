@@ -69,14 +69,14 @@ describe("getAttachmentContent", () => {
     const req = await createRequisitionWithLine(s.requester.id, s.supplier.id, s.cc.id, 1, 100);
     const uploaded = await uploadAttachment(makeUpload(req.id, s.requester.id));
 
-    const { row, content } = await getAttachmentContent(uploaded.id);
+    const { row, content } = await getAttachmentContent(uploaded.id, s.requester);
     expect(row.filename).toBe("quote.pdf");
     expect(content.equals(PDF)).toBe(true);
   });
 
   it("404s on unknown id", async () => {
     await expect(
-      getAttachmentContent("00000000-0000-0000-0000-000000000000"),
+      getAttachmentContent("00000000-0000-0000-0000-000000000000", { id: "x", role: "ADMIN" }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });

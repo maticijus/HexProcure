@@ -7,7 +7,11 @@ config({ path: ".env.e2e" });
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`;
 
+// E2E_LOCALE=pirate runs only tests/e2e/pirate.spec.ts against a server started with that locale.
+const locale = process.env.E2E_LOCALE ?? "en";
+
 const webServerEnv: Record<string, string> = {
+  HEXPROCURE_LOCALE: locale,
   DATABASE_URL: process.env.DATABASE_URL!,
   AUTH_SECRET: process.env.AUTH_SECRET!,
   INTEGRATION_ENC_KEY: process.env.INTEGRATION_ENC_KEY ?? "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
@@ -27,6 +31,7 @@ for (const key of [
 
 export default defineConfig({
   testDir: path.join(__dirname, "tests/e2e"),
+  ...(locale === "en" ? { testIgnore: /pirate\.spec\.ts/ } : { testMatch: /pirate\.spec\.ts/ }),
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,

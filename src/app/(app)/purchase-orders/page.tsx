@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm";
 import Link from "next/link";
-import { StatusPill } from "@/components/ui";
-import { formatMoney } from "@/lib/format";
+import { StatusPill, TABLE_HEAD, PageHeader } from "@/components/ui";
+import { formatDateValue, formatMoney } from "@/lib/format";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { PoRowActions } from "@/components/PoRowActions";
+import { t } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -30,31 +31,34 @@ export default async function PurchaseOrdersPage() {
 
   return (
     <div>
-      <h1 className="text-xl font-bold mb-6">Purchase Orders</h1>
-      <div className="rounded-xl bg-white shadow-sm border border-gray-100 overflow-hidden">
-        <table className="w-full text-sm">
+      <PageHeader title={t("purchaseOrders.purchase_orders_2")} />
+      <div className="rounded-xl bg-white shadow-sm border border-gray-100 overflow-x-auto">
+        <table className="w-full text-[13px]">
           <thead>
-            <tr className="text-left text-xs uppercase tracking-wide text-gray-500 bg-gray-50">
-              <th className="px-5 py-3">PO</th>
-              <th className="px-5 py-3">Supplier</th>
-              <th className="px-5 py-3">Total</th>
-              <th className="px-5 py-3">Status</th>
-              <th className="px-5 py-3">Documents &amp; Actions</th>
+            <tr className={TABLE_HEAD}>
+              <th className="px-5 py-3">{t("purchaseOrders.po")}</th>
+              <th className="px-5 py-3">{t("common.supplier")}</th>
+              <th className="px-5 py-3">{t("common.total")}</th>
+              <th className="px-5 py-3">{t("common.status")}</th>
+              <th className="px-5 py-3">{t("purchaseOrders.documents_actions")}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-t border-gray-50 hover:bg-gray-50/60">
-                <td className="px-5 py-3 font-mono text-xs">
-                  <Link href={`/purchase-orders/${r.id}`} className="text-[var(--brand)] hover:underline">{r.id.slice(0, 8)}</Link>
+              <tr key={r.id} className="border-t border-gray-100 hover:bg-[var(--bg-canvas)]">
+                <td className="px-5 py-3">
+                  <Link href={`/purchase-orders/${r.id}`} className="text-[var(--brand)] hover:underline">
+                    {t("invoices.po_for_supplier", { supplier: r.supplier ?? "-", date: formatDateValue(r.created_at) })}
+                  </Link>
+                  <div className="font-mono text-xs text-gray-400">{r.id.slice(0, 8)}</div>
                 </td>
                 <td className="px-5 py-3 font-medium">{r.supplier ?? "-"}</td>
                 <td className="px-5 py-3">{formatMoney(Number(r.total_minor), r.currency)}</td>
                 <td className="px-5 py-3">
                   <StatusPill status={r.status} />
                   {Number(r.service_count) > 0 && (
-                    <span className="ml-2 inline-block rounded-full px-2 py-0.5 text-xs font-semibold bg-purple-50 text-purple-700">
-                      services
+                    <span className="ml-2 inline-flex items-center h-6 rounded-full px-[9px] text-[11.5px] bg-[var(--pill-submitted-bg)] text-[var(--pill-submitted-ink)]">
+                      {t("purchaseOrders.services")}
                     </span>
                   )}
                 </td>
@@ -69,7 +73,7 @@ export default async function PurchaseOrdersPage() {
               </tr>
             ))}
             {rows.length === 0 && (
-              <tr><td colSpan={5} className="px-5 py-8 text-center text-gray-400">No purchase orders yet</td></tr>
+              <tr><td colSpan={5} className="px-5 py-8 text-center text-gray-400">{t("purchaseOrders.no_purchase_orders_yet")}</td></tr>
             )}
           </tbody>
         </table>

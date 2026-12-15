@@ -1,0 +1,26 @@
+import type { Messages } from "../../index";
+
+export const agentTokens: Messages = {
+  "agent_tokens.page_title": "Parrot Tokens (Agent tokens)",
+  "agent_tokens.title": "Parrot Tokens",
+  "agent_tokens.create_title": "Teach a new parrot",
+  "agent_tokens.name": "Token name",
+  "agent_tokens.label": "Parrot's name in the ship's log (the audit trail)",
+  "agent_tokens.scopes": "Scopes (what the parrot may squawk; never more than its Cap'n's role allows)",
+  "agent_tokens.limits": "Spendin' limits (the most the parrot may auto-aye alone; leave blank so every order still needs a nod)",
+  "agent_tokens.per_order": "Per order",
+  "agent_tokens.per_day": "Per 24 hours, all orders together",
+  "agent_tokens.currency": "Coin",
+  "agent_tokens.submit": "Mint parrot token",
+  "agent_tokens.shown_once": "Copy this token now. It be shown once, then the parrot flies off.",
+  "agent_tokens.col_agent": "Parrot",
+  "agent_tokens.col_scopes": "Scopes",
+  "agent_tokens.col_auto_approve": "Auto-aye",
+  "agent_tokens.off": "Off",
+  "agent_tokens.limits_line": "{perOrder} per order, {perDay} per day",
+  "agent_tokens.revoked": "Flown off",
+  "agent_tokens.active": "Under sail",
+  "agent_tokens.err_amount": "Enter a sum like 500.00: more than zero, at most {digits} decimals, no thousands separator",
+  "agent_tokens.err_both": "Set both limits, or leave both blank",
+  "agent_tokens.err_order": "The 24 hour limit cannot be below the per order limit",
+};

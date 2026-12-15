@@ -3,17 +3,19 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { EMPTY_LINE, INPUT, RequisitionLineFields, type LineDraft } from "@/components/RequisitionLineFields";
-import { ErrorNote } from "@/components/ui";
+import type { CategoryOption } from "@/components/CategorySelect";
+import { ErrorNote, BTN_PRIMARY, PageHeader } from "@/components/ui";
 import { postJson } from "@/lib/client-api";
 import { SUPPORTED_CURRENCIES, formatMoney, toMinorUnits } from "@/lib/format";
 import { sumLinesMinor } from "@/lib/ui-text";
+import { t } from "@/lib/i18n";
 
 interface Option {
   id: string;
   name: string;
 }
 
-const LABEL = "block text-sm font-medium text-gray-700";
+const LABEL = "block text-xs font-medium text-gray-700";
 
 function toApiLines(lines: LineDraft[], currency: string) {
   return lines.map((l) => ({
@@ -21,6 +23,7 @@ function toApiLines(lines: LineDraft[], currency: string) {
     quantity: l.quantity,
     unitPriceMinor: toMinorUnits(parseFloat(l.unitPrice), currency),
     kind: l.kind,
+    categoryId: l.categoryId || undefined,
   }));
 }
 
@@ -36,6 +39,7 @@ export default function NewRequisitionPage() {
   const router = useRouter();
   const [suppliers, setSuppliers] = useState<Option[]>([]);
   const [costCenters, setCostCenters] = useState<Option[]>([]);
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [supplierId, setSupplierId] = useState("");
   const [costCenterId, setCostCenterId] = useState("");
   const [currency, setCurrency] = useState<string>("EUR");
@@ -49,6 +53,7 @@ export default function NewRequisitionPage() {
       .then((d) => {
         setSuppliers(d.suppliers ?? []);
         setCostCenters(d.costCenters ?? []);
+        setCategories(d.categories ?? []);
       })
       .catch(() => {});
   }, []);
@@ -76,25 +81,25 @@ export default function NewRequisitionPage() {
   const removeLine = (i: number) => setLines((ls) => ls.filter((_, j) => j !== i));
 
   return (
-    <div className="max-w-2xl">
-      <h1 className="text-xl font-bold mb-6">New Requisition</h1>
-      <form onSubmit={submit} className="space-y-5 rounded-xl bg-white p-6 shadow-sm border border-gray-100">
+    <div>
+      <PageHeader title={t("requisitions.new_requisition")} />
+      <form onSubmit={submit} className="max-w-2xl space-y-5 rounded-xl bg-white p-6 shadow-sm border border-gray-100">
         <label className={LABEL}>
-          Supplier
+          {t("common.supplier")}
           <select required value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className={INPUT}>
-            <option value="">Select supplier...</option>
+            <option value="">{t("requisitions.select_supplier")}</option>
             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
         <label className={LABEL}>
-          Cost Center
+          {t("requisitions.cost_center")}
           <select required value={costCenterId} onChange={(e) => setCostCenterId(e.target.value)} className={INPUT}>
-            <option value="">Select cost center...</option>
+            <option value="">{t("requisitions.select_cost_center")}</option>
             {costCenters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
         <label className={LABEL}>
-          Currency
+          {t("requisitions.currency")}
           <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={INPUT}>
             {SUPPORTED_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -106,24 +111,27 @@ export default function NewRequisitionPage() {
             index={i}
             currency={currency}
             canRemove={lines.length > 1}
+            categories={categories}
+            supplierId={supplierId}
+            supplierNames={new Map(suppliers.map((s) => [s.id, s.name]))}
             onChange={(next) => updateLine(i, next)}
             onRemove={() => removeLine(i)}
           />
         ))}
-        <button type="button" onClick={() => setLines((ls) => [...ls, EMPTY_LINE])} className="text-sm font-semibold text-[var(--brand)] hover:underline">
-          Add line
+        <button type="button" onClick={() => setLines((ls) => [...ls, EMPTY_LINE])} className="text-[13px] font-semibold text-[var(--brand)] hover:underline">
+          {t("requisitions.add_line")}
         </button>
-        <div className="flex justify-between text-sm font-semibold">
-          <span>Total</span>
+        <div className="flex justify-between text-[13px] font-semibold">
+          <span>{t("common.total")}</span>
           <span data-testid="requisition-total">{formatMoney(draftTotal(lines, currency), currency)}</span>
         </div>
         <ErrorNote message={error} />
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white hover:bg-[var(--brand-dark)] disabled:opacity-50"
+          className={`${BTN_PRIMARY} w-full`}
         >
-          {busy ? "Submitting..." : "Create Requisition"}
+          {busy ? t("requisitions.submitting") : t("requisitions.create_requisition")}
         </button>
       </form>
     </div>

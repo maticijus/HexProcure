@@ -6,7 +6,7 @@ below is a proposal for the founder to confirm; market benchmarks are in section
 
 ## 1. Principles
 
-1. **Free is real.** The free tier is the full vanilla procure-to-pay loop, self-hosted, MIT licensed, no seat cap. It is the open-source product and the marketing engine. Nothing in the core loop is ever moved behind a paywall.
+1. **Free is real.** The free tier is the full vanilla procure-to-pay loop, self-hosted, Apache-2.0 licensed, no seat cap. It is the open-source product and the marketing engine. Nothing in the core loop is ever moved behind a paywall.
 2. **Pay for AI, connectivity and operations.** The paid tiers add the AI lanes from `ai-roadmap.md`, the ERP connectors from `erp-integration-route.md`, and hosted operation. Those are the parts with real marginal cost (LLM tokens, connector maintenance, hosting, support).
 3. **Flat per-company pricing, not per seat.** SMEs hate seat counting and it punishes adoption by requesters. Tiers scale by document volume and connectors instead.
 4. **One codebase, feature flags.** Paid features ship in the same repository behind a licence key check in `lib/`, never as a fork. Open-core, not dual repo.

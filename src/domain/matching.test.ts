@@ -195,3 +195,12 @@ describe("running total when one invoice repeats a PO line (B6)", () => {
     });
   });
 });
+
+describe("exception figures", () => {
+  it("carries the numbers behind a price and a quantity exception", () => {
+    const price = matchInvoice(baseScenario(), [inv("pl-1", 10, 2999)]);
+    expect(price.exceptions[0]).toMatchObject({ type: "PRICE_MISMATCH", figures: { actual: 2999, expected: 1999 } });
+    const qty = matchInvoice({ ...baseScenario(), receivedQtyByPoLine: { "pl-1": 6 } }, [inv("pl-1", 10, 1999)]);
+    expect(qty.exceptions[0]).toMatchObject({ type: "QUANTITY_MISMATCH", figures: { actual: 10, expected: 6 } });
+  });
+});

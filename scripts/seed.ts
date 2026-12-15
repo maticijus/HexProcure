@@ -5,8 +5,9 @@ import {
   users, suppliers, costCenters, budgets, approvalRules,
   requisitions, requisitionLines, approvals,
   purchaseOrders, poLines, invoices, invoiceLines,
+  rfqs, rfqLines, rfqSuppliers, quotes, quoteLines,
 } from "../src/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 async function main() {
   const existing = await db.select().from(users).where(eq(users.email, "admin@hexprocure.dev"));
@@ -56,6 +57,18 @@ async function main() {
     supplierId: acme.id, purchaseOrderId: po.id, number: "ACME-2026-001",
   }).returning();
   await db.insert(invoiceLines).values({ invoiceId: inv.id, poLineId: (await db.select().from(poLines).where(eq(poLines.purchaseOrderId, po.id)))[0].id, quantity: 4, unitPriceMinor: 44_900 });
+
+  const { rows: [{ n }] } = (await db.execute(sql`SELECT nextval('rfq_number_seq') AS n`)) as unknown as { rows: { n: string }[] };
+  const [rfq] = await db.insert(rfqs).values({
+    number: `RFQ-${String(n).padStart(4, "0")}`, title: "Team monitors", currency: "EUR", status: "SENT",
+    createdBy: rita.id, costCenterId: it.id,
+  }).returning();
+  const [monitor] = await db.insert(rfqLines).values({ rfqId: rfq.id, position: 0, description: "27-inch monitor", quantity: 6, unit: "pcs" }).returning();
+  await db.insert(rfqSuppliers).values([{ rfqId: rfq.id, supplierId: acme.id }, { rfqId: rfq.id, supplierId: tech.id }]);
+  for (const [supplier, price] of [[acme, 31_900], [tech, 29_900]] as const) {
+    const [quote] = await db.insert(quotes).values({ rfqId: rfq.id, supplierId: supplier.id, enteredBy: max.id, leadTimeDays: 5 }).returning();
+    await db.insert(quoteLines).values({ quoteId: quote.id, rfqLineId: monitor.id, unitPriceMinor: price });
+  }
 
   console.log("Seeded. Logins (password123):");
   console.log("  rita@hexprocure.dev / max@hexprocure.dev / fiona@hexprocure.dev / admin@hexprocure.dev");

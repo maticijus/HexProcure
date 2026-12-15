@@ -65,6 +65,8 @@ npm run build
 | `SMTP_FROM` | w/ SMTP | Sender address, e.g. `procurement@yourcompany.com` |
 | `ALLOW_SELF_REGISTRATION` | first admin | In production, `POST /api/v1/auth/register` is refused unless this is exactly `true`. Set it for §3.3, then remove it. |
 | `TRUST_PROXY` | behind nginx | Set to `true` only behind a proxy that appends the real client IP as the last `X-Forwarded-For` hop (see §6). The proxy headers (`X-Forwarded-For`, then `X-Real-IP`) are read only when this is `true`. Otherwise every client shares one rate-limit bucket. |
+| `HEXPROCURE_TIMEZONE` | optional | IANA time zone name (for example `Europe/Prague`) that decides what "today" is for contract status, notice deadlines and expiry alerts. Default `UTC`. An invalid name stops the app at startup. |
+| `CONTRACT_ALERT_DAYS` | optional | Days before a contract notice deadline at which it counts as expiring (1 to 3650, default 60; an invalid value falls back to 60 with a warning). |
 | `INTEGRATION_DISPATCH_INTERVAL_MS` | optional | Run the outbox drain inside the app every N ms (see §5.1; the dispatch cron call is then optional). Unset = off. |
 | `INTEGRATION_OCR_URL` | optional | OCR sidecar, e.g. `http://localhost:8100`. Unset = invoice intake disabled (501). |
 | `DATA_DIR` | optional | Attachment storage root (default `.data/uploads`). Put it OUTSIDE the repo dir if you deploy by re-cloning. |
@@ -88,6 +90,8 @@ The script does not read `.env` itself, so pass it with `--env-file=.env` (or ex
 Do NOT run `scripts/seed.ts` in production. It creates demo accounts with a
 public password.
 
+Migration `0014_api_token_scopes` takes a short exclusive lock on `api_tokens` and `requisitions` (new columns, constraints and one index). Run it in a quiet window. It backfills every existing API token to the `legacy:full` scope, so existing tokens keep exactly the access they had.
+
 ### 3.3 First login & first admin
 
 1. In production, self-registration is off unless `ALLOW_SELF_REGISTRATION=true` is in `.env` (restart the app after setting it). The login page has no registration form, so register through the API; it always creates a `REQUESTER`:
@@ -108,16 +112,36 @@ sudo -u postgres psql hexprocure \
 
    With Docker Compose use `docker compose exec db psql -U hexprocure hexprocure -c "..."` instead. Then log in at `/login`.
 
-3. As ADMIN: configure suppliers, cost centers, budgets and approval rules.
-   There is no create or edit UI or API for any of them yet (the suppliers pages are
-   read-only), so insert them with SQL.
-   Example ruleset:
+3. As ADMIN: configure suppliers, cost centers, budgets and approval rules on the
+   admin pages in the sidebar (`/admin/suppliers`, `/admin/cost-centers`,
+   `/admin/budgets`, `/admin/approval-rules`). A requisition needs at least one
+   supplier, one cost center and an approval rule in its currency; ordering it needs
+   a budget for that cost center and month. A typical ruleset: from 0 up to 500 EUR
+   approved by a manager, then from 500 EUR with no upper limit approved by Finance.
 
-```sql
-INSERT INTO approval_rules (sequence, min_minor, max_minor, approver_role) VALUES
-  (1, 0,      50000,   'MANAGER'),
-  (2, 50000,  NULL,    'FINANCE');
+   To load existing lists in bulk, upload a CSV on the suppliers and cost centers
+   pages, or post it to the import endpoints with an ADMIN API token:
+
+```bash
+curl -X POST https://procure.yourcompany.com/api/v1/suppliers/import \
+  -H "authorization: Bearer $HEXPROCURE_TOKEN" \
+  -H "content-type: text/csv" \
+  --data-binary @suppliers.csv     # header: name,email
+
+curl -X POST https://procure.yourcompany.com/api/v1/cost-centers/import \
+  -H "authorization: Bearer $HEXPROCURE_TOKEN" \
+  -H "content-type: text/csv" \
+  --data-binary @cost-centers.csv  # header: name
 ```
+
+   Rows are matched by name, so a file can be uploaded again after edits. The
+   response lists `{ created, updated, skipped, errors }` with the line number of
+   each rejected row.
+
+   Fallback when the app is not reachable: the tables can still be filled with SQL,
+   for example
+   `INSERT INTO approval_rules (sequence, min_minor, max_minor, approver_role) VALUES (1, 0, 50000, 'MANAGER'), (2, 50000, NULL, 'FINANCE');`.
+   SQL skips the overlap and currency checks the admin pages run.
 
 4. Register the other users the same way (new accounts are REQUESTER; promote team
    leads to MANAGER, accounting to FINANCE). Once everyone is registered, remove
@@ -177,10 +201,10 @@ systemctl daemon-reload && systemctl enable --now hexprocure
 
 ### 5.1 Scheduled jobs (cron as the hexprocure user)
 
-Create a machine token once as an admin:
+Create a cron token once as an admin. It carries exactly one scope, `jobs:run`, which reaches only the two job routes below and nothing else:
 
 ```bash
-curl -X POST https://procure.yourcompany.com/api/v1/auth/tokens   -H "content-type: application/json"   -H "origin: https://procure.yourcompany.com"   -H "cookie: hexprocure_session=<admin session cookie from your browser>"   -d '{"name":"cron"}'
+curl -X POST https://procure.yourcompany.com/api/v1/auth/tokens   -H "content-type: application/json"   -H "origin: https://procure.yourcompany.com"   -H "cookie: hexprocure_session=<admin session cookie from your browser>"   -d '{"name":"cron","scopes":["jobs:run"]}'
 # → {"id":"…","name":"cron","plaintext":"hxp_…"}: store it, it is shown only once
 ```
 

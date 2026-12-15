@@ -2,6 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { t } from "@/lib/i18n";
+import { BrandMark } from "@/components/NavIcons";
+import { BTN_PRIMARY, INPUT } from "@/components/ui";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -24,52 +27,53 @@ export default function LoginPage() {
       router.refresh();
     } else {
       const data = await res.json().catch(() => null);
-      setError(data?.error?.message ?? "Login failed");
+      setError(data?.error?.message ?? t("login.login_failed"));
       setBusy(false);
     }
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[var(--brand)] to-[var(--brand-dark)] p-6">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-xl p-8">
+    <main className="min-h-screen flex items-center justify-center p-6">
+      <div className="settle w-full max-w-[420px] rounded-xl border border-gray-100 bg-white shadow-sm px-6 py-8">
         <div className="mb-8 text-center">
-          <h1 className="text-2xl font-bold text-[var(--brand)]">HexProcure</h1>
-          <p className="text-sm text-gray-500 mt-1">Procure-to-pay for growing teams</p>
+          <BrandMark className="mx-auto mb-3 h-[38px] w-[34px]" />
+          <h1 className="text-xl leading-6 font-semibold tracking-[-0.4px]">HexProcure</h1>
+          <p className="text-[13px] text-gray-500 mt-1">{t("login.procure_to_pay_for_growing")}</p>
         </div>
         <form onSubmit={submit} className="space-y-4">
           <label className="block">
-            <span className="text-sm font-medium text-gray-700">Email</span>
+            <span className="text-xs font-medium text-gray-700">{t("common.email")}</span>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-light)]"
-              placeholder="you@company.com"
+              className={INPUT}
+              placeholder={t("login.you_company_com")}
             />
           </label>
           <label className="block">
-            <span className="text-sm font-medium text-gray-700">Password</span>
+            <span className="text-xs font-medium text-gray-700">{t("login.password")}</span>
             <input
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-light)]"
+              className={INPUT}
               placeholder="••••••••"
             />
           </label>
           {error && (
-            <p data-testid="login-error" className="rounded-lg bg-red-50 text-red-700 text-sm px-3 py-2">
+            <p data-testid="login-error" className="rounded-lg bg-red-50 text-red-700 text-[13px] px-3 py-2">
               {error}
             </p>
           )}
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-[var(--brand)] py-2.5 font-semibold text-white hover:bg-[var(--brand-dark)] disabled:opacity-50 transition-colors"
+            className={`${BTN_PRIMARY} w-full`}
           >
-            {busy ? "Signing in…" : "Sign in"}
+            {busy ? t("login.signing_in") : t("login.sign_in")}
           </button>
         </form>
       </div>

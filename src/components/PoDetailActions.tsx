@@ -2,15 +2,16 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Card, ErrorNote } from "@/components/ui";
+import { Card, ErrorNote, BTN_DANGER, BTN_PRIMARY } from "@/components/ui";
 import { postJson } from "@/lib/client-api";
+import { t } from "@/lib/i18n";
 
 export interface GoodsLine { id: string; description: string; remaining: number }
 export interface ServiceLine { id: string; description: string; accepted: boolean }
 
 interface Props { poId: string; open: boolean; canCancel: boolean; goods: GoodsLine[]; services: ServiceLine[] }
 
-const BUTTON = "rounded-lg bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-dark)] disabled:opacity-50";
+const BUTTON = BTN_PRIMARY;
 
 export function PoDetailActions({ poId, open, canCancel, goods, services }: Props) {
   const router = useRouter();
@@ -33,44 +34,44 @@ export function PoDetailActions({ poId, open, canCancel, goods, services }: Prop
     const lines = goods
       .map((g) => ({ poLineId: g.id, quantityReceived: Number(qty[g.id] ?? 0) }))
       .filter((l) => l.quantityReceived > 0);
-    if (lines.length === 0) return setError("Enter a quantity for at least one line");
+    if (lines.length === 0) return setError(t("purchaseOrders.enter_quantity"));
     return send("receipts", { lines });
   };
   const accept = (lineId: string) =>
     send("receipts", { lines: [{ poLineId: lineId, quantityReceived: 0, accepted: true }] });
   const cancel = async () => {
-    if (confirm("Cancel this purchase order? Its budget reservation is released.")) await send("cancel");
+    if (confirm(t("purchaseOrders.confirm_cancel"))) await send("cancel");
   };
 
   const receivable = goods.filter((g) => g.remaining > 0);
   return (
     <div>
       {open && receivable.length > 0 && (
-        <Card title="Receive goods">
+        <Card title={t("purchaseOrders.receive_goods")}>
           <form onSubmit={receive} className="p-5 space-y-3">
             {receivable.map((g) => (
-              <label key={g.id} className="flex items-center justify-between gap-4 text-sm">
-                <span>Receive {g.description} (up to {g.remaining})</span>
+              <label key={g.id} className="flex items-center justify-between gap-4 text-[13px]">
+                <span>{t("purchaseOrders.receive_line", { description: g.description, max: g.remaining })}</span>
                 <input
                   type="number" min={0} max={g.remaining}
                   value={qty[g.id] ?? ""}
                   onChange={(e) => setQty({ ...qty, [g.id]: e.target.value })}
-                  className="w-24 rounded-lg border border-gray-300 px-3 py-1.5 text-sm"
+                  className="w-24 rounded-lg border border-[#8c8c8c] bg-white px-3 py-1.5 min-h-9 text-[13px]"
                 />
               </label>
             ))}
-            <button type="submit" disabled={busy} className={BUTTON}>Record receipt</button>
+            <button type="submit" disabled={busy} className={BUTTON}>{t("purchaseOrders.record_receipt")}</button>
           </form>
         </Card>
       )}
       {open && services.some((s) => !s.accepted) && (
-        <Card title="Accept work">
-          <ul className="p-5 space-y-2 text-sm">
+        <Card title={t("purchaseOrders.accept_work")}>
+          <ul className="p-5 space-y-2 text-[13px]">
             {services.filter((s) => !s.accepted).map((s) => (
               <li key={s.id} className="flex items-center justify-between">
                 <span>{s.description}</span>
-                <button onClick={() => accept(s.id)} disabled={busy} className={BUTTON} aria-label={`Accept work: ${s.description}`}>
-                  Accept work
+                <button onClick={() => accept(s.id)} disabled={busy} className={BUTTON} aria-label={t("purchaseOrders.accept_work_aria", { description: s.description })}>
+                  {t("purchaseOrders.accept_work")}
                 </button>
               </li>
             ))}
@@ -79,8 +80,8 @@ export function PoDetailActions({ poId, open, canCancel, goods, services }: Prop
       )}
       <div className="flex items-center gap-3">
         {canCancel && (
-          <button onClick={cancel} disabled={busy} className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">
-            Cancel PO
+          <button onClick={cancel} disabled={busy} className={BTN_DANGER}>
+            {t("purchaseOrders.cancel_po")}
           </button>
         )}
         <ErrorNote message={error} />

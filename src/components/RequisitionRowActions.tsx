@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { t } from "@/lib/i18n";
+import { BTN_PRIMARY } from "@/components/ui";
 
 export function RequisitionRowActions({
   requisitionId,
@@ -20,7 +22,7 @@ export function RequisitionRowActions({
     const res = await fetch(`/api/v1/requisitions/${requisitionId}/submit`, { method: "POST" });
     if (!res.ok) {
       const data = await res.json().catch(() => null);
-      setError(data?.error?.message ?? "Submit failed");
+      setError(data?.error?.message ?? t("requisitions.submit_failed"));
     }
     setBusy(false);
     router.refresh();
@@ -33,9 +35,9 @@ export function RequisitionRowActions({
       <button
         onClick={submit}
         disabled={busy}
-        className="rounded-lg bg-[var(--brand)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-dark)] disabled:opacity-50"
+        className={BTN_PRIMARY}
       >
-        {busy ? "Submitting…" : "Submit"}
+        {busy ? t("requisitions.submitting_ellipsis") : t("requisitions.submit")}
       </button>
       {error && <span className="text-xs text-red-600">{error}</span>}
     </div>
