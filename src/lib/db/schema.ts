@@ -37,6 +37,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   role: userRole("role").notNull().default("REQUESTER"),
   passwordHash: text("password_hash"),
+  deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
 });
 
 export const suppliers = pgTable("suppliers", {

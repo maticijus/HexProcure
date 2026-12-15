@@ -78,7 +78,10 @@ async function persistSubmission(
 
 async function emitApprovalRequests(tx: Tx, req: Requisition, chain: ApprovalStep[], total: number) {
   const [supplierRow] = await tx.select().from(suppliers).where(eq(suppliers.id, req.supplierId));
-  const roleUsers = await tx.select({ email: users.email, role: users.role }).from(users);
+  const roleUsers = await tx
+    .select({ email: users.email, role: users.role })
+    .from(users)
+    .where(isNull(users.deactivatedAt));
   for (const step of chain) {
     const recipients = roleUsers.filter((u) => u.role === step.approverRole).map((u) => u.email);
     if (recipients.length === 0) continue;

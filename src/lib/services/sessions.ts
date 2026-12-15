@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { sessions } from "@/lib/db/schema";
+import { sessions, users } from "@/lib/db/schema";
 import { getAuthSecret } from "@/lib/auth-secret";
 import { createSessionToken, SESSION_TTL_SECONDS } from "@/lib/auth";
 import { audit } from "./p2p/shared";
@@ -28,11 +28,13 @@ export async function isSessionLive(token: string): Promise<boolean> {
   const [row] = await db
     .select({ id: sessions.id })
     .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
     .where(
       and(
         eq(sessions.tokenHash, hashToken(token)),
         isNull(sessions.revokedAt),
         gt(sessions.expiresAt, new Date()),
+        isNull(users.deactivatedAt),
       ),
     );
   return Boolean(row);
