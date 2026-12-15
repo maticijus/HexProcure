@@ -53,14 +53,15 @@ The results:
 - Playwright `tests/e2e/auth.spec.ts`: `6 passed (8.6s)`. That covers the redirect to `/login`, login, reload, and logout, all through the proxy.
 - In a second build, `src/proxy.ts` imported `isIP` from `node:net` and answered a probe request. `next start` returned `{"node":"26.13.1","isIp":4}`, so the proxy runs on Node with `node:net` available.
 - On the same server, 12 POSTs to `/api/v1/auth/register` without `RATE_LIMIT_AUTH_PER_MIN` returned `403` ten times and then `429 429`. The renamed proxy still enforces the `auth` guard.
-- A stale `.next/server/edge/` directory from the baseline build survived the second build. A check must therefore read the manifests and must not look at that directory.
+- `.next/server/edge/` still existed after the second build. R1 saw it after a clean rebuild too, so it is not only a stale leftover. A check must therefore read the manifests and must not look at that directory.
 
 #### Build check T2 must pass
 
 Run from a clean `.next`. Both conditions must hold: an empty edge manifest alone would also pass when no proxy is detected at all, which means no guards.
 
 ```bash
-rm -rf .next && npm run build 2>&1 | tee /tmp/hp_build.log
+set -o pipefail
+rm -rf .next && npm run build 2>&1 | tee /tmp/hp_build.log   # exit code is the build's, not tee's
 grep -c 'file convention is deprecated' /tmp/hp_build.log      # prints 0
 node -e 'const m=require("./.next/server/middleware-manifest.json");const f=require("./.next/server/functions-config-manifest.json");const n=Object.keys(m.middleware).length,r=f.functions["/_middleware"]?.runtime;console.log("edge middleware entries:",n,"proxy runtime:",r);process.exit(n===0&&r==="nodejs"?0:1)'
 # prints: edge middleware entries: 0 proxy runtime: nodejs   (exit 0)
@@ -105,7 +106,8 @@ The peer dependencies `@node-rs/xxhash` and `@opentelemetry/api` are both marked
 **Decision.**
 
 - **Prefix.** `hp:rl:v1:`. The `v1` lets a later format change ignore old keys, which expire on their own. Two HexProcure deployments on one Redis must use different database numbers in `REDIS_URL` (`redis://host:6379/2`).
-- **Hashing.** `h(x) = base64url(HMAC-SHA256(k, x)).slice(0, 22)` (132 bits), where `k = HMAC-SHA256(AUTH_SECRET, "hexprocure rate limit v1")` is computed once per bundle. The client part is `getClientIp(request)` and the path part is the first three segments. The email part is the normalised email, the same as `loginEmail` today. Use `node:crypto`; the proxy runs on Node (D1). Rotating `AUTH_SECRET` resets all counters once; rotation already logs everyone out.
+- **Hashing.** `h(x) = base64url(HMAC-SHA256(k, x)).slice(0, 22)` (132 bits), where `k = HMAC-SHA256(AUTH_SECRET, "hexprocure rate limit v1")` is computed once per bundle. The client part is `clientBucket(getClientIp(request))` and the path part is the first three segments. The email part is the normalised email, the same as `loginEmail` today. Use `node:crypto`; the proxy runs on Node (D1). Rotating `AUTH_SECRET` resets all counters once; rotation already logs everyone out.
+- **IPv6 bucketing.** `clientBucket(ip)` in `redis-limiter.ts` maps an IPv6 address to its /64 before hashing: expand `::` and any dotted IPv4 tail, keep the first four hextets, lowercase without leading zeros, and append `::/64` (`2001:db8:1:2::1` and `2001:db8:1:2:ffff::9` both become `2001:db8:1:2::/64`). An IPv4-mapped address (`::ffff:10.0.0.1`) becomes the plain IPv4 address. IPv4 and `direct` pass unchanged. One end site usually owns a whole /64, so per-address keys would give one attacker about 2^64 fresh `auth` budgets and `email` pairs. `getClientIp` and the in-memory path stay per full address, so `request-guards.test.ts` stays untouched; there the 10,000-key cap and last-resort log bound the same attack.
 - **Hash tag.** Every key of one client and guard shares the tag `{<guard>:<c>}`, so a script's keys sit in one cluster slot.
 - **TTL.** Every key gets `PEXPIRE window` on each write, so it disappears when its newest entry leaves the window.
 
@@ -122,12 +124,12 @@ The longest key is 64 bytes, however long the URL or email. The nonce is `crypto
 
 **Differences from the in-memory limiter.**
 
-- There is no global 10,000-key cap and no last-resort log. Memory is bounded by Redis `maxmemory` instead.
+- There is no global 10,000-key cap and no last-resort log. In memory that cap is also a security control: once it is reached, new clients share one log, which caps an attacker who rotates addresses. In Redis, memory is bounded by `maxmemory`, but nothing bounds the number of clients. The per-client cap bounds keys per client, not clients. An attacker with many IPv4 addresses or many /64 prefixes gets one `auth` budget and one `email` pair per address or prefix, and the keys it creates push `volatile-ttl` into evicting other clients' logs. The /64 bucketing above makes that cost one /64 per budget instead of one address. A per-account limit across all clients is the upgrade if that ceiling matters; it is out of scope here.
 - Email pairs have no per-client index or LRU eviction (D8).
 
 **Recommended Redis settings.** Use a dedicated instance or database with `maxmemory 256mb` and `maxmemory-policy volatile-ttl`.
 
-Every limiter key has a TTL, and a key's remaining TTL is never shorter than the `retry-after` it can produce. Evicting the key with the smallest TTL therefore frees a budget at most that many milliseconds early. That is the least limiting state Redis can drop.
+Every limiter key has a TTL, and a key's remaining TTL is never shorter than the `retry-after` it can produce. Redis evicts the key with the smallest TTL among `maxmemory-samples` sampled keys (default 5), not the global smallest. An evicted key frees its budget at most its remaining TTL early, which is at most one window. Preferring the smallest TTL in the sample still drops the least limiting state Redis sees.
 
 What eviction of a live key means: that client and path, or that email pair, gets a fresh budget early. If an `idx` set is evicted, the client can open another 64 path keys. Both are bounded degradations and visible as `evicted_keys` in `INFO stats`.
 
@@ -146,11 +148,11 @@ Sizing: one client at worst holds 64 path logs of up to 300 entries for `api`, a
 - **Failure.** A command error, the command deadline, a connect error or connect timeout, or a lost established connection (the client is reconnecting in the background and, with no offline queue, rejects commands at once). A `NOSCRIPT` reply is not a failure; the caller retries with `EVAL` once.
 - **Open.** On failure the circuit opens for 30 s (constant `OPEN_MS = 30_000`). While open, every call goes straight to this node's in-memory guard in `request-guards.ts` without touching Redis.
 - **Half-open.** The first call after 30 s tries Redis again. Success closes the circuit; failure opens it for another 30 s.
-- **Fallback state.** The in-memory stores are never reset on a transition, so repeated outages do not hand out fresh budgets.
-- **Log.** Exactly one line when the circuit opens and one when it closes again, never per request: `[rate-limit] redis unavailable (<code>), in-memory limits on this node for 30s` and `[rate-limit] redis recovered`. `<code>` is `err.code ?? err.name` or `timeout`. Never log `err.message`, the URL, or credentials: client errors can embed host, port and URL.
+- **Fallback state.** The in-memory stores are never reset on a transition, so repeated outages do not reset the memory part. They hold no hits from the Redis periods, though: a client that cycles the circuit gets the Redis budget plus each node's memory budget, up to (N + 1) times the limit per window.
+- **Log.** Exactly one line when the circuit opens and one when it closes again, never per request: `[rate-limit] redis unavailable (<code>), in-memory limits on this node for 30s` and `[rate-limit] redis recovered`. `<code>` is `err.code ?? err.name`, or `timeout` followed by the event-loop lag in ms measured when the timer fired (`timeout lag=<ms>`), so an operator can tell a stalled node from a slow Redis. Never log `err.message`, the URL, or credentials: client errors can embed host, port and URL.
 - **Client errors.** The client must have an `error` listener that only feeds the circuit. An `EventEmitter` with no `error` listener throws and would take down the process.
 
-**What an attacker gains by forcing an outage.** Each guard becomes per node, so a client gets up to N times each limit behind N nodes. For `auth`, 10 N logins per minute instead of 10; for `email`, 10 N failures per pair. With the recommended `volatile-ttl` (D4), filling Redis memory leads to evictions, not errors, so the realistic ways to force an outage are network or host level. Those are outside the application's control.
+**What an attacker gains by forcing an outage.** Each guard becomes per node, so a client gets up to N times each limit behind N nodes. For `auth`, 10 N logins per minute instead of 10; for `email`, 10 N failures per pair. Cycling the circuit raises that to (N + 1) times the limit per window (Fallback state above). With the recommended `volatile-ttl` (D4), filling Redis memory leads to evictions, not errors. Two ways remain. One is network or host level, outside the application's control. The other is application side: the 100 ms deadline is a timer in the Node event loop. An attacker who saturates one node with heavy routes or plain volume stalls the loop past 100 ms. The expired timer runs in the timers phase before the Redis reply is read in the poll phase, so a healthy Redis counts as a failure and that bundle runs on memory for 30 s. The bound stays limit times N (or N + 1), but the open-circuit log then shows `timeout` with a large lag, not a Redis fault.
 
 **Why not the alternatives.**
 
@@ -168,6 +170,7 @@ Sizing: one client at worst holds 64 path logs of up to 300 entries for `api`, a
 - **Unset.** Unset or empty means in-memory limits, exactly as today.
 - **Validation.** `src/lib/redis-url.ts` exports `getRedisUrl(): string | null`, modelled on `getAuthSecret()` in `src/lib/auth-secret.ts`. It throws when `new URL(value)` fails, when the protocol is not `redis:` or `rediss:`, when the hostname is empty, or when the path is neither empty nor `/<non-negative integer>`. The error text is `REDIS_URL must be a redis:// or rediss:// URL`. It never contains the value, which may hold a password.
 - **Startup.** `src/instrumentation.ts` calls `getRedisUrl()` right after `getAuthSecret()` (line 6). A malformed value stops startup in the same way. The facade also calls `getRedisUrl()` lazily in each bundle.
+- **`TRUST_PROXY` warning.** When `REDIS_URL` is set and `TRUST_PROXY` is not `true`, `src/instrumentation.ts` logs one startup warning: `[rate-limit] REDIS_URL is set but TRUST_PROXY is not true: every client shares one rate-limit bucket across all nodes`. Without `TRUST_PROXY` every client is `direct`, so Redis turns the per-node `auth` budget into one budget for the whole cluster: one anonymous client sending 10 login POSTs per minute locks every user out. Warning, not refusal: a single node without a reverse proxy has the same one-bucket behaviour today, and refusing would block that setup. T2 writes the matching line under Operator notes.
 - **Reachability.** Nothing connects at startup. The client connects lazily on the first limited request, which awaits the connect for up to 1000 ms (D5). An unreachable Redis therefore does not stop startup; the circuit handles it.
 
 **Reason.** One variable matches the existing style (`DATABASE_URL`, `AUTH_SECRET`). Failing on a typo at startup is cheap, while failing on reachability would make Redis a boot dependency and break D5.
@@ -188,7 +191,7 @@ Sizing: one client at worst holds 64 path logs of up to 300 entries for `api`, a
   - `recordLoginFailureShared(request, email, windowMs)`
   - `clearLoginFailuresShared(request, email)`
 
-  It reads `getRedisUrl()`. With no URL it calls the sync functions directly. With a URL it owns the lazy client, the deadline and the circuit, and falls back to the sync functions. `clearLoginFailuresShared` always clears the in-memory pair too, so a success also wipes failures recorded during an earlier outage.
+  The four functions delegate to a module-level default built by `createRateLimiter(options)`, also exported for tests. `options` holds `redisUrl` (default `getRedisUrl()`), `deadlineMs` (100), `connectMs` (1000) and `openMs` (30000); tests pass short values here, never through env. With no URL it calls the sync functions directly. With a URL it owns the lazy client, the deadline and the circuit, and falls back to the sync functions. `createRedisLimiter(client)` in `redis-limiter.ts` stays without options: it only runs scripts. `clearLoginFailuresShared` always clears the in-memory pair too, so a success also wipes failures recorded during an earlier outage.
 - **New `src/lib/redis-url.ts`.** `getRedisUrl()` (D6).
 - **`src/proxy.ts`.** This is `src/middleware.ts` renamed by `git mv`. It has `export async function proxy` and `await rateLimit(...)` instead of `checkRateLimit(...)`.
 - **`src/app/api/v1/auth/login/route.ts`.**
@@ -247,7 +250,7 @@ A per-client index with LRU deletion would also need the script to delete a key 
 **Unit tests (fake client, always run, carry the coverage gate).** `vitest.config.ts` gates `src/lib/api/**` at 80 %, and Redis tests are skipped without Redis, so the fake must cover `redis-limiter.ts` and `rate-limit.ts` on its own. The fake implements `sendCommand` and returns canned replies, rejects, or never settles.
 
 1. With `REDIS_URL` unset, the facade answers like the sync functions. `src/proxy.test.ts` and `route.test.ts` pass with only the D7 changes.
-2. Key builder: a 10 kB path and a 254-character email both give keys of 64 bytes or less. The same input gives the same key. Neither the IP nor the email appears in the key.
+2. Key builder: a 10 kB path and a 254-character email both give keys of 64 bytes or less. The same input gives the same key. Neither the IP nor the email appears in the key. `clientBucket`: `2001:db8:1:2::1` and `2001:db8:1:2:ffff::9` give one key, `2001:db8:1:3::1` another, `::ffff:10.0.0.1` the same key as `10.0.0.1`, and `direct` stays `direct`.
 3. Reply mapping: `[1, 0]` gives `null`. `[0, 7]` gives 429 with `retry-after: 7` and body code `RATE_LIMITED`.
 4. `NOSCRIPT` leads to exactly one `EVAL`.
 5. Circuit, with `vi.useFakeTimers()`:
@@ -262,8 +265,9 @@ A per-client index with LRU deletion would also need the script to delete a key 
    - `redis://h:6379/0` and `rediss://u:p@h` are accepted;
    - `http://h`, `localhost:6379`, `redis://` and `redis://h/x` throw;
    - the error text contains no part of the value.
+   - startup logs the `TRUST_PROXY` warning once when `REDIS_URL` is set and `TRUST_PROXY` is not `true`, and not otherwise.
 
-**Real Redis tests (`TEST_REDIS_URL`, `describe.skipIf(!process.env.TEST_REDIS_URL)`).** Each test uses a fresh random client address so parallel worktrees on one Redis never share keys. No test runs `FLUSHDB` or `CLIENT PAUSE`: both hit other worktrees.
+**Real Redis tests (`TEST_REDIS_URL`, `describe.skipIf(!process.env.TEST_REDIS_URL)`).** Each test stubs `TRUST_PROXY=true` (`vi.stubEnv`) and sends a fresh random client address in `x-forwarded-for`, so parallel worktrees on one Redis never share keys. Without the stub every request is `direct` and worktrees share keys. No test runs `FLUSHDB` or `CLIENT PAUSE`: both hit other worktrees.
 
 10. Script parity:
    - limit, then 429;
@@ -274,7 +278,7 @@ A per-client index with LRU deletion would also need the script to delete a key 
 11. Cap: the 65th new path goes to the overflow log, overflow paths share one budget, and an indexed path keeps its own key.
 12. Two limiter instances on two connections share one budget: 5 `auth` hits on each, then the 11th is denied on both.
 13. Email: `limit` failures, then check denies. Clear, then check allows. Another client is unaffected.
-14. Outage and recovery: a limiter on `redis://127.0.0.1:1` answers from memory within the deadline and logs once. A limiter on the real Redis runs `CLIENT KILL ID <own id>` on its own connection, falls back, and is back on Redis after the open period. The test passes a short open period through the constructor, not through env.
+14. Outage and recovery: a limiter on `redis://127.0.0.1:1` answers from memory within the deadline and logs once. A limiter on the real Redis runs `CLIENT KILL ID <own id>` on its own connection, falls back, and is back on Redis after the open period. The test passes a short `openMs` to `createRateLimiter` (D7), not through env.
 
 **The spike already ran the three scripts by hand** against `redis:7-alpine` (7.4.9) on `127.0.0.1:6380`, database 15, under a throwaway prefix that was deleted afterwards. The results:
 
@@ -300,7 +304,7 @@ A per-client index with LRU deletion would also need the script to delete a key 
 
 The `e2e` job stays on memory, with no `REDIS_URL`. A gate run that includes the adapter exports `TEST_REDIS_URL`. A skipped Redis test there is a failed gate: check the vitest summary for skipped tests in `redis-limiter` and `rate-limit` files.
 
-**Two-node check (T2, ports 3112 and 3113).** Two `next start` processes with one `REDIS_URL`, one database and `RATE_LIMIT_AUTH_PER_MIN` unset. Send 6 GETs to `/api/v1/auth/register` on 3112 and 4 on 3113. Use GET, not POST: `checkCsrfOrigin` runs before the limiter and accepts only the request's own host (or `ALLOWED_ORIGINS`), so a POST carrying the other port's origin stops at 403 and never counts. A GET needs no origin and still counts on `auth` (`src/middleware.test.ts:51`); an allowed one returns 405 because the route only has `POST`. The 11th GET on either port returns 429. No warm-up request is needed: the first call awaits the connect (D5). Repeat with Redis stopped: each node allows 10 on its own, and one `redis unavailable` line per node appears in the log.
+**Two-node check (T2, ports 3112 and 3113).** Two `next start` processes with one `REDIS_URL`, one database and `RATE_LIMIT_AUTH_PER_MIN` unset. Send 6 POST logins with wrong passwords to `/api/v1/auth/login` on 3112 and 4 on 3113, each with its own port's origin (`origin: http://localhost:3112` on 3112, `http://localhost:3113` on 3113), and a different email per request so only the `auth` guard is exercised. Each answers 403. The 11th POST on either port returns 429. A POST carrying the wrong port's origin stops at the CSRF check with 403 and never counts, because `checkCsrfOrigin` runs before the limiter and accepts only the request's own host or `ALLOWED_ORIGINS`. GET to `/api/v1/auth/register` also works: it needs no origin, counts on `auth` (`src/middleware.test.ts:51`) and answers 405 while allowed. The coordinator picks one variant for T2's acceptance; both prove the shared budget. No warm-up request is needed: the first call awaits the connect (D5). Repeat with Redis stopped: each node allows 10 on its own, and one `redis unavailable` line per node appears in the log.
 
 **Rejected alternative.** A Lua script that takes `now` from an argument for tests. It would let a test control time, but production code would carry a test hook and D3's single clock would no longer be guaranteed. Seeding entries relative to `TIME` gives the same coverage.
 
@@ -422,9 +426,9 @@ Reads and mutations of one path share one `api` log, as in memory today. The rea
 
 | Guard | Caller | Redis healthy | Redis error or 100 ms deadline | Circuit open (30 s) | Attacker gain from a forced outage |
 | --- | --- | --- | --- | --- | --- |
-| api | `src/proxy.ts`, every `/api/*` except auth | `hit` decides, cluster-wide | This request uses the in-memory `checkRateLimit`, the circuit opens, one log line | In-memory `checkRateLimit` on this node, no Redis call | Read and mutation limits times N nodes per client |
-| auth | `src/proxy.ts`, `/api/v1/auth/login` and `/register` | `hit` decides, cluster-wide | Same as `api`, using `checkRateLimit(..., "auth")` | In-memory, per node | 10 N login or register attempts per client per minute instead of 10 |
-| email | `src/app/api/v1/auth/login/route.ts` | `check`, `fail`, `DEL` decide, cluster-wide | `checkLoginRateLimit`, `recordLoginFailure` or `clearLoginFailures` in memory, the circuit opens, one log line | In-memory, per node; a success still clears both | 10 N failures per email and client pair, still capped by `auth` if the proxy is on Redis |
+| api | `src/proxy.ts`, every `/api/*` except auth | `hit` decides, cluster-wide | This request uses the in-memory `checkRateLimit`, the circuit opens, one log line | In-memory `checkRateLimit` on this node, no Redis call | Read and mutation limits times N nodes per client, (N + 1) when the circuit cycles; a stalled event loop on one node is enough to open its circuit |
+| auth | `src/proxy.ts`, `/api/v1/auth/login` and `/register` | `hit` decides, cluster-wide | Same as `api`, using `checkRateLimit(..., "auth")` | In-memory, per node | 10 N login or register attempts per client per minute instead of 10, 10 (N + 1) when the circuit cycles; same event-loop trigger |
+| email | `src/app/api/v1/auth/login/route.ts` | `check`, `fail`, `DEL` decide, cluster-wide | `checkLoginRateLimit`, `recordLoginFailure` or `clearLoginFailures` in memory, the circuit opens, one log line | In-memory, per node; a success still clears both | 10 N failures per email and client pair, 10 (N + 1) when the circuit cycles, still capped by `auth` if the proxy is on Redis; same event-loop trigger |
 
 With `REDIS_URL` unset, every guard behaves as today and no circuit exists. A malformed `REDIS_URL` stops startup (D6).
 
