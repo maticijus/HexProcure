@@ -112,10 +112,10 @@ export async function updateUser(actor: UserAdmin, id: string, changes: UserChan
     if (active === false && !deactivates) throw new DomainError("INVALID_STATE", "User is already deactivated");
     if (active === true && !reactivates) throw new DomainError("INVALID_STATE", "User is not deactivated");
 
-    if (id === actor.id && (roleChanges || deactivates)) {
+    if (target.id === actor.id && (roleChanges || deactivates)) {
       throw new DomainError("INVALID_STATE", "You cannot change your own role or deactivate yourself");
     }
-    const losesAdmin = admins.has(id) && (deactivates || (roleChanges && role !== "ADMIN"));
+    const losesAdmin = admins.has(target.id) && (deactivates || (roleChanges && role !== "ADMIN"));
     if (losesAdmin && admins.size <= 1) {
       throw new DomainError("INVALID_STATE", "Cannot demote or deactivate the last active ADMIN");
     }
@@ -132,11 +132,11 @@ export async function updateUser(actor: UserAdmin, id: string, changes: UserChan
       await tx
         .update(sessions)
         .set({ revokedAt: new Date() })
-        .where(and(eq(sessions.userId, id), isNull(sessions.revokedAt)));
+        .where(and(eq(sessions.userId, target.id), isNull(sessions.revokedAt)));
     }
-    if (roleChanges) await audit(tx, "user", id, "USER_ROLE_CHANGED", actor.id, { from: target.role, to: role });
-    if (deactivates) await audit(tx, "user", id, "USER_DEACTIVATED", actor.id, {});
-    if (reactivates) await audit(tx, "user", id, "USER_REACTIVATED", actor.id, {});
+    if (roleChanges) await audit(tx, "user", target.id, "USER_ROLE_CHANGED", actor.id, { from: target.role, to: role });
+    if (deactivates) await audit(tx, "user", target.id, "USER_DEACTIVATED", actor.id, {});
+    if (reactivates) await audit(tx, "user", target.id, "USER_REACTIVATED", actor.id, {});
     return updated;
   });
 }

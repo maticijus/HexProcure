@@ -1,0 +1,59 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { INPUT, ErrorNote, BTN_PRIMARY } from "@/components/ui";
+import { postJson } from "@/lib/client-api";
+import { enumLabel, t } from "@/lib/i18n";
+import { USER_ROLES } from "./user-roles";
+
+export function UserCreateForm() {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("REQUESTER");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const result = await postJson("/api/v1/users", { name, email, role, password });
+    if (!result.ok) return setError(result.message);
+    setName("");
+    setEmail("");
+    setPassword("");
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4 rounded-xl bg-white p-6 shadow-sm border border-gray-100 mb-6">
+      <h2 className="text-sm font-semibold">{t("admin.users_add")}</h2>
+      <div className="grid gap-4 sm:grid-cols-4">
+        <label className="block text-xs font-medium text-gray-700">
+          {t("common.name")}
+          <input required value={name} onChange={(e) => setName(e.target.value)} className={INPUT} />
+        </label>
+        <label className="block text-xs font-medium text-gray-700">
+          {t("common.email")}
+          <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={INPUT} />
+        </label>
+        <label className="block text-xs font-medium text-gray-700">
+          {t("admin.users_role")}
+          <select value={role} onChange={(e) => setRole(e.target.value)} className={INPUT}>
+            {USER_ROLES.map((r) => (
+              <option key={r} value={r}>{enumLabel("role", r)}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs font-medium text-gray-700">
+          {t("admin.users_password")}
+          <input required type="password" minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
+        </label>
+      </div>
+      <p className="text-xs text-gray-500">{t("admin.users_password_hint")}</p>
+      {error && <ErrorNote message={error} />}
+      <button type="submit" className={BTN_PRIMARY}>{t("admin.users_create")}</button>
+    </form>
+  );
+}

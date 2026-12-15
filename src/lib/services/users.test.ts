@@ -87,6 +87,13 @@ describe("updateUser", () => {
     expect(await updateUser(admin, admin.id, { name: "Renamed" })).toMatchObject({ name: "Renamed", role: "ADMIN" });
   });
 
+  it("an upper-case spelling of the actor's own id does not bypass the self check", async () => {
+    const admin = await mk("ADMIN");
+    await mk("ADMIN");
+    expect((await fails(deactivateUser(admin, admin.id.toUpperCase())))?.code).toBe("INVALID_STATE");
+    expect((await fails(updateUser(admin, admin.id.toUpperCase(), { role: "MANAGER" })))?.code).toBe("INVALID_STATE");
+  });
+
   it("unknown id is NOT_FOUND", async () => {
     const admin = await mk("ADMIN");
     expect((await fails(updateUser(admin, crypto.randomUUID(), { name: "x" })))?.code).toBe("NOT_FOUND");
