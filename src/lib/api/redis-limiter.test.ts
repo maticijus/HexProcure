@@ -35,8 +35,13 @@ describe("clientBucket", () => {
     expect(clientBucket("::ffff:10.0.0.1")).toBe("10.0.0.1");
     expect(clientBucket("::ffff:a00:1")).toBe("10.0.0.1");
   });
+  it("folds the NAT64 prefix 64:ff9b::/96 to the embedded IPv4 address", () => {
+    expect(clientBucket("64:ff9b::1.2.3.4")).toBe("1.2.3.4");
+    expect(clientBucket("64:ff9b::102:304")).toBe("1.2.3.4");
+    expect(clientBucket("64:ff9b::5.6.7.8")).not.toBe(clientBucket("64:ff9b::1.2.3.4"));
+  });
   it("expands a dotted tail inside other IPv6 forms", () => {
-    expect(clientBucket("64:ff9b::1.2.3.4")).toBe("64:ff9b:0:0::/64");
+    expect(clientBucket("2001:db8:1:2::1.2.3.4")).toBe("2001:db8:1:2::/64");
   });
   it("passes IPv4 and direct through", () => {
     expect(clientBucket("10.0.0.1")).toBe("10.0.0.1");

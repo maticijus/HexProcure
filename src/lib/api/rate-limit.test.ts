@@ -210,6 +210,165 @@ describe("circuit", () => {
   });
 });
 
+describe("in-memory fallback with Redis configured", () => {
+  const v6 = (n: number) => `2001:db8:1:2::${n}`;
+
+  it("keys IPv6 by the same /64 bucket as the Redis keys, so an outage does not widen the budget", async () => {
+    vi.useFakeTimers();
+    const fake = makeFake();
+    fake.mode = "fail";
+    const rl = createRateLimiter({ ...OPTS, redisUrl: URL_WITH_SECRET, createClient: () => fake });
+    expect(await rl.rateLimit(req(v6(1)), 1, 60_000, "auth")).toBeNull();
+    expect((await rl.rateLimit(req(v6(2)), 1, 60_000, "auth"))?.status).toBe(429);
+    expect(await rl.rateLimit(req("2001:db8:1:3::1"), 1, 60_000, "auth")).toBeNull(); // another /64
+    expect(await rl.rateLimit(req("10.0.0.1"), 1, 60_000, "auth")).toBeNull(); // IPv4 unchanged
+    expect(await rl.rateLimit(req("10.0.0.2"), 1, 60_000, "auth")).toBeNull();
+  });
+
+  it("buckets the login failure pair the same way, and clear removes it", async () => {
+    vi.useFakeTimers();
+    const fake = makeFake();
+    fake.mode = "fail";
+    const rl = createRateLimiter({ ...OPTS, redisUrl: URL_WITH_SECRET, createClient: () => fake });
+    await rl.recordLoginFailureShared(req(v6(1)), "v@hex.test", 60_000);
+    expect((await rl.loginRateLimit(req(v6(2)), "v@hex.test", 1, 60_000))?.status).toBe(429);
+    await rl.clearLoginFailuresShared(req(v6(3)), "v@hex.test");
+    expect(await rl.loginRateLimit(req(v6(2)), "v@hex.test", 1, 60_000)).toBeNull();
+  });
+
+  it("keeps per-address keys when REDIS_URL is unset (unchanged behaviour)", async () => {
+    const rl = createRateLimiter({ redisUrl: null });
+    expect(await rl.rateLimit(req(v6(1)), 1, 60_000, "auth")).toBeNull();
+    expect(await rl.rateLimit(req(v6(2)), 1, 60_000, "auth")).toBeNull();
+  });
+});
+
+describe("circuit details", () => {
+  it("half-open lets one probe through; other calls fall back at once", async () => {
+    vi.useFakeTimers();
+    const fake = makeFake();
+    fake.mode = "fail";
+    const rl = createRateLimiter({ ...OPTS, redisUrl: URL_WITH_SECRET, createClient: () => fake });
+    await rl.rateLimit(req(), 5, 60_000, "auth");
+    await vi.advanceTimersByTimeAsync(30_001);
+    fake.mode = "hang";
+    const before = fake.calls.length;
+    const probe = rl.rateLimit(req("1.1.1.1"), 5, 60_000, "auth");
+    await vi.advanceTimersByTimeAsync(0);
+    let otherDone = false;
+    const other = rl.rateLimit(req("2.2.2.2"), 5, 60_000, "auth").then((r) => ((otherDone = true), r));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(otherDone).toBe(true); // answered from memory without waiting for the probe
+    expect(await other).toBeNull();
+    expect(fake.calls.length - before).toBe(1);
+    await vi.advanceTimersByTimeAsync(101);
+    await probe;
+  });
+
+  it("a successful probe closes the circuit at once", async () => {
+    vi.useFakeTimers();
+    const fake = makeFake();
+    fake.mode = "fail";
+    const rl = createRateLimiter({ ...OPTS, redisUrl: URL_WITH_SECRET, createClient: () => fake });
+    await rl.rateLimit(req(), 5, 60_000, "auth");
+    await vi.advanceTimersByTimeAsync(30_001);
+    fake.mode = "ok";
+    await rl.rateLimit(req(), 5, 60_000, "auth");
+    const n = fake.calls.length;
+    await rl.rateLimit(req(), 5, 60_000, "auth");
+    await rl.rateLimit(req(), 5, 60_000, "auth");
+    expect(fake.calls.length - n).toBe(2);
+  });
+
+  it("does not log recovered while the circuit is open again", async () => {
+    vi.useFakeTimers();
+    const fake = makeFake();
+    let release: (v: unknown) => void = () => {};
+    let n = 0;
+    fake.sendCommand = async () => {
+      n++;
+      if (n === 1) return new Promise((resolve) => (release = resolve));
+      throw Object.assign(new Error("x"), { code: "ECONNRESET" });
+    };
+    const rl = createRateLimiter({ ...OPTS, redisUrl: URL_WITH_SECRET, createClient: () => fake });
+    const slow = rl.rateLimit(req("1.1.1.1"), 5, 60_000, "auth");
+    await vi.advanceTimersByTimeAsync(0);
+    await rl.rateLimit(req("2.2.2.2"), 5, 60_000, "auth"); // trips
+    release([1, 0]);
+    await slow;
+    expect(logged()).toEqual(["[rate-limit] redis unavailable (ECONNRESET), in-memory limits on this node for 30s"]);
+  });
+
+  it("swallows a command that rejects after the deadline and logs no host or port", async () => {
+    vi.useFakeTimers();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const fake = makeFake();
+      fake.sendCommand = () =>
+        new Promise((_, reject) => setTimeout(() => reject(new Error("connect ECONNREFUSED 10.9.8.7:6379")), 150));
+      const rl = createRateLimiter({ ...OPTS, redisUrl: URL_WITH_SECRET, createClient: () => fake });
+      const p = rl.rateLimit(req(), 5, 60_000, "auth");
+      await vi.advanceTimersByTimeAsync(101);
+      await p;
+      await vi.advanceTimersByTimeAsync(100);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(unhandled).not.toHaveBeenCalled();
+      for (const l of logged()) {
+        expect(l).not.toContain("6379");
+        expect(l).not.toContain("10.9.8.7");
+      }
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("ignores an error event from a client that is no longer current", async () => {
+    vi.useFakeTimers();
+    const first = makeFake();
+    first.connectDelay = -1;
+    const second = makeFake();
+    second.connectDelay = 500;
+    const destroyed = vi.fn();
+    second.destroy = destroyed;
+    let oldHandler: (e: unknown) => void = () => {};
+    first.on = (_event, cb) => {
+      oldHandler = cb;
+      return first;
+    };
+    const fakes = [first, second];
+    const rl = createRateLimiter({ ...OPTS, redisUrl: URL_WITH_SECRET, createClient: () => fakes.shift()! });
+    const p1 = rl.rateLimit(req(), 5, 60_000, "auth");
+    await vi.advanceTimersByTimeAsync(1001);
+    await p1; // connect timeout: first client dropped
+    await vi.advanceTimersByTimeAsync(30_001);
+    const p2 = rl.rateLimit(req(), 5, 60_000, "auth"); // second client connecting
+    await vi.advanceTimersByTimeAsync(10);
+    oldHandler(Object.assign(new Error("late"), { code: "ECONNRESET" }));
+    expect(destroyed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(600);
+    await p2;
+  });
+
+  it("logs a stable Redis reply code or a generic code, never the message", async () => {
+    vi.useFakeTimers();
+    const fake = makeFake();
+    fake.sendCommand = async () => {
+      throw new Error("WRONGPASS invalid username-password pair for user 'svc'");
+    };
+    const a = createRateLimiter({ ...OPTS, redisUrl: URL_WITH_SECRET, createClient: () => fake });
+    await a.rateLimit(req(), 5, 60_000, "auth");
+    fake.sendCommand = async () => {
+      throw new Error("boom redis.internal:6379");
+    };
+    const b = createRateLimiter({ ...OPTS, redisUrl: URL_WITH_SECRET, createClient: () => fake });
+    await b.rateLimit(req(), 5, 60_000, "auth");
+    const lines = logged();
+    expect(lines[0]).toBe("[rate-limit] redis unavailable (WRONGPASS), in-memory limits on this node for 30s");
+    expect(lines[1]).toBe("[rate-limit] redis unavailable (error), in-memory limits on this node for 30s");
+  });
+});
+
 describe("login failure guard", () => {
   it("checks, records and clears on Redis, and clear also wipes the memory pair", async () => {
     const fake = makeFake();
