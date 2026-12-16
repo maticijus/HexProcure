@@ -285,7 +285,7 @@ Redis does not make the rest of the app multi-node. These stay single-node:
 
 - **Dispatch scheduler.** `INTEGRATION_DISPATCH_INTERVAL_MS` starts a timer in every app process (`src/instrumentation.ts`, `src/lib/integrations/scheduler.ts`). Set it on one node only, or leave it unset and call `POST /api/v1/integrations/dispatch` from one cron. Two nodes with the timer each drain the outbox and may deliver an event twice.
 - **Upload directory.** Attachments are written to `DATA_DIR` on the local disk (`src/lib/services/attachments.ts`). A file uploaded through one node is not on the others. Put `DATA_DIR` on shared storage that all nodes mount, or keep one node.
-- **CSV directory.** The CSV connector appends to files in `INTEGRATION_CSV_DIR` (`src/lib/integrations/registry.ts` builds it from the environment). Use one shared directory, or run the dispatch on one node only, so one process appends to each file.
+- **CSV directory.** The CSV connector appends to files in `INTEGRATION_CSV_DIR` (`src/lib/integrations/csv.ts` appends, `src/lib/integrations/registry.ts` builds the connector from the environment). Use one shared directory, or run the dispatch on one node only, so one process appends to each file.
 
 Also set `TRUST_PROXY=true` on every node and give each HexProcure deployment its own Redis database number (`redis://host:6379/2`).
 

@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
-import { randomUUID } from "node:crypto";
 import { createClient } from "@redis/client";
 import {
   clientBucket,
@@ -203,18 +202,19 @@ describe.skipIf(!process.env.TEST_REDIS_URL)("redis scripts against a real Redis
     expect(ttl).toBeLessThanOrEqual(WINDOW);
   });
 
-  it("counts five calls in one MULTI", async () => {
+  it("counts five calls of the real hit script in one MULTI", async () => {
     const keys = track(hitKeys("auth", ip, "/api/v1/auth/login"));
+    const evals: string[][] = [];
+    const recorder: RedisCommandClient = {
+      sendCommand: async (args) => {
+        if (args[0] === "EVALSHA") throw new Error("NOSCRIPT recorder");
+        evals.push(args);
+        return [1, 0];
+      },
+    };
+    for (let i = 0; i < 5; i++) await createRedisLimiter(recorder).hit(hitArgs("/api/v1/auth/login", 10));
     const multi = redis.multi();
-    for (let i = 0; i < 5; i++) {
-      multi.sendCommand([
-        "EVAL",
-        "local t=redis.call('TIME') local n=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000) redis.call('ZADD',KEYS[1],n,n..':'..ARGV[1]) return 1",
-        "1",
-        keys[0],
-        randomUUID(),
-      ]);
-    }
+    for (const args of evals) multi.sendCommand(args);
     await multi.exec();
     expect(await redis.zCard(keys[0])).toBe(5);
   });

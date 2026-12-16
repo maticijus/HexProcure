@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-describe("proxy API rate limits", () => {
+describe("middleware API rate limits", () => {
   it("lets GET requests exceed the mutation limit up to the read limit", async () => {
     expect((await burst("GET", "/api/v1/requisitions", 61)).status).not.toBe(429);
     expect((await burst("HEAD", "/api/v1/suppliers", 61)).status).not.toBe(429);
