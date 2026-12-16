@@ -60,6 +60,7 @@ const R = (method: string, path: string, scope: Scope | typeof OWN_TOKEN | null)
  *  A route missing here is denied, and domain/scopes.test.ts fails until it is
  *  listed, so a new route cannot inherit a scope by accident. */
 export const ROUTE_SCOPES: readonly RouteEntry[] = [
+  R("GET", "/analytics/accruals", "analytics:read"),
   R("GET", "/analytics/spend", "analytics:read"),
   R("GET", "/analytics/summary", "analytics:read"),
   R("GET", "/approval-rules", null),
@@ -156,6 +157,9 @@ export const ROUTE_SCOPES: readonly RouteEntry[] = [
   R("POST", "/suppliers/:id/archive", "master-data:write"),
   R("POST", "/suppliers/import", "master-data:write"),
   R("POST", "/users/:id/sessions/revoke", null),
+  R("GET", "/users", null),
+  R("POST", "/users", null),
+  R("PATCH", "/users/:id", null),
 ];
 
 const segments = (path: string) => path.split("/").filter(Boolean);

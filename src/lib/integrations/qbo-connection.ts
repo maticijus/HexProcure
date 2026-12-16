@@ -1,4 +1,4 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { integrationEvents, integrationsConnections, users } from "@/lib/db/schema";
 import {
@@ -92,7 +92,7 @@ async function notifyConnectionProblem(status: "EXPIRED" | "REVOKED", reason: st
   const recipients = await db
     .select({ email: users.email })
     .from(users)
-    .where(inArray(users.role, ["FINANCE", "ADMIN"]));
+    .where(and(inArray(users.role, ["FINANCE", "ADMIN"]), isNull(users.deactivatedAt)));
   if (recipients.length === 0) return;
   await db.insert(integrationEvents).values({
     eventType: "INTEGRATION_ERROR",

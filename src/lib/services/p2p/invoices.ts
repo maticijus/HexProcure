@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   integrationEvents,
@@ -120,7 +120,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
 }
 
 // PENDING and EXCEPTION invoices are not yet committed spend.
-const COMMITTED_INVOICE_STATUSES: ("MATCHED" | "APPROVED")[] = ["MATCHED", "APPROVED"];
+export const COMMITTED_INVOICE_STATUSES: ("MATCHED" | "APPROVED")[] = ["MATCHED", "APPROVED"];
 
 type QtyByPoLine = Record<string, number>;
 
@@ -239,7 +239,7 @@ async function notifyInvoiceException(
   invoice: { id: string; number: string },
   exceptions: MatchException[],
 ) {
-  const financeUsers = await tx.select({ email: users.email }).from(users).where(eq(users.role, "FINANCE"));
+  const financeUsers = await tx.select({ email: users.email }).from(users).where(and(eq(users.role, "FINANCE"), isNull(users.deactivatedAt)));
   if (financeUsers.length === 0) return;
   await tx.insert(integrationEvents).values({
     eventType: "INVOICE_EXCEPTION",

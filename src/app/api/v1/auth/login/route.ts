@@ -1,12 +1,8 @@
 import { NextResponse } from "next/server";
 import { login } from "@/lib/services/auth";
 import { sessionSetCookieHeader } from "@/lib/auth";
-import {
-  checkLoginRateLimit,
-  clearLoginFailures,
-  limitsPerMinute,
-  recordLoginFailure,
-} from "@/lib/api/request-guards";
+import { limitsPerMinute } from "@/lib/api/request-guards";
+import { clearLoginFailuresShared, loginRateLimit, recordLoginFailureShared } from "@/lib/api/rate-limit";
 import { DomainError } from "@/lib/services/p2p";
 import { errorToResponse, readJson } from "@/lib/api/helpers";
 
@@ -21,11 +17,11 @@ async function loginCountingFailures(
 ): Promise<string> {
   try {
     const token = await login(email ?? undefined, password, userAgent);
-    if (email) clearLoginFailures(request, email);
+    if (email) await clearLoginFailuresShared(request, email);
     return token;
   } catch (error) {
     if (email && error instanceof DomainError && error.code === "FORBIDDEN") {
-      recordLoginFailure(request, email, LOGIN_WINDOW_MS);
+      await recordLoginFailureShared(request, email, LOGIN_WINDOW_MS);
     }
     throw error;
   }
@@ -36,7 +32,7 @@ export async function POST(request: Request) {
     const body = await readJson<{ email?: string; password?: string }>(request);
     const email = typeof body.email === "string" ? body.email : null;
     if (email) {
-      const limited = checkLoginRateLimit(request, email, limitsPerMinute().auth);
+      const limited = await loginRateLimit(request, email, limitsPerMinute().auth, LOGIN_WINDOW_MS);
       if (limited) return limited;
     }
     const token = await loginCountingFailures(request, email, body.password, request.headers.get("user-agent"));

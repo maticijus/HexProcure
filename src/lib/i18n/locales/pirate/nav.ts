@@ -17,6 +17,7 @@ export const nav: Messages = {
   "nav.budgets": "Treasure Chests",
   "nav.approval_rules": "Cap'n's Rules",
   "nav.agent_tokens": "Parrot Tokens",
+  "nav.users": "The Crew",
   "nav.contracts": "Ship's Articles",
   "nav.audit_log": "Ship's Log",
 };

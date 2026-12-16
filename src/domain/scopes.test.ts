@@ -42,6 +42,7 @@ describe("requiredScope", () => {
     ["GET", "/cost-centers", "requisitions:read"],
     ["GET", "/meta/options", "requisitions:read"],
     ["GET", "/analytics/spend", "analytics:read"],
+    ["GET", "/analytics/accruals", "analytics:read"],
     ["POST", "/integrations/dispatch", "jobs:run"],
     ["POST", "/order-templates/run", "jobs:run"],
   ])("%s %s -> %s", (method, path, scope) => {
@@ -58,6 +59,9 @@ describe("requiredScope", () => {
     ["POST", "/auth/tokens"],
     ["GET", "/auth/tokens"],
     ["POST", "/users/abc/sessions/revoke"],
+    ["GET", "/users"],
+    ["POST", "/users"],
+    ["PATCH", "/users/abc"],
     ["GET", "/license"],
     ["POST", "/attachments"],
     ["GET", "/nothing-here"],

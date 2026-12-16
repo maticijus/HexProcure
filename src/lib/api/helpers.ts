@@ -87,6 +87,15 @@ export function requireScope(actor: Actor, scope: Scope): void {
   throw new DomainError("FORBIDDEN", `Token lacks scope ${scope}`);
 }
 
+/** Routes that only a signed-in ADMIN session may call. `tokenAllows` lets a legacy full-scope
+ *  token through before it reads the scope line, so tokens are refused here, not by the scope table. */
+export async function getSessionAdmin(request: Request): Promise<Actor> {
+  const actor = await getActor(request);
+  if (actor.token !== null) throw new DomainError("FORBIDDEN", "This endpoint needs a signed-in ADMIN session; API tokens are refused");
+  if (actor.role !== "ADMIN") throw new DomainError("FORBIDDEN", "Requires ADMIN role");
+  return actor;
+}
+
 export function getActor(request: Request): Promise<Actor> {
   const holder = beginActorContext();
   return resolveActor(request).then((actor) => {

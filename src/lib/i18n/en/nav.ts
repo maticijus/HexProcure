@@ -16,5 +16,6 @@ export const nav = {
   "nav.budgets": "Budgets",
   "nav.approval_rules": "Approval rules",
   "nav.agent_tokens": "Agent tokens",
+  "nav.users": "Users",
   "nav.audit_log": "Audit log",
 } as const;

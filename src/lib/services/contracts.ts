@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import {
   DEFAULT_ALERT_DAYS,
   MAX_ALERT_DAYS,
@@ -265,7 +265,7 @@ export async function alertExpiringContracts(today = todayIso(), alertDays = con
     .from(contracts)
     .innerJoin(suppliers, eq(suppliers.id, contracts.supplierId))
     .innerJoin(users, eq(users.id, contracts.ownerUserId))
-    .where(inArray(contracts.id, ids));
+    .where(and(inArray(contracts.id, ids), isNull(users.deactivatedAt)));
   let queued = 0;
   for (const row of candidates) {
     const timeline = analyzeContract(row, today, alertDays);
