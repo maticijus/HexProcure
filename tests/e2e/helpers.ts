@@ -11,10 +11,13 @@ export async function login(page: Page, email: string) {
   await page.waitForURL("**/dashboard");
 }
 
+// Same rule as playwright.config.ts: E2E_BASE_URL wins, else localhost on E2E_PORT.
+const ORIGIN = new URL(process.env.E2E_BASE_URL ?? `http://localhost:${process.env.E2E_PORT ?? 3100}`).origin;
+
 /** POST through the page's session cookie; browser-like Origin satisfies CSRF. */
 export function apiPost(page: Page, path: string, body?: unknown) {
   return page.request.post(path, {
-    headers: { origin: process.env.E2E_BASE_URL ?? "http://localhost:3100" },
+    headers: { origin: ORIGIN },
     data: body,
   });
 }
