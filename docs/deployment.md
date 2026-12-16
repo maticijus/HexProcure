@@ -293,7 +293,7 @@ Also set `TRUST_PROXY=true` on every node and give each HexProcure deployment it
 
 1. `curl -I https://procure.yourcompany.com/login` → 200
 2. Register your account and promote it to ADMIN (§3.3); log in.
-3. Insert approval rules; create supplier + cost center + current-month budget with SQL (no UI or API yet).
+3. As ADMIN, open the admin pages and create the test data: `/admin/approval-rules` (ADMIN only), `/admin/cost-centers` (ADMIN only), `/admin/suppliers` and `/admin/budgets` (ADMIN or FINANCE), with a budget for the current month. §3.3 step 3 describes each page and has the SQL fallback for an unreachable app.
 4. As a second (REQUESTER) account: create + submit a requisition → approver receives email (check SMTP).
 5. Approve → order → verify budget reservation appears; download `/pdf`.
 6. Upload an attachment to the requisition; download it back.
