@@ -144,7 +144,7 @@ A small spend category tree for 5 to 200 person companies: two levels at most (a
 ### Recurring order templates
 - `POST /order-templates` - `{ name, supplierId, costCenterId, cadence: MONTHLY|QUARTERLY|YEARLY, nextRunDate?, lines: [{ description, quantity, unitPriceMinor, kind?, categoryId? }] }`. A template line's `categoryId` is copied to the generated requisition line.
 - `GET /order-templates`
-- `POST /order-templates/run` - cron hook (ADMIN/FINANCE): generates DRAFT requisitions for due templates, advances their run date. Idempotent per day via row locks. A template whose requester is deactivated is not generated: it is listed in `skipped` as `{ templateId, reason: "requester deactivated" }` and its run date does not move.
+- `POST /order-templates/run` - cron hook (ADMIN/FINANCE): generates DRAFT requisitions for due templates, advances their run date. Each run creates at most one draft per due template and moves its run date one cadence step, so a template that is behind catches up one period per run. Two runs that overlap in time can both create a draft for the same template (listed under Known gaps in the README). A template whose requester is deactivated is not generated: it is listed in `skipped` as `{ templateId, reason: "requester deactivated" }` and its run date does not move.
 
 ### Integrations
 - `POST /integrations/dispatch` - ADMIN/FINANCE. Registers the connectors (CSV, email, QBO when `QBO_CLIENT_ID` and `QBO_CLIENT_SECRET` are set, webhook when `INTEGRATION_WEBHOOK_URL` is set; one connector per event type, last registered wins) and drains up to 100 pending outbox events. The timer enabled by `INTEGRATION_DISPATCH_INTERVAL_MS` delivers only after this route has run in the same process.
