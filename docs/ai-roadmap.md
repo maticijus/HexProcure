@@ -85,6 +85,51 @@ Lanes 7-10 after the above
 
 Only lane 1 exists in code. Lanes 2 to 5 have feature ids in `ee/features.ts` (`ai-triage`, `ai-duplicates` as team; `ai-drafting`, `ai-categorisation`, `ai-anomaly` as business). They are mapped to tiers but not gated anywhere: `isFeatureEnabled` is not called in `src/`, and `ee/` holds no AI code. Lane 1 is not licence-gated.
 
+## Procurement gaps outside the AI lanes
+
+What a small procurement team still lacks, checked against the code on the December 2026 integration branch. These are not AI lanes. Each row names the evidence in code and why it is deferred.
+
+### Shipped in December 2026
+
+- Redis-backed rate limiting, switched on with `REDIS_URL` (`src/lib/api/redis-limiter.ts`, design in [rate-limiting.md](rate-limiting.md)). Without `REDIS_URL` limits stay in memory per process.
+- A QBO live smoke runbook, [qbo-live-runbook.md](qbo-live-runbook.md), and a preflight check in `src/lib/integrations/qbo-live-preflight.ts`. The smoke itself has not been run: no Intuit sandbox credentials exist yet.
+- User administration: `GET/POST /api/v1/users`, `PATCH /api/v1/users/:id` and an ADMIN page at `/admin/users` (migration `0022_user_deactivated_at`).
+- A received-not-invoiced and open-commitment report: `GET /api/v1/analytics/accruals` and the Accruals tab on the Analytics page. Read-only, no migration.
+
+### Deferred
+
+| # | Gap | Evidence | Reason deferred |
+|---|---|---|---|
+| 1 | Password reset by email and invitation links | no route under `src/app/api/v1/auth/` besides login, logout, register, tokens | Needs a token table, a mail template and its own rate limit; build right after user administration, which it extends |
+| 2 | Requisition withdraw, edit and resubmit after rejection, cancel | routes under `src/app/api/v1/requisitions/` are only `submit`, `order`, `status` and the collection routes | Changes the requisition state machine and approval rows; wants its own review, not a side lane |
+| 3 | Invoices without a purchase order (rent, utilities, subscriptions) | `invoices.purchase_order_id` is NOT NULL (`src/lib/db/schema.ts:208`) | New approval route and cost-center coding for invoices; large |
+| 4 | Payment stage: due date, payment terms, paid status, payment file export, aging | `invoices` has no date, total or payment column | Payments risk tier: migration, UI and an export format decision by the founder |
+| 5 | VAT on lines (net, rate, gross) | no tax field on any line table | Touches the money model, matching tolerance and every connector mapper |
+| 6 | Structured e-invoice intake (EN 16931 formats such as UBL, XRechnung, ZUGFeRD) | intake is OCR, regex and optional LLM only; no code parses those formats | Parser work plus legal claims about mandates that need a Lev check before any copy |
+| 7 | Email-in invoice intake | none; already item 8 above | Needs mailbox credentials and the scheduler; unchanged priority |
+| 8 | Approval delegation, out-of-office substitute, reminders, escalation | `approval_rules` has `approver_role` only; no reminder job for approvals | Needs scheduler semantics that are single-instance today |
+| 9 | Approval routing by cost center, category or named approver | rules are amount bands by role (`approval_rules`) | Rule model redesign and migration |
+| 10 | Purchase order changes after issue (amend, revision number, partial cancel) | PO lines are written once in `src/lib/services/p2p/purchase-orders.ts` | Interacts with budget reservations and matching; large |
+| 11 | Returns to supplier and credit notes | receipts and invoices are positive only; no credit note code | Needs negative documents through matching and budgets |
+| 12 | Delivery details: ship-to address, needed-by date, late-delivery alert | no such column on requisitions or purchase orders | Migration, forms and PO PDF; medium, no blocker, lost on priority |
+| 13 | Item catalog and supplier price lists | no catalog table | Depends on categories and contracts settling first |
+| 14 | Contract to PO link and spend against contract value | purchase orders carry no contract reference | Medium; follows the catalog decision |
+| 15 | Supplier onboarding: tax id, bank details, documents with expiry, approval of new suppliers, scorecard | `suppliers` has id, name, email, archived_at | Overlaps item 6 above (screening); plan them together |
+| 16 | Budget depth: yearly and project budgets, check at requisition submit, transfers | budgets are monthly per cost center, reserved at PO | Changes the budget guard; needs founder input on the model |
+| 17 | Consolidated analytics across currencies | totals are per currency by design | Needs an FX rate source and a rounding policy |
+| 18 | Downloads: CSV or XLSX for lists, analytics and the audit log | `text/csv` appears only as an upload type for admin imports; no route returns it | Small but touches every list page; batch it as one lane later |
+| 19 | Notifications beyond email (in-app, chat tools, approve from mail) | only the email connector | Lower value than items 1 to 4 |
+| 20 | Two-factor login; SSO (OIDC) | none; SSO is mapped to the Business tier in `ee/features.ts` | SSO is a paid-tier decision in `ee/`, which this run may not touch |
+| 21 | Several legal entities in one install | single organisation, no entity column | Large; no customer asked |
+| 22 | Multi-node leftovers after Redis: object storage for attachments, one-instance dispatch scheduler, shared CSV directory | `src/lib/storage/file-store.ts` writes local disk; `docs/deployment.md` lists the scheduler as single-instance | S3 storage is already the next README candidate; each is its own lane |
+| 23 | Redis Cluster or Sentinel, and an operator switch for fail-closed limits | not built; on a Redis outage each node falls back to its own in-memory limits | Build when an operator asks; the fallback is the recorded default |
+| 24 | First real QBO sandbox run and Intuit production app review | no credentials exist | Blocked on the founder creating an Intuit developer account |
+| 25 | A `hexprocure` gate in `~/bin/ship` (`mac-ci`) | `~/bin/ship` has no case for this repo | Founder tooling outside the repo; only needed if the founder picks `mac-ci` as the gate |
+| 26 | Stock and inventory | none | Outside procure-to-pay; no plan |
+| 27 | Supplier portal, e-signature, auctions | stated out of scope in the functional spec | Unchanged |
+
+Gap 2 has a smaller sibling that is open today: recurring order generation (`src/lib/services/recurring.ts`) only checks that the template's requester exists, so a template owned by a deactivated user still creates draft requisitions. It is listed under known gaps in the [README](../README.md).
+
 ## Provider and model
 
 Default provider is the Claude API through `@anthropic-ai/sdk`, model `claude-opus-5-5` (configurable). Structured outputs via `output_config.format` guarantee schema-valid JSON. No thinking parameter is set in code. Effort is `low` for extraction (shipped) and planned as `low` for classification and `medium` for triage text. Prompt caching (`cache_control`) is set on the system prompt only. The key is `ANTHROPIC_API_KEY`, the model override is `INTEGRATION_LLM_MODEL`, and every call is logged to the `llm_usage` table. A self-hosted provider (OpenAI-compatible endpoint such as Ollama or vLLM) is a second implementation of the same interface for operators who must keep documents in-house; it is not in lane 1.

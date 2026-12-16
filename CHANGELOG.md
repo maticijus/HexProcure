@@ -5,6 +5,23 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 ## [Unreleased]
 
+### Added
+
+- **User administration**: `GET/POST /api/v1/users`, `PATCH /api/v1/users/:id` and an ADMIN page at `/admin/users` to add a user, change a role or name, and deactivate or reactivate. A role change or a deactivation revokes the user's sessions; a deactivated user cannot sign in and their API tokens stop working. The last active ADMIN cannot be demoted or deactivated. Migration `0022_user_deactivated_at`.
+- **Accruals report**: received not invoiced and open commitment per supplier or cost center and currency, as `GET /api/v1/analytics/accruals` and an Accruals tab on the Analytics page (FINANCE and ADMIN). Read-only, no migration.
+- **Redis rate limiting**: set `REDIS_URL` and every app node shares one budget for login, API read and API write limits. Without it nothing changes. If Redis is unreachable each node falls back to its own memory limits. Design in `docs/rate-limiting.md`; operator notes in `docs/deployment.md`, "Running more than one app instance".
+- `docs/qbo-live-runbook.md` and a preflight check for the QBO live smoke (`npm run test:qbo-live`). The smoke has not been run against a real Intuit sandbox.
+- `docs/ai-roadmap.md` lists the procurement gaps that are not built, with evidence.
+
+### Changed
+
+- The request guard (session check, CSRF origin, rate limit) moved from `src/middleware.ts` to `src/proxy.ts`, the Next.js 16 name. It runs on the Node runtime and awaits the limiter.
+- Docs: the dispatch timer does register connectors and the CSV connector writes files; older text said otherwise.
+
+### Known gaps
+
+- Recurring order generation still creates drafts for a template whose requester is deactivated.
+
 ### Licence
 
 - `ee/LICENSE` is now the HexProcure Commercial Licence, version 1.0, effective

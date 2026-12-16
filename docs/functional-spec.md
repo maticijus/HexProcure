@@ -14,13 +14,13 @@ invoice, export to the accounting system.
 |---|---|
 | REQUESTER | create and submit requisitions, order approved requisitions, send POs, record receipts, create and match invoices, upload attachments |
 | MANAGER | everything above, plus approve or reject approval steps routed to MANAGER, cancel POs |
-| FINANCE | everything above, plus approve invoices, approve steps routed to FINANCE, analytics, dispatch outbox, run recurring templates |
-| ADMIN | everything, plus API tokens, QBO connect/disconnect, licence view, revoking a user's sessions, any approval step |
+| FINANCE | everything above, plus approve invoices, approve steps routed to FINANCE, analytics (including the accruals report), dispatch outbox, run recurring templates |
+| ADMIN | everything, plus API tokens, QBO connect/disconnect, licence view, user administration (list, create, change role or name, deactivate, reactivate; revoking a user's sessions), any approval step |
 
 Auth: email + password (scrypt), HMAC-SHA256 signed session cookie (7 days,
 `HttpOnly`, `SameSite=Lax`) backed by a server-side `sessions` row that logout or an ADMIN can revoke, plus machine API tokens (`Bearer hxp_…`, SHA-256
-hashed at rest, ADMIN-managed, revocable). Middleware enforces CSRF origin
-checks and in-memory rate limits (login and register 10/min, other `/api/*` GET and HEAD requests 300/min, other methods 60/min by default, per client IP and `/api/v1/<resource>` prefix) on every `/api/*` route.
+hashed at rest, ADMIN-managed, revocable). `src/proxy.ts` enforces CSRF origin
+checks and rate limits (login and register 10/min, other `/api/*` GET and HEAD requests 300/min, other methods 60/min by default, per client IP and `/api/v1/<resource>` prefix) on every `/api/*` route. The counters live in process memory; with `REDIS_URL` set they live in Redis and all app nodes share one budget, and if Redis is unreachable each node falls back to its own memory counters (`docs/rate-limiting.md`). A deactivated user cannot sign in, their sessions are rejected and the API tokens they own stop resolving.
 
 ## 2. Core flow
 
@@ -118,13 +118,14 @@ flowchart LR
 ```
 
 - Transactional outbox: events `PO_CREATED`, `PO_CANCELLED`, `INVOICE_APPROVED`, `APPROVAL_REQUESTED`, `REQUISITION_DECIDED`, `INVOICE_EXCEPTION` are inserted in the same transaction as the business change.
-- Dispatch runs through `POST /integrations/dispatch` (FINANCE/ADMIN, batch of 100) and, when `INTEGRATION_DISPATCH_INTERVAL_MS` is a positive integer, on an in-process timer (`compose.yaml` sets 60000). The timer does not register connectors; connectors are registered only inside the dispatch route, so timer runs deliver nothing until that route has run once in the same process. Events without a registered connector stay PENDING. Each connector declares which events it handles; delivery returns ok / retryable / non-retryable. Failed events stay PENDING with `attempts` and `lastError`.
+- Dispatch runs through `POST /integrations/dispatch` (FINANCE/ADMIN, batch of 100) and, when `INTEGRATION_DISPATCH_INTERVAL_MS` is a positive integer, on an in-process timer (`compose.yaml` sets 60000). Both the route and the timer rebuild the connector registry from the environment (`registerConfiguredConnectors`, called from `src/instrumentation.ts` for the timer), so the timer delivers in a fresh process without a prior route call. The timer runs in every app process, so set it on one node only. Events without a registered connector stay PENDING. Each connector declares which events it handles; delivery returns ok / retryable / non-retryable. Failed events stay PENDING with `attempts` and `lastError`.
 - Connectors: CSV (RFC-4180, header + line rows), generic webhook (HMAC-SHA256 `X-HexProcure-Signature`, 4xx non-retryable, 5xx/429/network retryable), email (nodemailer, log-only without `SMTP_URL`), QuickBooks Online (payload mappers; OAuth connect/callback/disconnect/status routes exist, tokens AES-encrypted with `INTEGRATION_ENC_KEY`; vendor and item references are kept in `qbo_sync_map`; not yet run against a live Intuit sandbox).
-- Routing: the registry keeps one connector per event type and the last one registered wins. Registration order is CSV, email, QBO (when `QBO_CLIENT_ID` and `QBO_CLIENT_SECRET` are set), webhook (when `INTEGRATION_WEBHOOK_URL` is set). So `PO_CREATED` and `INVOICE_APPROVED` go to the webhook when set, else QBO when configured, else CSV; `PO_CANCELLED` goes only to the webhook; `APPROVAL_REQUESTED`, `REQUISITION_DECIDED`, `INVOICE_EXCEPTION` and `INTEGRATION_ERROR` go to email.
-- The CSV connector renders rows and counts bytes but writes no file; events it handles are marked DELIVERED.
+- Routing: the registry keeps a list of connectors per event type and every connector that handles an event receives it. Registration order is CSV (when `INTEGRATION_CSV_DIR` is set), email, QBO (when `QBO_CLIENT_ID` and `QBO_CLIENT_SECRET` are set), webhook (when `INTEGRATION_WEBHOOK_URL` is set; it handles `PO_CREATED`, `PO_CANCELLED` and `INVOICE_APPROVED`). Delivery is tracked per connector in `delivered_connectors`; an event is DELIVERED when all of its connectors succeeded, and only a failed connector is retried.
+- The CSV connector appends rows to one file per UTC day and event type in `INTEGRATION_CSV_DIR` (`src/lib/integrations/csv.ts`); there is no download route. With more than one app node the directory must be shared or dispatch must run on one node.
 
 ## 4. Analytics
 - `GET /analytics/summary`: approved-invoice totals per currency and top supplier per currency. FINANCE/ADMIN only.
+- `GET /analytics/accruals?groupBy=supplier|costCenter&asOf=YYYY-MM-DD`: received not invoiced and open commitment, per currency, never summed across currencies. FINANCE/ADMIN only. Section 4.2.
 - `GET /analytics/spend?groupBy=supplier|costCenter|category|month&level=top|leaf&from&to`: totals and document counts from approved invoices. FINANCE/ADMIN only (`groupBy` defaults to `supplier`). `category` uses the category of each billed PO line, rolls subcategories into their parent with `level=top` and reports lines without a category as "Uncategorised" (section 4.1).
 
 ### 4.1 Categories
@@ -135,14 +136,21 @@ flowchart LR
 - Contracts and RFQs can be filed under an active category (migration 0019). The category detail page (`/categories/:id`, any signed-in user) shows the owner and preferred suppliers, a Contracts block (number, title, supplier, effective status, notice deadline; never the value) and an Open RFQs block (DRAFT, SENT or CLOSED). The contract list filters with `?categoryId=`. Awarding an RFQ files each requisition line it creates under the RFQ's category.
 - Out of scope: automatic classification, UNSPSC import, category strategies and savings pipelines.
 
+### 4.2 Accruals (received not invoiced, open commitment)
+Read-only report in `src/lib/services/accruals.ts` and `src/domain/accruals.ts`; no table and no state change.
+- Goods line: received not invoiced is `max(0, received - invoiced) * unit price`; open commitment is `max(0, ordered - received) * unit price`, for OPEN purchase orders. Service line: accepted amount minus invoiced amount, and the unaccepted remainder as open commitment. Invoices count as invoiced when MATCHED or APPROVED. Cancelled purchase orders count for nothing.
+- `asOf` (default today in `HEXPROCURE_TIMEZONE`) filters receipts, invoices and purchase orders by creation time. Statuses are the current ones, not the status on `asOf`, because status history is not stored. Amounts carry no VAT. Rows with both figures zero are left out.
+- Shown on the Analytics page as the Accruals tab (`?by=accruals`). Details: `docs/api-contract.md`.
+
 ## 5. UI surfaces
-Dashboard, Requisitions (list, new, detail), Sourcing (RFQ list, new, detail with quote comparison), Approvals inbox (inline approve/reject), Purchase orders (list, detail), Invoices (list, new, detail), Suppliers (list, detail), Categories (detail), Contracts (list, new, edit, detail), Attachments, Recurring templates, Analytics, Login. The requisition to PO to receipt to invoice flow runs in the UI and is covered by E2E tests. Server-rendered App Router pages with small client components.
+Dashboard, Requisitions (list, new, detail), Sourcing (RFQ list, new, detail with quote comparison), Approvals inbox (inline approve/reject), Purchase orders (list, detail), Invoices (list, new, detail), Suppliers (list, detail), Categories (detail), Contracts (list, new, edit, detail), Attachments, Recurring templates, Analytics (spend tabs and the Accruals tab), Admin pages (suppliers, cost centers, budgets, approval rules, categories, and Users for ADMIN at `/admin/users`), Login. The requisition to PO to receipt to invoice flow runs in the UI and is covered by E2E tests. Server-rendered App Router pages with small client components.
 
 ## 6. API surface (all under `/api/v1`)
 
 | Area | Endpoints |
 |---|---|
 | Auth | `POST auth/register`, `auth/login`, `auth/logout`; `GET/POST auth/tokens`, `DELETE auth/tokens/:id`; `POST users/:id/sessions/revoke` |
+| Users | `GET/POST users`, `PATCH users/:id` (ADMIN session only, no Bearer token) |
 | Requisitions | `POST requisitions`, `POST requisitions/:id/submit`, `POST requisitions/:id/order` |
 | Sourcing | `GET/POST rfqs`, `GET/PATCH rfqs/:id`, `POST rfqs/:id/send`, `rfqs/:id/quotes`, `rfqs/:id/quotes/:quoteId/withdraw`, `rfqs/:id/close`, `rfqs/:id/cancel`, `rfqs/:id/award` |
 | Approvals | `POST approvals/:id/decide` |
@@ -153,7 +161,7 @@ Dashboard, Requisitions (list, new, detail), Sourcing (RFQ list, new, detail wit
 | Recurring | `GET/POST order-templates`, `POST order-templates/run` |
 | Categories | `GET/POST categories`, `GET/PATCH categories/:id`, `POST categories/:id/archive`, `GET/POST categories/:id/suppliers`, `POST categories/starter`, `POST categories/import` |
 | Integrations | `POST integrations/dispatch`, `GET integrations/qbo/connect`, `GET integrations/qbo/callback`, `POST integrations/qbo/disconnect`, `GET integrations/qbo/status` |
-| Analytics | `GET analytics/summary`, `GET analytics/spend` |
+| Analytics | `GET analytics/summary`, `GET analytics/spend`, `GET analytics/accruals` |
 | Meta | `GET meta/options`, `GET meta/entities` |
 | Licence | `GET license` (ADMIN) |
 | Health | `GET /api/health` |
@@ -161,16 +169,18 @@ Dashboard, Requisitions (list, new, detail), Sourcing (RFQ list, new, detail wit
 Errors: `{ error: { code, message } }`; domain errors mapped centrally in `lib/api/helpers.ts` (400 validation, 401/403 auth, 404, 409 state, 422 domain rule).
 
 ## 7. Data model (Postgres, Drizzle)
-`users`, `sessions`, `suppliers`, `cost_centers`, `categories`, `category_suppliers`, `approval_rules`, `budgets`, `budget_reservations`, `requisitions`, `requisition_lines`, `approvals`, `purchase_orders`, `po_lines`, `receipts`, `receipt_lines`, `invoices`, `invoice_lines`, `api_tokens`, `order_templates`, `order_template_lines`, `integrations_connections`, `qbo_sync_map`, `attachments`, `contracts`, `audit_events`, `integration_events`, `llm_usage`, `rfqs`, `rfq_lines`, `rfq_suppliers`, `quotes`, `quote_lines`. All money columns are `*_minor` integers with a `currency` text column.
+`users` (with `deactivated_at`, migration 0022), `sessions`, `suppliers`, `cost_centers`, `categories`, `category_suppliers`, `approval_rules`, `budgets`, `budget_reservations`, `requisitions`, `requisition_lines`, `approvals`, `purchase_orders`, `po_lines`, `receipts`, `receipt_lines`, `invoices`, `invoice_lines`, `api_tokens`, `order_templates`, `order_template_lines`, `integrations_connections`, `qbo_sync_map`, `attachments`, `contracts`, `audit_events`, `integration_events`, `llm_usage`, `rfqs`, `rfq_lines`, `rfq_suppliers`, `quotes`, `quote_lines`. All money columns are `*_minor` integers with a `currency` text column.
 
 ## 8. Quality and operations
-- Vitest: 75 test files, 608 tests against Postgres 16. Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
-- Playwright: 13 E2E tests in 8 files, run with `.env.e2e` (default port 3100).
-- Migrations: `drizzle/0000` to `0009`, applied by `scripts/migrate.mjs` (the `migrate` service in `compose.yaml`).
-- Deploy: multi-stage Dockerfile (standalone Next), `compose.yaml` with app, Postgres 16, OCR sidecar, one-shot migrate service. CI runs typecheck, lint, migrate, unit tests with coverage, build, Playwright and docker build; `claude-fix` workflow opens a fix PR on label.
+- Vitest: 127 test files, 1286 tests against Postgres 16, run with `TEST_REDIS_URL` set (the real-Redis tests skip without it). Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
+- Playwright: 26 E2E tests in 15 files (`playwright test --list`; not run in this pass), run with `.env.e2e` (default port 3100).
+- Migrations: `drizzle/0000` to `0022`, applied by `scripts/migrate.mjs` (the `migrate` service in `compose.yaml`).
+- Deploy: multi-stage Dockerfile (standalone Next), `compose.yaml` with app, Postgres 16, OCR sidecar, one-shot migrate service. CI runs typecheck, lint, migrate, unit tests with coverage (with a Redis service and `TEST_REDIS_URL`), build, Playwright and docker build; `claude-fix` workflow opens a fix PR on label.
 
 ## 9. Known gaps
-- Rate limiting is in-memory and per instance; there is no Redis-backed limiter.
-- The Intuit live sandbox smoke test (`npm run test:qbo-live`) has not been run, and production OAuth needs a public HTTPS redirect URI.
-- The in-process dispatch scheduler delivers nothing until POST /api/v1/integrations/dispatch has run in the same process (it does not register connectors itself).
-- The CSV connector renders rows and counts bytes but writes no file and exposes no download.
+- Redis (`REDIS_URL`) shares only the rate limits. Attachments (`DATA_DIR`), the dispatch timer and the CSV directory stay single-node: share the directories or run one node. Redis Cluster and Sentinel are not covered, and there is no switch to fail closed during a Redis outage; each node falls back to its own memory limits.
+- The Intuit live sandbox smoke test (`npm run test:qbo-live`, `docs/qbo-live-runbook.md`) has not been run, and production OAuth needs a public HTTPS redirect URI.
+- Recurring order generation (`src/lib/services/recurring.ts`) does not check whether the template's requester is deactivated.
+- User administration has no password reset and no invitation link; the admin sets the initial password.
+- The CSV connector writes files but exposes no download route.
+- Deferred procurement gaps (payments, VAT on lines, invoices without a purchase order, credit notes, e-invoice formats, approval delegation and others) are listed with evidence in `ai-roadmap.md`, section "Procurement gaps outside the AI lanes".

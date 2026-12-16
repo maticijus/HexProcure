@@ -194,18 +194,19 @@ With `ANTHROPIC_API_KEY` set, the OCR text of each uploaded invoice and the line
 Email and password login at `/login`. Registration is API-only (`POST /api/v1/auth/register`): the login page has no registration form. Passwords are hashed with scrypt (unique per-user salt). Sessions are HMAC-SHA256–signed tokens stored in `HttpOnly` / `SameSite=Lax` cookies with 7-day expiry; signature and expiry checks use timing-safe comparison. Each login also stores a `sessions` row (SHA-256 of the token, never the token) and a request is accepted only while that row exists, is not revoked and has not expired. `POST /api/v1/auth/logout` revokes the current session; an ADMIN can revoke all sessions of a user with `POST /api/v1/users/:id/sessions/revoke` (audited as `SESSIONS_REVOKED`). Rows expired more than 30 days are purged on login. Role-based authorization (REQUESTER / MANAGER / FINANCE / ADMIN) is enforced per endpoint and in the UI. API tokens carry scopes; an ADMIN can mint agent tokens (Admin, Agent tokens) limited to listed scopes, bounded by the owner's role, with an optional per-order and daily auto-approve limit in one currency. Orders above a limit follow the normal approval rules; every token write is audited with token id and agent label; token requests may send `Idempotency-Key`. Details in `docs/api-contract.md`; the agent model is explained in [docs/agents.md](docs/agents.md).
 
 - **Upgrading from stateless sessions:** tokens issued before migration `0009_sessions` have no session row and are rejected, so every user is logged out once on deploy.
-- **Self-registration** always creates a `REQUESTER`; a client-supplied role is ignored. Set `ALLOW_SELF_REGISTRATION=true` to enable it in production (it is open by default in development, `false` disables it anywhere). Other roles are assigned in the database.
+- **Self-registration** always creates a `REQUESTER`; a client-supplied role is ignored. Set `ALLOW_SELF_REGISTRATION=true` to enable it in production (it is open by default in development, `false` disables it anywhere). An ADMIN adds users, sets their role and deactivates them at `/admin/users` or through `/api/v1/users` (below).
 - **`AUTH_SECRET`** must be at least 32 characters and not a known placeholder (`openssl rand -hex 32`); the app refuses to start otherwise.
-- **Rate limiting** is in-memory per instance. Limits per minute and per client are 10 for login and register, 60 for API writes and 300 for API reads (env overrides in [docs/deployment.md](docs/deployment.md) §6).
+- **User administration:** an ADMIN session lists users, creates one with a name, email, role and initial password, changes a name or role, and deactivates or reactivates a user (`GET/POST /api/v1/users`, `PATCH /api/v1/users/:id`, page `/admin/users`). A role change or a deactivation revokes the user's sessions; a deactivated user cannot sign in and the API tokens they own stop working. An admin cannot change their own role or deactivate themselves, and the last active ADMIN cannot be demoted or deactivated. These routes refuse every Bearer token. There is no password reset or invitation link yet: the admin hands over the initial password.
+- **Rate limiting** is in-memory per instance by default. Set `REDIS_URL` and the limits are shared by every app node, so a client cannot get N times the limit behind N nodes. If Redis is unreachable each node falls back to its own in-memory limits and retries after 30 seconds. Limits per minute and per client are 10 for login and register, 60 for API writes and 300 for API reads (env overrides in [docs/deployment.md](docs/deployment.md) §6; design in [docs/rate-limiting.md](docs/rate-limiting.md)).
 - **Client bucket:** the right-most `X-Forwarded-For` hop, else `X-Real-IP`. Both headers are read only when `TRUST_PROXY=true`, so set it behind a proxy you control. The value must be a valid IPv4/IPv6 literal of at most 45 characters. Otherwise every client shares one bucket named `direct`.
 - **Key stores:** the API, auth and per-email limits each have their own bounded key store (10,000 keys), so one cannot fill another. A single client bucket may own at most 64 live keys. On the API and auth limits its extra keys share an overflow bucket keyed by that client, so a client that floods keys only throttles itself. On the per-email limit it evicts its own least recently used pair instead, so every tracked pair stays resettable. Expired entries are dropped first, and live counters are never evicted on the API and auth limits.
 - **Login limits:** the per-email limit is keyed on email plus client bucket and counts failed attempts only. A success clears only that exact pair. Logins for unknown emails verify against a dummy hash so response timing does not reveal which accounts exist.
 
 ## UI
 
-A sidebar groups the work areas: dashboard, requisitions, approvals, purchase orders, invoices, analytics, recurring orders, attachments, suppliers and contracts. The dashboard shows KPI cards (open requisitions, monthly budget, reserved spend, invoice exceptions) and a budget utilization bar. The approval inbox lets an approver approve or reject inline. List views use color-coded status pills, and detail pages cover requisitions, purchase orders, invoices and suppliers. The requisition form takes multiple lines and a currency. Invoice capture prefills the form from OCR.
+A sidebar groups the work areas: dashboard, requisitions, approvals, purchase orders, invoices, analytics, recurring orders, attachments, suppliers and contracts. The Analytics page has a tab for received-not-invoiced and open commitments (FINANCE and ADMIN): per supplier or cost center and per currency, with an as-of date, from `GET /api/v1/analytics/accruals`. It is read-only and carries no VAT, because the model has none. The dashboard shows KPI cards (open requisitions, monthly budget, reserved spend, invoice exceptions) and a budget utilization bar. The approval inbox lets an approver approve or reject inline. List views use color-coded status pills, and detail pages cover requisitions, purchase orders, invoices and suppliers. The requisition form takes multiple lines and a currency. Invoice capture prefills the form from OCR.
 
-An Admin group in the sidebar holds the master data pages: Manage suppliers, Cost centers, Budgets and Approval rules (`/admin/...`). Each page lists the records, has a create form and an edit form, and archives a record instead of deleting it. Suppliers and cost centers also take a CSV upload. ADMIN sees all four pages; FINANCE sees suppliers and budgets and can create and edit there, but not archive or import. Archived suppliers and cost centers cannot be picked on new requisitions. The suppliers list links to the admin form, and each supplier has a detail page with its purchase orders and invoices.
+An Admin group in the sidebar holds the master data pages: Manage suppliers, Cost centers, Budgets and Approval rules (`/admin/...`), and, for ADMIN only, Users (`/admin/users`). Each page lists the records, has a create form and an edit form, and archives a record instead of deleting it. Suppliers and cost centers also take a CSV upload. ADMIN sees all four pages; FINANCE sees suppliers and budgets and can create and edit there, but not archive or import. Archived suppliers and cost centers cannot be picked on new requisitions. The suppliers list links to the admin form, and each supplier has a detail page with its purchase orders and invoices.
 
 <table>
   <tr>
@@ -273,7 +274,7 @@ Delivered in v0.1.0: machine API tokens, CSRF + rate limiting, spend analytics,
 UI for the procure-to-pay loop, Playwright E2E suite, Docker Compose deployment (§7–§12 of
 [docs/mvp3-spec.md](docs/mvp3-spec.md)). QBO live OAuth sync is built
 ([docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12); next candidates:
-Redis-backed rate limiting for multi-node installs, and S3 attachment storage.
+S3 attachment storage. Redis-backed rate limiting (`REDIS_URL`), the QBO live runbook, user administration and the accruals report shipped in December 2026. The procurement gaps that remain are listed in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes).
 
 ## Deployment
 
@@ -325,9 +326,9 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (50 files, 421 tests)
+npx vitest run             # unit + integration tests (127 files, 1286 tests with TEST_REDIS_URL set; the Redis tests skip without it)
 npx vitest run --coverage  # with coverage gate on business logic
-npm run test:e2e           # Playwright suite, 12 tests in 7 files (builds, boots on :3100, DB from .env.e2e)
+npm run test:e2e           # Playwright suite, 26 tests in 15 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
 ```
 
@@ -400,8 +401,10 @@ flowchart LR
 ## Known gaps
 
 - QBO live sync is built: OAuth connect, encrypted rotating tokens, idempotent PO/Bill push, and revoke/expiry notifications. It is covered by stubbed tests.
-- The live contract smoke (`npm run test:qbo-live`, see [docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12) still needs Intuit sandbox credentials. Production OAuth needs a public HTTPS redirect URI.
-- Rate limiting is single-instance in-memory; multi-node deployments need a Redis adapter, which does not exist yet
+- The live contract smoke (`npm run test:qbo-live`) has not been run: it needs Intuit sandbox credentials. Steps, env names and what changes for production are in [docs/qbo-live-runbook.md](docs/qbo-live-runbook.md); the spec is [docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12. Production OAuth needs a public HTTPS redirect URI.
+- Redis (`REDIS_URL`) shares only the rate limits. More than one app node still needs a shared upload directory (`DATA_DIR`, attachments are written to local disk), one dispatch scheduler (`INTEGRATION_DISPATCH_INTERVAL_MS` on one node only) and one shared or single-writer CSV directory. See "Running more than one app instance" in [docs/deployment.md](docs/deployment.md). Redis Cluster and Sentinel are not covered, and there is no switch to fail closed during a Redis outage.
+- Recurring order generation does not check whether the template's requester is deactivated, so it still creates draft requisitions for a deactivated user (`src/lib/services/recurring.ts`).
+- Not built yet: password reset and invitation links, invoices without a purchase order, payment dates and status, VAT on lines, structured e-invoice formats, credit notes. The full list with evidence is in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes).
 
 ## Editions
 
