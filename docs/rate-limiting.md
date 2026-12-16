@@ -445,3 +445,18 @@ This is D9, in order of execution:
 7. CI: the `verify` job with the `redis:7-alpine` service and `TEST_REDIS_URL`.
 
 ## Operator notes
+
+Written by T2. Everything here describes the code as built.
+
+- **Switch on.** Set `REDIS_URL=redis://host:6379/<db>` (or `rediss://` for TLS) on every node and restart. **Switch off:** unset it and restart; limits are per process again, exactly as before. A malformed value stops startup with `REDIS_URL must be a redis:// or rediss:// URL`. The message never contains the value.
+- **`TRUST_PROXY=true` on every node.** Without it every client is the single bucket `direct`, and Redis turns the per-node `auth` budget into one budget for the whole cluster: one anonymous client sending 10 login POSTs per minute locks every user out. The app logs `[rate-limit] REDIS_URL is set but TRUST_PROXY is not true: every client shares one rate-limit bucket across all nodes` once at startup. It warns and does not refuse, because a single node without a proxy has the same one-bucket behaviour today.
+- **Dedicated instance or database.** Keys start with `hp:rl:v1:`. Two HexProcure deployments on one Redis must use different database numbers. Recommended: `maxmemory 256mb` and `maxmemory-policy volatile-ttl` (D4). Watch `evicted_keys` in `INFO stats`: a live key that is evicted gives that client or email pair a fresh budget early.
+- **Connections.** Nothing connects at startup. Each process opens at most two connections, one for the proxy bundle and one for the route handlers (D10), on the first limited request.
+- **Outage.** Each bundle logs one line when its circuit opens and one when it closes, never per request:
+  - `[rate-limit] redis unavailable (<code>), in-memory limits on this node for 30s`
+  - `[rate-limit] redis recovered`
+
+  `<code>` is the error code, for example `ECONNREFUSED`, or `timeout lag=<ms>` when a command missed the 100 ms deadline (a large lag points at a stalled node, not at Redis). While open, each node answers from its own memory, so a client gets up to N times each limit behind N nodes; the next call after 30 s tries Redis again. The log never carries the URL, host, password or error message.
+- **Secrets.** Client keys are HMAC hashes keyed from `AUTH_SECRET`, so a Redis dump holds no IP or email. Rotating `AUTH_SECRET` resets all counters once.
+- **What stays single-node.** Redis shares only the rate limits. The dispatch scheduler, the upload directory and the CSV directory are covered in `docs/deployment.md`, "Running more than one app instance".
+- **Tests.** Real-Redis tests run only with `TEST_REDIS_URL` set (CI sets it for job `verify`); the fake-client tests always run and carry the coverage gate.

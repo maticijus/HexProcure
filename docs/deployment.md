@@ -73,6 +73,7 @@ npm run build
 | `INTEGRATION_CSV_DIR` | optional | Directory the CSV connector appends to: one file per UTC day and event type (`PO_CREATED-2026-10-21.csv`), header written once. Unset = CSV connector off. Compose sets it to the `csvexports` volume. Columns, in order: `event_id`, `record_type`, `reference`, `line_number`, `description`, `quantity`, `unit_price_minor`, `supplier`, `cost_center`, `currency`, `total_minor`, `issued_on`, `invoice_number`, `purchase_order`. Every row carries the outbox `event_id`, so an importer can dedupe a replayed file. Delivery is tracked per connector, so a retry after another connector failed does not append the rows again. |
 | `INTEGRATION_WEBHOOK_URL` | optional | Push events to an external endpoint |
 | `INTEGRATION_WEBHOOK_SECRET` | optional | HMAC key receivers verify (`X-HexProcure-Signature`) |
+| `REDIS_URL` | optional | `redis://` or `rediss://` URL. Unset = rate limits are held in memory, per app process. Set = one rate-limit budget shared by every app node. If Redis is unreachable each node falls back to its own in-memory limits and retries every 30 seconds. See §6 and "Running more than one app instance". |
 | `INTEGRATION_ENC_KEY` | for QuickBooks | AES-256-GCM key for OAuth tokens (`openssl rand -base64 32`) |
 | `QBO_CLIENT_ID` / `QBO_CLIENT_SECRET` | for QuickBooks | Intuit app credentials. `QBO_SANDBOX` defaults to sandbox; set `false` for live. |
 | `INTEGRATION_REDIRECT_URI` | for QuickBooks | Must match Intuit app registration |
@@ -271,9 +272,22 @@ minute and per client: 10 for login and register (`RATE_LIMIT_AUTH_PER_MIN`),
 60 for API writes (`RATE_LIMIT_MUTATION_PER_MIN`), 300 for API reads, GET and
 HEAD (`RATE_LIMIT_READ_PER_MIN`). The Playwright suite raises the auth limit
 for its own web server only.
-They are held in memory, per app process.
+By default they are held in memory, per app process: behind N app nodes a client gets up to N times each limit, and a restart resets the counters. Set `REDIS_URL` to share one budget across nodes; the limits are then kept in Redis (use a dedicated instance or database number, with `maxmemory-policy volatile-ttl`). With `REDIS_URL` set, `TRUST_PROXY=true` is required in practice: without it every client is one bucket for the whole cluster and one anonymous client can lock every user out of login. The app logs a warning at startup in that case. Details, outage behaviour and operator notes: [docs/rate-limiting.md](rate-limiting.md).
 Set `INTEGRATION_REDIRECT_URI=https://procure.yourcompany.com/api/v1/integrations/qbo/callback`
 when enabling QBO.
+The production redirect URI and the steps to go live are in [docs/qbo-live-runbook.md](qbo-live-runbook.md).
+
+## Running more than one app instance
+
+Redis (`REDIS_URL`) solves one problem: the rate limits. Every node counts login, API read and API write requests in one shared budget, so a client cannot get N times the limit behind N nodes, and a restart or a deploy does not reset the counters. Code path: `src/proxy.ts` and `src/app/api/v1/auth/login/route.ts` call `src/lib/api/rate-limit.ts`, which uses `src/lib/api/redis-limiter.ts`.
+
+Redis does not make the rest of the app multi-node. These stay single-node:
+
+- **Dispatch scheduler.** `INTEGRATION_DISPATCH_INTERVAL_MS` starts a timer in every app process (`src/instrumentation.ts`, `src/lib/integrations/scheduler.ts`). Set it on one node only, or leave it unset and call `POST /api/v1/integrations/dispatch` from one cron. Two nodes with the timer each drain the outbox and may deliver an event twice.
+- **Upload directory.** Attachments are written to `DATA_DIR` on the local disk (`src/lib/services/attachments.ts`). A file uploaded through one node is not on the others. Put `DATA_DIR` on shared storage that all nodes mount, or keep one node.
+- **CSV directory.** The CSV connector appends to files in `INTEGRATION_CSV_DIR` (`src/lib/integrations/registry.ts` builds it from the environment). Use one shared directory, or run the dispatch on one node only, so one process appends to each file.
+
+Also set `TRUST_PROXY=true` on every node and give each HexProcure deployment its own Redis database number (`redis://host:6379/2`).
 
 ## 7. Post-deploy smoke test (5 minutes)
 
