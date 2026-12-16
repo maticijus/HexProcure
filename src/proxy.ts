@@ -1,14 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  checkCsrfOrigin,
-  checkRateLimit,
-  limitsPerMinute,
-} from "@/lib/api/request-guards";
+import { checkCsrfOrigin, limitsPerMinute } from "@/lib/api/request-guards";
+import { rateLimit } from "@/lib/api/rate-limit";
 
 const PUBLIC_PATHS = ["/login", "/api/v1/auth/login", "/api/v1/auth/register", "/api/health"];
 const PUBLIC_API_PATHS = ["/api/v1/auth/login", "/api/v1/auth/register"];
 
-export function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // security guards apply before anything else
@@ -20,7 +17,7 @@ export function middleware(request: NextRequest) {
     const limits = limitsPerMinute();
     const isRead = request.method === "GET" || request.method === "HEAD";
     const limit = isAuth ? limits.auth : isRead ? limits.read : limits.mutation;
-    const limited = checkRateLimit(request, limit, 60_000, isAuth ? "auth" : "api");
+    const limited = await rateLimit(request, limit, 60_000, isAuth ? "auth" : "api");
     if (limited) return limited;
   }
 

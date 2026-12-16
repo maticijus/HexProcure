@@ -4,7 +4,7 @@
 flowchart TB
   Browser[Browser]
   subgraph APP[Next.js app]
-    MW["middleware.ts: session check, CSRF origin, rate limit<br/>(lib/api/request-guards)"]
+    MW["proxy.ts: session check, CSRF origin, rate limit<br/>(lib/api/request-guards, rate-limit; Redis when REDIS_URL is set)"]
     Pages["App Router pages<br/>src/app/(app)"]
     API["API routes<br/>src/app/api/v1"]
     Svc["lib/services: p2p, analytics, recurring"]
