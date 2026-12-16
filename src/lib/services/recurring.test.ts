@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import { and } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
 import {
   orderTemplateLines,
