@@ -2,6 +2,7 @@ import { getCurrentUser } from "@/lib/session";
 import { formatMoney } from "@/lib/format";
 import { spendByGroup, type AnalyticsGroupBy } from "@/lib/services/analytics";
 import { t } from "@/lib/i18n";
+import { AccrualsView } from "./AccrualsView";
 import { BTN_PRIMARY, BTN_SECONDARY, TABLE_HEAD, PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function AnalyticsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ by?: string; level?: string }>;
+  searchParams: Promise<{ by?: string; level?: string; group?: string; asOf?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user || (user.role !== "FINANCE" && user.role !== "ADMIN")) {
@@ -24,11 +25,11 @@ export default async function AnalyticsPage({
     );
   }
 
-  const { by = "supplier", level } = await searchParams;
-  const validBy = ["supplier", "costCenter", "category", "month"].includes(by) ? by : "supplier";
+  const { by = "supplier", level, group, asOf } = await searchParams;
+  const validBy = ["supplier", "costCenter", "category", "month", "accruals"].includes(by) ? by : "supplier";
   const validLevel = level === "leaf" ? "leaf" : "top";
 
-  const rows = (await spendByGroup({ groupBy: validBy as AnalyticsGroupBy, level: validLevel })).sort(
+  const rows = validBy === "accruals" ? [] : (await spendByGroup({ groupBy: validBy as AnalyticsGroupBy, level: validLevel })).sort(
     (x, y) => x.currency.localeCompare(y.currency) || y.totalMinor - x.totalMinor,
   );
 
@@ -41,6 +42,7 @@ export default async function AnalyticsPage({
     costCenter: t("common.cost_center"),
     category: t("categories.by_category"),
     month: t("analytics.month"),
+    accruals: t("analytics.accruals"),
   };
   const label = labels[validBy];
   const rowLabel = (r: (typeof rows)[number]) => (validBy === "category" && r.categoryId === null ? t("categories.uncategorised") : r.key);
@@ -61,8 +63,14 @@ export default async function AnalyticsPage({
           {link("costCenter", t("common.cost_center"))}
           {link("category", t("categories.by_category"))}
           {link("month", t("analytics.month"))}
+          {link("accruals", t("analytics.accruals"))}
         </div>
       </PageHeader>
+
+      {validBy === "accruals" ? (
+        <AccrualsView group={group} asOf={asOf} />
+      ) : (
+        <>
 
       {validBy === "category" && (
         <div className="flex gap-2 mb-4 text-[13px]">
@@ -119,6 +127,8 @@ export default async function AnalyticsPage({
         </tbody>
       </table>
       </div>
+        </>
+      )}
     </div>
   );
 }

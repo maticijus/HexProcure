@@ -6,4 +6,12 @@ export const analytics = {
   "analytics.analytics": "Analytics",
   "analytics.month": "Month",
   "analytics.spend_line": "{amount} · {count} inv",
+  "analytics.accruals": "Accruals",
+  "analytics.accruals_title": "Received not invoiced and open commitments",
+  "analytics.received_not_invoiced": "Received not invoiced",
+  "analytics.open_commitment": "Open commitment",
+  "analytics.accruals_empty": "Nothing received or committed yet",
+  "analytics.as_of": "As of",
+  "analytics.accruals_apply": "Apply",
+  "analytics.accruals_note": "Dates use the time a record was created, and amounts carry no VAT.",
 } as const;

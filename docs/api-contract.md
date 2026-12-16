@@ -157,6 +157,9 @@ A small spend category tree for 5 to 200 person companies: two levels at most (a
 - `GET /analytics/summary` - FINANCE/ADMIN. Approved-invoice totals per currency and top supplier.
 - `GET /analytics/spend?groupBy=supplier|costCenter|category|month&level=top|leaf&from&to` - FINANCE/ADMIN. `groupBy` defaults to `supplier`. Response `{ rows: [{ key, currency, totalMinor, documentCount }] }`, one row per group and currency, largest first.
   - `groupBy=category` attributes each approved invoice line to the category of the PO line it bills. Rows also carry `categoryId` and `parentId`. `level=top` (default) rolls subcategories into their top-level parent, whose own direct spend is included; `level=leaf` keeps subcategories apart with the key `"Parent / Child"` (`parentId` set). A line without a category, or an invoice line not tied to a PO line, lands in the row `{ key: "Uncategorised", categoryId: null }`. `documentCount` counts each invoice once per row, so an invoice that spans two subcategories counts once in their parent. Archived categories stay in the report. Spend per invoice line is `amountMinor` when set (service lines), else `quantity * unitPriceMinor`, summed as 64-bit; a total beyond 2^53 fails instead of rounding. Per currency the category totals add up to the supplier totals. `level` other than `top` or `leaf` is a 400; the parameter is ignored for the other groupings.
+- `GET /analytics/accruals?groupBy=supplier|costCenter&asOf=YYYY-MM-DD` - FINANCE/ADMIN, scope `analytics:read`. `groupBy` defaults to `supplier`; `asOf` defaults to today in `HEXPROCURE_TIMEZONE`. Response `{ totals: [{ currency, receivedNotInvoicedMinor, openCommitmentMinor }], rows: [{ key, currency, receivedNotInvoicedMinor, openCommitmentMinor }] }`. Totals and rows are per currency and never summed across currencies; rows with both figures zero are left out. A bad `groupBy` or `asOf` is a 400.
+  - Goods line: received not invoiced is `max(0, received - invoiced) * unitPrice`; open commitment is `max(0, ordered - received) * unitPrice`, for OPEN purchase orders only. Service line: the accepted amount (the whole ordered amount once any receipt exists, as matching treats it) minus the invoiced amount, and the unaccepted remainder as open commitment. Invoices count as invoiced when MATCHED or APPROVED, the same rule matching uses. Cancelled purchase orders count for nothing.
+  - Limits: `asOf` filters receipts and invoices by the time the record was created, in `HEXPROCURE_TIMEZONE`, because invoices carry no document date. Purchase orders created after `asOf` are left out; their status is the current one. Amounts carry no VAT because the model has none.
 
 ### Meta and licence
 - `GET /meta/options` - `{ suppliers, costCenters, categories }`. Suppliers and cost centers are `{ id, name }` lists; `categories` are active ones as `{ id, name, parentId, preferredSupplierIds }` where `name` is the path (`"IT hardware / Laptops"` for a subcategory). Any authenticated user.
@@ -190,7 +193,7 @@ Quote:       RECEIVED ⇄ WITHDRAWN (re-entering a quote makes it RECEIVED again
 | Receive goods, accept services | ✓ | ✓ | ✓ | ✓ |
 | Create invoice, run match | ✓ | ✓ | ✓ | ✓ |
 | Approve invoice | – | – | ✓ | ✓ |
-| Analytics (summary, spend) | – | – | ✓ | ✓ |
+| Analytics (summary, spend, accruals) | – | – | ✓ | ✓ |
 | Dispatch outbox, run order templates | – | – | ✓ | ✓ |
 | Sourcing: read RFQs, create and edit own draft RFQ | ✓ | ✓ | ✓ | ✓ |
 | Sourcing: send, close, quote, withdraw, award, cancel a live RFQ | – | ✓ | ✓ | ✓ |
