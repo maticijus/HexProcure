@@ -39,6 +39,7 @@ export async function createOrderTemplate(input: CreateOrderTemplateInput) {
   return db.transaction(async (tx) => {
     const [requester] = await tx.select().from(users).where(eq(users.id, input.requesterId));
     if (!requester) throw new DomainError("NOT_FOUND", "Requester not found");
+    if (requester.deactivatedAt) throw new DomainError("INVALID_STATE", "Requester is deactivated");
 
     const [template] = await tx
       .insert(orderTemplates)
@@ -72,7 +73,7 @@ export async function createOrderTemplate(input: CreateOrderTemplateInput) {
 
 export interface GenerationResult {
   created: number;
-  /** Due templates left untouched because their supplier or cost center is archived. */
+  /** Due templates left untouched because their supplier or cost center is archived, or their requester is deactivated. */
   skipped: { templateId: string; reason: string }[];
 }
 
@@ -109,6 +110,18 @@ export async function generateDueRequisitions(
           `recurring: skipped template ${template.id} (${reason}) supplier=${template.supplierId} costCenter=${template.costCenterId}`,
         );
         skipped.push({ templateId: template.id, reason });
+        continue;
+      }
+
+      // lock order: template row, then requester row
+      const [requester] = await tx
+        .select({ deactivatedAt: users.deactivatedAt })
+        .from(users)
+        .where(eq(users.id, template.requesterId))
+        .for("share");
+      if (requester?.deactivatedAt) {
+        console.warn(`recurring: skipped template ${template.id} (requester deactivated) requester=${template.requesterId}`);
+        skipped.push({ templateId: template.id, reason: "requester deactivated" });
         continue;
       }
 
