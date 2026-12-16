@@ -173,7 +173,7 @@ Errors: `{ error: { code, message } }`; domain errors mapped centrally in `lib/a
 
 ## 8. Quality and operations
 - Vitest: 127 test files, 1286 tests against Postgres 16, run with `TEST_REDIS_URL` set (the real-Redis tests skip without it). Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
-- Playwright: 26 E2E tests in 15 files (`playwright test --list`; not run in this pass), run with `.env.e2e` (default port 3100).
+- Playwright: 26 E2E tests in 15 files (`playwright test --list`), run with `.env.e2e` (default port 3100).
 - Migrations: `drizzle/0000` to `0022`, applied by `scripts/migrate.mjs` (the `migrate` service in `compose.yaml`).
 - Deploy: multi-stage Dockerfile (standalone Next), `compose.yaml` with app, Postgres 16, OCR sidecar, one-shot migrate service. CI runs typecheck, lint, migrate, unit tests with coverage (with a Redis service and `TEST_REDIS_URL`), build, Playwright and docker build; `claude-fix` workflow opens a fix PR on label.
 
@@ -181,6 +181,7 @@ Errors: `{ error: { code, message } }`; domain errors mapped centrally in `lib/a
 - Redis (`REDIS_URL`) shares only the rate limits. Attachments (`DATA_DIR`), the dispatch timer and the CSV directory stay single-node: share the directories or run one node. Redis Cluster and Sentinel are not covered, and there is no switch to fail closed during a Redis outage; each node falls back to its own memory limits.
 - The Intuit live sandbox smoke test (`npm run test:qbo-live`, `docs/qbo-live-runbook.md`) has not been run, and production OAuth needs a public HTTPS redirect URI.
 - Recurring order generation (`src/lib/services/recurring.ts`) does not check whether the template's requester is deactivated.
+- The indexes `requisitions_auto_approved_idx` and `idempotency_keys_created_at_idx` (`drizzle/0014_api_token_scopes.sql`) and `requisition_client_reference_idx` (`drizzle/0018_requisition_client_reference.sql`) exist in the migrated database but not in `src/lib/db/schema.ts`. `drizzle-kit generate` stays clean, but `drizzle-kit push` would drop them, so apply schema changes only with `scripts/migrate.mjs`.
 - User administration has no password reset and no invitation link; the admin sets the initial password.
 - The CSV connector writes files but exposes no download route.
 - Deferred procurement gaps (payments, VAT on lines, invoices without a purchase order, credit notes, e-invoice formats, approval delegation and others) are listed with evidence in `ai-roadmap.md`, section "Procurement gaps outside the AI lanes".

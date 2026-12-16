@@ -21,6 +21,7 @@ All notable changes to HexProcure are documented here, grouped loosely per
 ### Known gaps
 
 - Recurring order generation still creates drafts for a template whose requester is deactivated.
+- The Docker image has not been run against Redis. The evidence so far is the standalone server (`node .next/standalone/server.js`) talking to Redis; CI job `docker` only builds the image.
 
 ### Licence
 
