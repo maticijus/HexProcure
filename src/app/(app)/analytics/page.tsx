@@ -28,8 +28,34 @@ export default async function AnalyticsPage({
   const { by = "supplier", level, group, asOf } = await searchParams;
   const validBy = ["supplier", "costCenter", "category", "month", "accruals"].includes(by) ? by : "supplier";
   const validLevel = level === "leaf" ? "leaf" : "top";
+  const link = (b: string, label: string, query = "") => (
+    <a
+      href={`/analytics?by=${b}${query}`}
+      className={validBy === b ? BTN_PRIMARY : BTN_SECONDARY}
+    >
+      {label}
+    </a>
+  );
+  const tabs = (
+    <div className="flex gap-2">
+      {link("supplier", t("common.supplier"))}
+      {link("costCenter", t("common.cost_center"))}
+      {link("category", t("categories.by_category"))}
+      {link("month", t("analytics.month"))}
+      {link("accruals", t("analytics.accruals"))}
+    </div>
+  );
 
-  const rows = validBy === "accruals" ? [] : (await spendByGroup({ groupBy: validBy as AnalyticsGroupBy, level: validLevel })).sort(
+  if (validBy === "accruals") {
+    return (
+      <div>
+        <PageHeader title={t("analytics.spend_analytics")}>{tabs}</PageHeader>
+        <AccrualsView group={group} asOf={asOf} />
+      </div>
+    );
+  }
+
+  const rows = (await spendByGroup({ groupBy: validBy as AnalyticsGroupBy, level: validLevel })).sort(
     (x, y) => x.currency.localeCompare(y.currency) || y.totalMinor - x.totalMinor,
   );
 
@@ -42,35 +68,13 @@ export default async function AnalyticsPage({
     costCenter: t("common.cost_center"),
     category: t("categories.by_category"),
     month: t("analytics.month"),
-    accruals: t("analytics.accruals"),
   };
   const label = labels[validBy];
   const rowLabel = (r: (typeof rows)[number]) => (validBy === "category" && r.categoryId === null ? t("categories.uncategorised") : r.key);
-  const link = (b: string, label: string, query = "") => (
-    <a
-      href={`/analytics?by=${b}${query}`}
-      className={validBy === b ? BTN_PRIMARY : BTN_SECONDARY}
-    >
-      {label}
-    </a>
-  );
 
   return (
     <div>
-      <PageHeader title={t("analytics.spend_analytics")}>
-        <div className="flex gap-2">
-          {link("supplier", t("common.supplier"))}
-          {link("costCenter", t("common.cost_center"))}
-          {link("category", t("categories.by_category"))}
-          {link("month", t("analytics.month"))}
-          {link("accruals", t("analytics.accruals"))}
-        </div>
-      </PageHeader>
-
-      {validBy === "accruals" ? (
-        <AccrualsView group={group} asOf={asOf} />
-      ) : (
-        <>
+      <PageHeader title={t("analytics.spend_analytics")}>{tabs}</PageHeader>
 
       {validBy === "category" && (
         <div className="flex gap-2 mb-4 text-[13px]">
@@ -127,8 +131,6 @@ export default async function AnalyticsPage({
         </tbody>
       </table>
       </div>
-        </>
-      )}
     </div>
   );
 }
