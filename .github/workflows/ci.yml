@@ -85,6 +85,8 @@ jobs:
         run: docker build -t hexprocure:ci .
       - name: Build OCR sidecar image
         run: docker build -t hexprocure-ocr:ci services/ocr
+      - name: Smoke-test OCR sidecar image (system libs, numpy pins)
+        run: docker run --rm --network none hexprocure-ocr:ci python -c "import main, paddleocr"
       - name: Validate compose file
         run: |
           cp .env.example .env
