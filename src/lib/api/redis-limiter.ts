@@ -1,6 +1,8 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { getAuthSecret } from "@/lib/auth-secret";
-import { tooManyRequests } from "./request-guards";
+import { clientBucket, tooManyRequests } from "./request-guards";
+
+export { clientBucket };
 
 /** Sliding window log in Redis sorted sets, one Lua script per operation, time from
  *  Redis TIME. Design and script spec: docs/rate-limiting.md (D3, D4, D8). */
@@ -63,26 +65,6 @@ let hashKey: Buffer | null = null;
 function h(value: string): string {
   hashKey ??= createHmac("sha256", getAuthSecret()).update("hexprocure rate limit v1").digest();
   return createHmac("sha256", hashKey).update(value).digest("base64url").slice(0, 22);
-}
-
-/** One rate-limit bucket per client: an IPv6 address maps to its /64, an IPv4-mapped
- *  address to the IPv4 address; IPv4 and "direct" pass unchanged. */
-export function clientBucket(ip: string): string {
-  if (!ip.includes(":")) return ip;
-  let text = ip;
-  const tail = text.match(/^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (tail) {
-    const [a, b, c, d] = tail.slice(2).map(Number);
-    text = `${tail[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-  }
-  const [left, right] = text.split("::");
-  const l = left ? left.split(":") : [];
-  const r = right === undefined ? [] : right ? right.split(":") : [];
-  const groups = [...l, ...Array(8 - l.length - r.length).fill("0"), ...r].map((g) => parseInt(g, 16));
-  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
-    return `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`;
-  }
-  return `${groups.slice(0, 4).map((g) => g.toString(16)).join(":")}::/64`;
 }
 
 /** [path log, index, overflow log], all in one cluster slot. */

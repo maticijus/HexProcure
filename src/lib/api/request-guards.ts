@@ -53,6 +53,34 @@ export function getClientIp(request: Request): string {
   return ipLiteral(last || request.headers.get("x-real-ip")) ?? "direct";
 }
 
+/** One rate-limit bucket per client: an IPv6 address maps to its /64, an IPv4-mapped
+ *  address or an address in the NAT64 prefix 64:ff9b::/96 to the embedded IPv4 address;
+ *  IPv4 and "direct" pass unchanged. The Redis key builder and the in-memory fallback
+ *  (with Redis configured) share this, so an outage does not widen a per-address budget. */
+export function clientBucket(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  let text = ip;
+  const tail = text.match(/^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (tail) {
+    const [a, b, c, d] = tail.slice(2).map(Number);
+    text = `${tail[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [left, right] = text.split("::");
+  const l = left ? left.split(":") : [];
+  const r = right === undefined ? [] : right ? right.split(":") : [];
+  const groups = [...l, ...Array(8 - l.length - r.length).fill("0"), ...r].map((g) => parseInt(g, 16));
+  const embedded = `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`;
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) return embedded;
+  if (groups[0] === 0x64 && groups[1] === 0xff9b && groups.slice(2, 6).every((g) => g === 0)) return embedded;
+  return `${groups.slice(0, 4).map((g) => g.toString(16)).join(":")}::/64`;
+}
+
+/** Key for the in-memory stores: the raw address, or its shared bucket when Redis is configured. */
+const clientOf = (request: Request, bucket: boolean): string => {
+  const ip = getClientIp(request);
+  return bucket ? clientBucket(ip) : ip;
+};
+
 function allowedOrigins(request: Request): Set<string> {
   const origins = new Set<string>();
   const host = request.headers.get("host");
@@ -324,12 +352,13 @@ export function checkRateLimit(
   limit: number,
   windowMs: number,
   guard: "api" | "auth" = "api",
+  bucket = false,
 ): Response | null {
   const path = new URL(request.url).pathname.split("/").slice(0, 4).join("/");
   const now = Date.now();
   const state = stateFor(
     stores[guard],
-    getClientIp(request),
+    clientOf(request, bucket),
     path,
     windowMs,
     now,
@@ -349,9 +378,10 @@ export function checkLoginRateLimit(
   request: Request,
   email: string,
   limit: number,
+  bucket = false,
 ): Response | null {
   const state = stores.email.clients
-    .get(getClientIp(request))
+    .get(clientOf(request, bucket))
     ?.get(loginEmail(email));
   return state ? limitedResponse(state, limit, Date.now()) : null;
 }
@@ -360,11 +390,12 @@ export function recordLoginFailure(
   request: Request,
   email: string,
   windowMs: number,
+  bucket = false,
 ): void {
   const now = Date.now();
   emailStateFor(
     stores.email,
-    getClientIp(request),
+    clientOf(request, bucket),
     loginEmail(email),
     windowMs,
     now,
@@ -372,9 +403,9 @@ export function recordLoginFailure(
 }
 
 /** Clears only the exact email plus client pair. */
-export function clearLoginFailures(request: Request, email: string): void {
+export function clearLoginFailures(request: Request, email: string, bucket = false): void {
   const store = stores.email;
-  const client = getClientIp(request);
+  const client = clientOf(request, bucket);
   const mine = store.clients.get(client);
   if (mine?.has(loginEmail(email)))
     dropClientKey(store, client, mine, loginEmail(email));

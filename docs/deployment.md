@@ -267,7 +267,7 @@ certbot --nginx -d procure.yourcompany.com
 ```
 
 Cookies are `SameSite=Lax` and work over the proxied HTTPS domain unchanged.
-Set `TRUST_PROXY=true` in `.env` so rate limits apply per client IP. Without it every client shares one bucket. With it the client is the right-most `X-Forwarded-For` hop, else `X-Real-IP`, if the value is a valid IP address. Limits per
+Set `TRUST_PROXY=true` in `.env` so rate limits apply per client IP. The app port must not be reachable except through that proxy (bind to `127.0.0.1` or firewall it): with `TRUST_PROXY=true` the app trusts the last `X-Forwarded-For` hop, so a caller who reaches the port directly can pick any value and get a fresh rate-limit budget per request, with or without Redis. Without it every client shares one bucket. With it the client is the right-most `X-Forwarded-For` hop, else `X-Real-IP`, if the value is a valid IP address. Limits per
 minute and per client: 10 for login and register (`RATE_LIMIT_AUTH_PER_MIN`),
 60 for API writes (`RATE_LIMIT_MUTATION_PER_MIN`), 300 for API reads, GET and
 HEAD (`RATE_LIMIT_READ_PER_MIN`). The Playwright suite raises the auth limit

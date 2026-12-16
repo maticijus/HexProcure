@@ -46,6 +46,7 @@ class TimeoutError extends Error {
 
 /** Rejects with TimeoutError when `work` has not settled in `ms`. */
 function within<T>(work: Promise<T>, ms: number, label: "timeout" | "connect timeout"): Promise<T> {
+  work.catch(() => {}); // a late rejection of the loser must never surface as an unhandled rejection
   let timer: ReturnType<typeof setTimeout>;
   const started = Date.now();
   const deadline = new Promise<never>((_, reject) => {
@@ -57,10 +58,16 @@ function within<T>(work: Promise<T>, ms: number, label: "timeout" | "connect tim
   return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
 
-/** Never the message: client errors can embed host, port and URL. */
+/** A stable code for the log, never the message (client errors can embed host, port and URL):
+ *  the error code, else the first token of a Redis error reply (WRONGPASS, NOAUTH, OOM),
+ *  else the error class, else "error". */
 const errorCode = (err: unknown): string => {
-  const e = err as { code?: unknown; name?: unknown } | null;
-  return String(e?.code ?? e?.name ?? "error").slice(0, 60);
+  const e = err as { code?: unknown; name?: unknown; message?: unknown } | null;
+  if (typeof e?.code === "string" && e.code) return e.code.slice(0, 60);
+  const token = typeof e?.message === "string" ? e.message.split(" ")[0] : "";
+  if (/^[A-Z]{2,20}$/.test(token)) return token;
+  const name = typeof e?.name === "string" ? e.name : "";
+  return name && name !== "Error" ? name.slice(0, 60) : "error";
 };
 
 export function createRateLimiter(options: RateLimiterOptions = {}) {
@@ -74,6 +81,7 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
   let ready = false;
   let openUntil = 0; // circuit open while Date.now() < openUntil
   let degraded = false; // true from the open log line until the recovered log line
+  let probing = false; // half-open: one call at a time tests Redis
 
   function drop() {
     const old = client;
@@ -97,9 +105,13 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
 
   async function connected(target: string) {
     if (!client || !limiter) {
-      client = make(target);
-      client.on("error", (err) => trip(err)); // no listener would crash the process
-      limiter = createRedisLimiter(client);
+      const created = make(target);
+      client = created;
+      // no listener would crash the process; a client that was dropped must not trip the current one
+      created.on("error", (err) => {
+        if (client === created) trip(err);
+      });
+      limiter = createRedisLimiter(created);
     }
     const [mine, mineLimiter] = [client, limiter];
     if (!ready) {
@@ -113,26 +125,37 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
 
   async function run<T>(
     op: (l: ReturnType<typeof createRedisLimiter>) => Promise<T>,
-    fallback: () => T,
+    fallback: (bucket: boolean) => T,
   ): Promise<T> {
     const target = resolveUrl();
-    if (!target) return fallback();
+    if (!target) return fallback(false);
     if (url !== target) {
       drop();
       url = target;
     }
-    if (Date.now() < openUntil) return fallback();
+    if (Date.now() < openUntil) return fallback(true);
+    const halfOpen = openUntil > 0;
+    if (halfOpen) {
+      if (probing) return fallback(true); // one probe tests Redis, everyone else stays on memory
+      probing = true;
+    }
     try {
       const l = await connected(target);
       const result = await within(op(l), deadlineMs, "timeout");
-      if (degraded) {
-        degraded = false;
-        console.info("[rate-limit] redis recovered");
+      if (Date.now() >= openUntil) {
+        // closed or half-open and the probe worked: close the circuit
+        openUntil = 0;
+        if (degraded) {
+          degraded = false;
+          console.info("[rate-limit] redis recovered");
+        }
       }
       return result;
     } catch (err) {
       trip(err);
-      return fallback();
+      return fallback(true);
+    } finally {
+      if (halfOpen) probing = false;
     }
   }
 
@@ -141,24 +164,24 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
       const path = new URL(request.url).pathname.split("/").slice(0, 4).join("/");
       return run(
         (l) => l.hit({ guard, ip: getClientIp(request), path, limit, windowMs }),
-        () => checkRateLimit(request, limit, windowMs, guard),
+        (b) => checkRateLimit(request, limit, windowMs, guard, b),
       );
     },
     loginRateLimit(request: Request, email: string, limit: number, windowMs: number): Promise<Response | null> {
       return run(
         (l) => l.check({ ip: getClientIp(request), email, limit, windowMs }),
-        () => checkLoginRateLimit(request, email, limit),
+        (b) => checkLoginRateLimit(request, email, limit, b),
       );
     },
     recordLoginFailureShared(request: Request, email: string, windowMs: number): Promise<void> {
       return run(
         (l) => l.fail({ ip: getClientIp(request), email, windowMs }),
-        () => recordLoginFailure(request, email, windowMs),
+        (b) => recordLoginFailure(request, email, windowMs, b),
       );
     },
     /** Also clears the in-memory pair, so a success wipes failures recorded during an outage. */
     async clearLoginFailuresShared(request: Request, email: string): Promise<void> {
-      clearLoginFailures(request, email);
+      clearLoginFailures(request, email, Boolean(resolveUrl()));
       await run(
         (l) => l.clear({ ip: getClientIp(request), email }),
         () => undefined,
