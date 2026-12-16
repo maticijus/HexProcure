@@ -16,4 +16,6 @@ export const analytics: Messages = {
   "analytics.as_of": "As of the moon of",
   "analytics.accruals_apply": "Hoist",
   "analytics.accruals_note": "Dates follow when a record was made, and the sums carry no VAT.",
+  "analytics.group_by": "Sort the plunder by",
+  "analytics.as_of_invalid": "That moon be no true date. Use YYYY-MM-DD.",
 };

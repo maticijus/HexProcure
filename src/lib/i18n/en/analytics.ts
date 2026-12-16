@@ -14,4 +14,6 @@ export const analytics = {
   "analytics.as_of": "As of",
   "analytics.accruals_apply": "Apply",
   "analytics.accruals_note": "Dates use the time a record was created, and amounts carry no VAT.",
+  "analytics.group_by": "Group by",
+  "analytics.as_of_invalid": "asOf must be a valid YYYY-MM-DD date",
 } as const;
