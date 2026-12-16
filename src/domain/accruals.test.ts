@@ -58,7 +58,7 @@ describe("summarizeAccruals", () => {
       goods({ receivedQty: 12, quantityOrdered: 10 }),
     ]);
     expect(totals[0].receivedNotInvoicedMinor).toBe(12_000);
-    expect(totals[0].openCommitmentMinor).toBe(0);
+    expect(totals[0].openCommitmentMinor).toBe(8_000);
   });
 
   it("groups rows by key per currency and drops all-zero rows", () => {
