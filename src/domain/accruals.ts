@@ -60,23 +60,38 @@ function lineAccrual(line: AccrualLine): AccrualAmounts {
   };
 }
 
+interface Sum {
+  receivedNotInvoiced: Money;
+  openCommitment: Money;
+}
+
+const emptySum = (currency: string): Sum => ({
+  receivedNotInvoiced: Money.of(0, currency),
+  openCommitment: Money.of(0, currency),
+});
+
+const addTo = (sum: Sum, amounts: AccrualAmounts): Sum => ({
+  receivedNotInvoiced: sum.receivedNotInvoiced.add(Money.of(amounts.receivedNotInvoicedMinor, sum.receivedNotInvoiced.currency)),
+  openCommitment: sum.openCommitment.add(Money.of(amounts.openCommitmentMinor, sum.openCommitment.currency)),
+});
+
+const toAmounts = (sum: Sum): AccrualAmounts => ({
+  receivedNotInvoicedMinor: sum.receivedNotInvoiced.amount,
+  openCommitmentMinor: sum.openCommitment.amount,
+});
+
 /** Sums per currency only; two currencies are never added together. */
 export function summarizeAccruals(lines: AccrualLine[]): AccrualSummary {
-  const rowMap = new Map<string, AccrualRow>();
+  const rowSums = new Map<string, { key: string; currency: string; sum: Sum }>();
   for (const line of lines) {
-    const amounts = lineAccrual(line);
-    const id = `${line.currency.toUpperCase()}\u0000${line.key}`;
-    const row = rowMap.get(id) ?? {
-      key: line.key,
-      currency: line.currency.toUpperCase(),
-      receivedNotInvoicedMinor: 0,
-      openCommitmentMinor: 0,
-    };
-    row.receivedNotInvoicedMinor += amounts.receivedNotInvoicedMinor;
-    row.openCommitmentMinor += amounts.openCommitmentMinor;
-    rowMap.set(id, row);
+    const currency = line.currency.toUpperCase();
+    const id = `${currency}\u0000${line.key}`;
+    const row = rowSums.get(id) ?? { key: line.key, currency, sum: emptySum(currency) };
+    row.sum = addTo(row.sum, lineAccrual(line));
+    rowSums.set(id, row);
   }
-  const rows = [...rowMap.values()]
+  const rows: AccrualRow[] = [...rowSums.values()]
+    .map((r) => ({ key: r.key, currency: r.currency, ...toAmounts(r.sum) }))
     .filter((r) => r.receivedNotInvoicedMinor > 0 || r.openCommitmentMinor > 0)
     .sort(
       (a, b) =>
@@ -84,12 +99,8 @@ export function summarizeAccruals(lines: AccrualLine[]): AccrualSummary {
         b.receivedNotInvoicedMinor + b.openCommitmentMinor - (a.receivedNotInvoicedMinor + a.openCommitmentMinor) ||
         a.key.localeCompare(b.key),
     );
-  const totalMap = new Map<string, CurrencyAccrual>();
-  for (const r of rows) {
-    const t = totalMap.get(r.currency) ?? { currency: r.currency, receivedNotInvoicedMinor: 0, openCommitmentMinor: 0 };
-    t.receivedNotInvoicedMinor += r.receivedNotInvoicedMinor;
-    t.openCommitmentMinor += r.openCommitmentMinor;
-    totalMap.set(r.currency, t);
-  }
-  return { totals: [...totalMap.values()].sort((a, b) => a.currency.localeCompare(b.currency)), rows };
+  const totalSums = new Map<string, Sum>();
+  for (const r of rows) totalSums.set(r.currency, addTo(totalSums.get(r.currency) ?? emptySum(r.currency), r));
+  const totals = [...totalSums].map(([currency, sum]) => ({ currency, ...toAmounts(sum) }));
+  return { totals: totals.sort((a, b) => a.currency.localeCompare(b.currency)), rows };
 }

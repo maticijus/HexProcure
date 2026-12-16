@@ -6,8 +6,9 @@ import { BTN_PRIMARY, INPUT, TABLE_HEAD } from "@/components/ui";
 
 export async function AccrualsView({ group, asOf }: { group?: string; asOf?: string }) {
   const groupBy: AccrualsGroupBy = group === "costCenter" ? "costCenter" : "supplier";
-  const validAsOf = asOf && isValidIsoDate(asOf) ? asOf : undefined;
-  const { totals, rows } = await accrualsReport({ groupBy, asOf: validAsOf });
+  const asOfInvalid = asOf !== undefined && asOf !== "" && !isValidIsoDate(asOf);
+  const validAsOf = asOf && !asOfInvalid ? asOf : undefined;
+  const { totals, rows } = asOfInvalid ? { totals: [], rows: [] } : await accrualsReport({ groupBy, asOf: validAsOf });
   const label = groupBy === "supplier" ? t("common.supplier") : t("common.cost_center");
 
   return (
@@ -20,7 +21,7 @@ export async function AccrualsView({ group, asOf }: { group?: string; asOf?: str
           <input type="date" name="asOf" defaultValue={validAsOf ?? ""} className={INPUT} />
         </label>
         <label className="flex flex-col gap-1">
-          {label}
+          {t("analytics.group_by")}
           <select name="group" defaultValue={groupBy} className={INPUT}>
             <option value="supplier">{t("common.supplier")}</option>
             <option value="costCenter">{t("common.cost_center")}</option>
@@ -28,6 +29,10 @@ export async function AccrualsView({ group, asOf }: { group?: string; asOf?: str
         </label>
         <button type="submit" className={BTN_PRIMARY}>{t("analytics.accruals_apply")}</button>
       </form>
+
+      {asOfInvalid && (
+        <p role="alert" className="mb-4 text-[13px] text-red-600">{t("analytics.as_of_invalid")}</p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 mb-6">
         {totals.map((total) => (
@@ -62,7 +67,7 @@ export async function AccrualsView({ group, asOf }: { group?: string; asOf?: str
                 <td className="px-5 py-3">{formatMoney(r.openCommitmentMinor, r.currency)}</td>
               </tr>
             ))}
-            {rows.length === 0 && (
+            {rows.length === 0 && !asOfInvalid && (
               <tr>
                 <td colSpan={3} className="px-5 py-8 text-center text-gray-400">{t("analytics.accruals_empty")}</td>
               </tr>
