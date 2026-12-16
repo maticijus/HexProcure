@@ -4,9 +4,13 @@ Accepts an image or PDF, returns plain text plus per-line confidence.
 Run standalone:  uvicorn main:app --port 8100
 Or via Docker:   docker build -t hexprocure-ocr . && docker run -p 8100:8100 hexprocure-ocr
 """
+
 import io
 import os
 
+# Load numpy before paddle: with paddlepaddle 2.6.2 on linux/arm64, importing
+# paddle first and then scipy or pyclipper (both used by paddleocr) segfaults.
+import numpy  # noqa: F401
 from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel
 
@@ -37,7 +41,7 @@ class OcrResponse(BaseModel):
 
 @app.get("/health")
 async def health() -> dict:
-    """Cheap liveness probe — must not trigger PaddleOCR model loading."""
+    """Cheap liveness probe: must not trigger PaddleOCR model loading."""
     return {"status": "ok"}
 
 
