@@ -718,7 +718,23 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "idempotency_keys_created_at_idx": {
+          "name": "idempotency_keys_created_at_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "idempotency_keys_token_id_api_tokens_id_fk": {
           "name": "idempotency_keys_token_id_api_tokens_id_fk",
@@ -1960,7 +1976,45 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "requisitions_auto_approved_idx": {
+          "name": "requisitions_auto_approved_idx",
+          "columns": [
+            {
+              "expression": "auto_approved_token_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "auto_approved_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "requisition_client_reference_idx": {
+          "name": "requisition_client_reference_idx",
+          "columns": [
+            {
+              "expression": "client_reference",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"requisitions\".\"client_reference\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "requisitions_requester_id_users_id_fk": {
           "name": "requisitions_requester_id_users_id_fk",

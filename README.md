@@ -326,7 +326,7 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (127 files, 1286 tests with TEST_REDIS_URL set; the Redis tests skip without it)
+npx vitest run             # unit + integration tests (128 files, 1293 tests with TEST_REDIS_URL set; the Redis tests skip without it)
 npx vitest run --coverage  # with coverage gate on business logic
 npm run test:e2e           # Playwright suite, 26 tests in 15 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
@@ -403,10 +403,8 @@ flowchart LR
 - QBO live sync is built: OAuth connect, encrypted rotating tokens, idempotent PO/Bill push, and revoke/expiry notifications. It is covered by stubbed tests.
 - The live contract smoke (`npm run test:qbo-live`) has not been run: it needs Intuit sandbox credentials. Steps, env names and what changes for production are in [docs/qbo-live-runbook.md](docs/qbo-live-runbook.md); the spec is [docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12. Production OAuth needs a public HTTPS redirect URI.
 - Redis (`REDIS_URL`) shares only the rate limits. More than one app node still needs a shared upload directory (`DATA_DIR`, attachments are written to local disk), one dispatch scheduler (`INTEGRATION_DISPATCH_INTERVAL_MS` on one node only) and one shared or single-writer CSV directory. See "Running more than one app instance" in [docs/deployment.md](docs/deployment.md). Redis Cluster and Sentinel are not covered, and there is no switch to fail closed during a Redis outage.
-- Recurring order generation does not check whether the template's requester is deactivated, so it still creates draft requisitions for a deactivated user (`src/lib/services/recurring.ts`).
-- The indexes `requisitions_auto_approved_idx` and `idempotency_keys_created_at_idx` (`drizzle/0014_api_token_scopes.sql`) and `requisition_client_reference_idx` (`drizzle/0018_requisition_client_reference.sql`) exist in the migrated database but not in `src/lib/db/schema.ts`. `drizzle-kit generate` stays clean, but `drizzle-kit push` would drop them, so apply schema changes only with `scripts/migrate.mjs`.
-- The Docker image has not been run against Redis. The evidence so far is the standalone server (`node .next/standalone/server.js`) talking to Redis; CI job `docker` only builds the image.
-- On a port other than 3100, set both `E2E_PORT` and `E2E_BASE_URL`: `apiPost` in `tests/e2e/helpers.ts` takes its Origin only from `E2E_BASE_URL`, so with `E2E_PORT` alone its POSTs get a CSRF 403.
+- Two `POST /order-templates/run` calls that overlap in time (the cron and the 'run due templates now' button) can each create a draft requisition for the same due template: the run does not check the template again after it takes the row lock (`src/lib/services/recurring.ts`).
+- The indexes `requisitions_auto_approved_idx`, `idempotency_keys_created_at_idx` and `requisition_client_reference_idx` are declared in `src/lib/db/schema.ts` now, but `drizzle-kit push` is still not supported on this database. A dry run still lists statements that drop `_migrations`, the sequences `rfq_number_seq` and `contract_number_seq`, several CHECK constraints, and rename or recreate foreign keys and other indexes. Apply schema changes only with `scripts/migrate.mjs`.
 - Not built yet: password reset and invitation links, invoices without a purchase order, payment dates and status, VAT on lines, structured e-invoice formats, credit notes. The full list with evidence is in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes).
 
 ## Editions

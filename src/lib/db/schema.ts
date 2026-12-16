@@ -91,7 +91,9 @@ export const budgetReservations = pgTable("budget_reservations", {
   amountMinor: integer("amount_minor").notNull(),
 });
 
-export const requisitions = pgTable("requisitions", {
+export const requisitions = pgTable(
+  "requisitions",
+  {
   id: uuid("id").primaryKey().defaultRandom(),
   requesterId: uuid("requester_id")
     .notNull()
@@ -112,7 +114,14 @@ export const requisitions = pgTable("requisitions", {
   autoApprovedAt: timestamp("auto_approved_at", { withTimezone: true }),
   /** Caller-supplied reference (an agent's request_id), so a draft can be found after a lost response. */
   clientReference: text("client_reference"),
-});
+  },
+  (t) => [
+    index("requisitions_auto_approved_idx").on(t.autoApprovedTokenId, t.autoApprovedAt),
+    index("requisition_client_reference_idx")
+      .on(t.clientReference)
+      .where(sql`${t.clientReference} IS NOT NULL`),
+  ],
+);
 
 export const requisitionLines = pgTable("requisition_lines", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -262,7 +271,10 @@ export const idempotencyKeys = pgTable(
     response: jsonb("response").$type<unknown>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.tokenId, t.key], name: "idempotency_keys_pk" })],
+  (t) => [
+    primaryKey({ columns: [t.tokenId, t.key], name: "idempotency_keys_pk" }),
+    index("idempotency_keys_created_at_idx").on(t.createdAt),
+  ],
 );
 
 export const sessions = pgTable("sessions", {
