@@ -128,7 +128,7 @@ In priority order, each a small pull request:
 
 ## 7. Decisions
 
-- **Decided 2026-10-20 by the founder:** core stays MIT; proceed with the `ee/` layout and licence gate. Build lane dispatched the same day (branch `ee-license`). Landed so far: `src/lib/license.ts`, `GET /api/v1/license`, `ee/LICENSE` (draft), `ee/features.ts`. No paid feature code exists and nothing is gated.
+- **Decided 2026-10-20 by the founder:** core stays MIT; proceed with the `ee/` layout and licence gate. Build lane dispatched the same day (branch `ee-license`). Landed so far: `src/lib/license.ts`, `GET /api/v1/license`, `ee/LICENSE` (draft), `ee/features.ts`. No paid feature code exists and nothing is gated. (Update: `ee/LICENSE` is final since 2026-12-15 as version 1.0.)
 
 - **Decided 2026-12-04 by the founder:** the core moves from MIT to Apache-2.0, for the NOTICE attribution that forks carry forward and the patent grant. `ee/` keeps its commercial licence. See `docs/licensing.md`.
 
