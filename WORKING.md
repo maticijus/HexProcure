@@ -6,14 +6,8 @@ Protocol: ~/.claude/rules/common/parallel-sessions.md
 ## Active claims
 <!-- newest first; empty when the repo is free -->
 
-- **owner:** claude-code coordinator (Orca run run_664e5d705992, hp-next-level-20261215)
-  **machine:** local-mac
-  **scope:** integration/hp-next-level-20261215 and child worktrees; Redis rate limit, QBO live preflight, user admin, received-not-invoiced report, docs. Never ee/.
-  **started:** 2026-12-15T22:45:32Z
-  **heartbeat:** 2026-12-15T22:45:32Z
-  **next:** wave 1 (T1 design, T3 QBO preflight, T4 user admin), then R1 review
-
 ## History
+- 2026-12-16T04:24:50Z claude-code coordinator (Orca run_664e5d705992, hp-next-level-20261215) released: PR #8 merged (8f0b9de): Redis rate limiting behind REDIS_URL, QBO live smoke preflight and runbook, user admin, accruals report, 27 deferred gaps on the roadmap. Next: main branch protection applied after this commit (4 checks, enforce_admins true), so direct pushes to main end: claims on this repo go through a PR or the MEMORY.md banner. Open: Docker image never run against Redis locally (CI docker builds it), Intuit sandbox smoke never run, recurring.ts ignores deactivated requester.
 - 2026-12-08 claude-code (local-mac): session 6 claim (claude-fable lead, heartbeat 2026-12-04T14:48:14Z) released after it went stale; taken over from claude-fable lead, heartbeat stale. All lanes merged to main (i18n, token scopes, sourcing, categories, contracts, MCP writes, pirate locale, ORO doc, next bump, brand assets, Apache-2.0 relicence), main 55421a6 CI green. Next: demo video rerender in hexmotion; ee/ licence PR 1 still open.
 - 2026-10-22 claude-fable (session 5): merged QBO vendor mapping (0011), master data API, admin UI and CSV import (0012, 0013), read-only MCP server in services/mcp plus GET read routes; full suite 67 files, Playwright 12/12; next: write tools for the MCP server once token scopes exist, master-data import for budgets and rules.
 - 2026-10-22 claude-fable: pricing docs aligned to vendor-page prices (Team 79 EUR, Business 249 EUR), connectors marked built vs planned; next lanes proposed: QBO vendor mapping, master-data API.
