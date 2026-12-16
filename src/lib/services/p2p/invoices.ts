@@ -120,7 +120,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
 }
 
 // PENDING and EXCEPTION invoices are not yet committed spend.
-const COMMITTED_INVOICE_STATUSES: ("MATCHED" | "APPROVED")[] = ["MATCHED", "APPROVED"];
+export const COMMITTED_INVOICE_STATUSES: ("MATCHED" | "APPROVED")[] = ["MATCHED", "APPROVED"];
 
 type QtyByPoLine = Record<string, number>;
 
