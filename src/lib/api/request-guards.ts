@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 
 const MAX_IP_LENGTH = 45;
 
-// Middleware runs on the edge runtime, which has no node:net, so validate by shape.
+// Validated by shape, without node:net, so this file stays free of Node-only imports.
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const HEXTET = /^[0-9a-fA-F]{1,4}$/;
 
@@ -308,6 +308,11 @@ function limitedResponse(
     1,
     Math.ceil((oldest + state.windowMs - now) / 1000),
   );
+  return tooManyRequests(retryAfterSec);
+}
+
+/** The 429 answer, shared by the in-memory and the Redis path so body and header stay identical. */
+export function tooManyRequests(retryAfterSec: number): Response {
   return NextResponse.json(
     { error: { code: "RATE_LIMITED", message: "Too many requests" } },
     { status: 429, headers: { "retry-after": String(retryAfterSec) } },

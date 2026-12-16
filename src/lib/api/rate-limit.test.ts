@@ -38,6 +38,7 @@ function makeFake(): Fake {
     connect: () => {
       fake.connects++;
       if (fake.connectDelay < 0) return new Promise<void>(() => {});
+      if (fake.connectDelay === 0) return Promise.resolve();
       return new Promise<void>((resolve) => setTimeout(resolve, fake.connectDelay));
     },
     sendCommand: async (args: string[]) => {
