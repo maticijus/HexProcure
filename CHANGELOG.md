@@ -17,11 +17,11 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 - The request guard (session check, CSRF origin, rate limit) moved from `src/middleware.ts` to `src/proxy.ts`, the Next.js 16 name. It runs on the Node runtime and awaits the limiter.
 - Docs: the dispatch timer does register connectors and the CSV connector writes files; older text said otherwise.
-- CI job `docker` now runs the built image against a Redis service and asserts the 429 from the shared limiter (`scripts/ci-redis-smoke.sh`). Before, it only built the image.
+- CI job `docker` now runs the built image against a Redis service and asserts the 429 from the shared limiter (`scripts/ci-redis-smoke.sh`). Before, it built the app image without running it.
 
 ### Fixed
 
-- Recurring order generation skips a template whose requester is deactivated and lists it in `skipped`; it no longer creates drafts for that user. The template stays active and generates once after the requester is reactivated. Creating a template for a deactivated requester is refused.
+- Recurring order generation skips a template whose requester is deactivated and lists it in `skipped`; it no longer creates drafts for that user. The template stays active with its run date unchanged. After the requester is reactivated, each run creates one draft and advances the date one cadence step until the date passes today, so one draft per missed period. Creating a template for a deactivated requester is refused.
 - `src/lib/db/schema.ts` declares the indexes `requisitions_auto_approved_idx`, `idempotency_keys_created_at_idx` and `requisition_client_reference_idx`, so `drizzle-kit push` no longer proposes to drop them. `drizzle-kit push` is still not supported on this database; use `scripts/migrate.mjs`.
 - The E2E helper `apiPost` takes its Origin from `E2E_BASE_URL`, else from `E2E_PORT` (default 3100), so `E2E_PORT` alone no longer gives a CSRF 403.
 
