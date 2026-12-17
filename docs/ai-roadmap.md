@@ -100,9 +100,8 @@ What a small procurement team still lacks, checked against the code on the Decem
 - Tax on invoice lines: `invoice_lines.tax_rate_bps` and `invoices.stated_tax_minor` (migration `0023_invoice_tax`), per-line tax in `Money.taxAt` (`src/domain/money.ts`), stated-versus-computed difference on the invoice. Net stays the basis for budgets, approval bands, matching, analytics, accruals and the QuickBooks bill.
 - Payment stage on invoices: issue date, due date, terms, paid date and `UNPAID` or `PAID` status set by FINANCE or ADMIN (migration `0025_invoice_payment`, code in `src/lib/services/p2p/invoice-payment.ts`); overdue is derived.
 - A received-not-invoiced and open-commitment report: `GET /api/v1/analytics/accruals` and the Accruals tab on the Analytics page. Read-only, no migration.
-
 - Invoices without a purchase order, with cost center coding per line, approval steps and budget consumption (migration `0026_invoice_without_po`, code in `src/lib/services/p2p/invoices.ts`).
-- Credit notes against an approved invoice (migration `0027_invoice_credit_notes`, caps in `src/domain/credit-note.ts`).
+- Credit notes against an approved invoice (migration `0027_credit_notes`, caps in `src/domain/credit-note.ts`).
 
 ### Deferred
 
@@ -118,7 +117,7 @@ What a small procurement team still lacks, checked against the code on the Decem
 | 8 | Approval delegation, out-of-office substitute, reminders, escalation | `approval_rules` has `approver_role` only; no reminder job for approvals | Needs reminder-job semantics; the dispatch and recurring runs are now lock-guarded, a reminder job would need the same |
 | 9 | Approval routing by cost center, category or named approver | rules are amount bands by role (`approval_rules`) | Rule model redesign and migration |
 | 10 | Purchase order changes after issue (amend, revision number, partial cancel) | PO lines are written once in `src/lib/services/p2p/purchase-orders.ts` | Interacts with budget reservations and matching; large |
-| 11 | Returns to supplier and credit notes | Credit notes built: `src/domain/credit-note.ts`, `createCreditNote` in `src/lib/services/p2p/invoices.ts`, `drizzle/0027_invoice_credit_notes.sql`. Left: no returns to supplier, no QuickBooks vendor credit (`src/lib/integrations/qbo-connector.ts`), no price-only rebate on order goods, no reject or void | Returns need their own documents on the receipt side |
+| 11 | Returns to supplier and credit notes | Credit notes built: `src/domain/credit-note.ts`, `createCreditNote` in `src/lib/services/p2p/invoices.ts`, `drizzle/0027_credit_notes.sql`. Left: no returns to supplier, no QuickBooks vendor credit (`src/lib/integrations/qbo-connector.ts`), no price-only rebate on order goods, no reject or void | Returns need their own documents on the receipt side |
 | 12 | Delivery details: ship-to address, needed-by date, late-delivery alert | no such column on requisitions or purchase orders | Migration, forms and PO PDF; medium, no blocker, lost on priority |
 | 13 | Item catalog and supplier price lists | no catalog table | Depends on categories and contracts settling first |
 | 14 | Contract to PO link and spend against contract value | purchase orders carry no contract reference | Medium; follows the catalog decision |

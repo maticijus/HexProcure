@@ -128,7 +128,7 @@ flowchart LR
 - The CSV connector appends rows to one file per UTC day and event type in `INTEGRATION_CSV_DIR` (`src/lib/integrations/csv.ts`); there is no download route. With more than one app node the directory must be shared or dispatch must run on one node.
 
 ## 4. Analytics
-- `GET /analytics/summary`: approved-invoice totals per currency and top supplier per currency. FINANCE/ADMIN only.
+- `GET /analytics/summary`: approved-invoice totals per currency, minus approved credit notes, and top supplier per currency. FINANCE/ADMIN only.
 - `GET /analytics/accruals?groupBy=supplier|costCenter&asOf=YYYY-MM-DD`: received not invoiced and open commitment, per currency, never summed across currencies. FINANCE/ADMIN only. Section 4.2.
 - `GET /analytics/spend?groupBy=supplier|costCenter|category|month&level=top|leaf&from&to`: totals and document counts from approved invoices, minus approved credit notes (not counted as documents). FINANCE/ADMIN only (`groupBy` defaults to `supplier`). `category` uses the category of each billed PO line, rolls subcategories into their parent with `level=top` and reports lines without a category as "Uncategorised" (section 4.1).
 

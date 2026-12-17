@@ -111,7 +111,7 @@ Migrations 0023 to 0025 each set `lock_timeout` to 5 seconds, which bounds only 
 Migrations 0026 and 0027 also set `lock_timeout` to 5 seconds. The migration script sends each file as one query, so a lock taken by a statement is held to the end of its file:
 
 - `0026_invoice_without_po` takes `ACCESS EXCLUSIVE` on `invoices`, `invoice_lines` and `budget_reservations`, fills `invoices.currency` with one `UPDATE` over every invoice row and adds foreign keys that also lock `users`, `approval_rules` and `cost_centers` against writes. An older build cannot create invoices afterwards. Run it in a quiet window, in this order: stop the app, migrate, start the new build.
-- `0027_invoice_credit_notes` takes `ACCESS EXCLUSIVE` on `invoices` for two new columns (no table rewrite), a foreign key, two CHECK scans and one small index build. Run it in a quiet window.
+- `0027_credit_notes` takes `ACCESS EXCLUSIVE` on `invoices` for two new columns (no table rewrite), a foreign key, two CHECK scans and one small index build. Run it in a quiet window.
 
 ### 3.3 First login & first admin
 
@@ -349,8 +349,8 @@ Also set `TRUST_PROXY=true` on every node and give each HexProcure deployment it
 ```bash
 cd /opt/hexprocure/app
 sudo -u hexprocure git pull
-systemctl stop hexprocure
 sudo -u hexprocure npm ci
+systemctl stop hexprocure
 sudo -u hexprocure node --env-file=.env scripts/migrate.mjs
 sudo -u hexprocure npm run build
 systemctl start hexprocure

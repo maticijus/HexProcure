@@ -43,6 +43,7 @@ src/
     money.ts         Minor-unit integer money + currency-aware arithmetic
     approval.ts      Approval chain resolution & routing
     matching.ts      2/3-way invoice matching
+    credit-note.ts   Caps of a credit note against the invoice it credits
     budget.ts        Budget check / reservation
     invoice-lines.ts Normalisation of LLM-proposed invoice lines
   lib/           services/ (transactional flows), integrations/ (outbox, connectors,
@@ -70,7 +71,7 @@ src/
 
 ## Invariants (enforced by domain, tested first)
 
-1. Money never negative unless explicitly allowed (credit notes).
+1. Money never negative unless explicitly allowed. Credit notes store positive amounts; the invoice kind carries the sign.
 2. A requisition cannot exceed remaining budget at PO time.
 3. An invoice cannot be approved while status ≠ MATCHED (`EXCEPTION` invoices stay open for review and can be re-matched).
 4. Total invoiced against a PO line can never exceed ordered quantity (over-invoicing).
