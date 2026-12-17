@@ -40,12 +40,14 @@ export function InvoicePayment({ invoiceId, approved, paid, issueDate, dueDate, 
 
   const saveTerms = (e: React.FormEvent) => {
     e.preventDefault();
-    // An untouched due date is left out, so the server recomputes it from issue date plus terms.
+    // Only changed fields are sent. A due date left alone is never overwritten, and a changed
+    // issue date or terms without a touched due date makes the server recompute it.
     const body = {
-      issueDate: issue || null,
-      paymentTermsDays: terms === "" ? null : Number(terms),
-      ...(dueTouched ? { dueDate: due || null } : {}),
+      ...(issue !== (issueDate ?? "") ? { issueDate: issue || null } : {}),
+      ...(terms !== (paymentTermsDays === null ? "" : String(paymentTermsDays)) ? { paymentTermsDays: terms === "" ? null : Number(terms) } : {}),
+      ...(dueTouched && due !== (dueDate ?? "") ? { dueDate: due || null } : {}),
     };
+    if (Object.keys(body).length === 0) return;
     return run(() => sendJson("PATCH", `/api/v1/invoices/${invoiceId}`, body));
   };
 
