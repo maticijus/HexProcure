@@ -71,6 +71,13 @@ describe("readEInvoiceXml", () => {
     expect(rule(doc("<b/>".repeat(50_000)))).toBe("TOO_MANY_ELEMENTS");
   });
 
+  it("refuses a processing instruction with an open quote, which the parser reads past", () => {
+    const hidden = `<?p x="?><!--"?>${"<a>".repeat(40)}${"</a>".repeat(40)}<?q -->?>`;
+    expect(rule(doc(hidden))).toBe("NOT_WELL_FORMED");
+    expect(shapeRule(`<a><?p x='?><!--'?></a>`)).toBe("NOT_WELL_FORMED");
+    expect(shapeRule('<?xml-stylesheet href="a\'b"?><a/>')).toBeNull();
+  });
+
   it("refuses more than 5 MiB", () => {
     expect(rule(Buffer.alloc(MAX_EINVOICE_BYTES + 1, 32))).toBe("TOO_LARGE");
     expect(rule("")).toBe("EMPTY");
