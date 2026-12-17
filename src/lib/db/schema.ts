@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { categories } from "./schema/categories";
 
@@ -220,24 +220,35 @@ export const invoices = pgTable(
     number: text("number").notNull(),
     status: invoiceStatus("status").notNull().default("PENDING"),
     exceptions: jsonb("exceptions").$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Tax total as printed on the supplier invoice. null: not stated. */
+    statedTaxMinor: integer("stated_tax_minor"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
-  (t) => [uniqueIndex("invoice_supplier_number_uq").on(t.supplierId, t.number)],
+  (t) => [
+    uniqueIndex("invoice_supplier_number_uq").on(t.supplierId, t.number),
+    check("invoices_stated_tax_minor_check", sql`${t.statedTaxMinor} >= 0`),
+  ],
 );
 
-export const invoiceLines = pgTable("invoice_lines", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  invoiceId: uuid("invoice_id")
-    .notNull()
-    .references(() => invoices.id, { onDelete: "cascade" }),
-  poLineId: uuid("po_line_id").references(() => poLines.id),
-  quantity: integer("quantity").notNull(),
-  unitPriceMinor: integer("unit_price_minor").notNull(),
-  /** Authoritative billed amount for SERVICE lines. */
-  amountMinor: integer("amount_minor"),
-});
+export const invoiceLines = pgTable(
+  "invoice_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    invoiceId: uuid("invoice_id")
+      .notNull()
+      .references(() => invoices.id, { onDelete: "cascade" }),
+    poLineId: uuid("po_line_id").references(() => poLines.id),
+    quantity: integer("quantity").notNull(),
+    unitPriceMinor: integer("unit_price_minor").notNull(),
+    /** Authoritative billed amount for SERVICE lines. */
+    amountMinor: integer("amount_minor"),
+    /** Tax rate in basis points (1900 is 19 percent). null: unknown, which is not 0. */
+    taxRateBps: integer("tax_rate_bps"),
+  },
+  (t) => [check("invoice_lines_tax_rate_bps_check", sql`${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000`)],
+);
 
 export const apiTokens = pgTable("api_tokens", {
   id: uuid("id").primaryKey().defaultRandom(),

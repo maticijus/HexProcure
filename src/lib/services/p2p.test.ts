@@ -419,3 +419,52 @@ describe("notification event emission", () => {
     expect(events[0].payload.invoiceNumber).toBe("INV-X");
   });
 });
+
+describe("invoice tax does not change matching or the approved payload", () => {
+  async function invoiceWith(rate: number | null, unitPriceMinor = 1999) {
+    const s = await seedOrg();
+    const req = await createRequisitionWithLine(s.requester.id, s.supplier.id, s.cc.id, 10, 1999);
+    await submitRequisition(req.id, s.requester.id);
+    for (const a of await db.select().from(approvals)) {
+      await decideApproval(a.id, a.approverRole === "FINANCE" ? s.finance.id : s.manager.id, "approve");
+    }
+    const po = await createPurchaseOrder(req.id, s.manager.id);
+    const [poLine] = (await db.execute(sql`SELECT id FROM po_lines WHERE purchase_order_id = ${po.purchaseOrderId}`)).rows as { id: string }[];
+    await addReceipt(po.purchaseOrderId, [{ poLineId: poLine.id, quantityReceived: 10 }], s.requester.id);
+    const inv = await createInvoice(
+      {
+        supplierId: s.supplier.id,
+        purchaseOrderId: po.purchaseOrderId,
+        number: "TAX-1",
+        lines: [{ poLineId: poLine.id, quantity: 10, unitPriceMinor, taxRateBps: rate }],
+      },
+      s.finance.id,
+    );
+    return { s, inv };
+  }
+
+  async function matchResult(rate: number | null, unitPriceMinor: number) {
+    await truncateAll();
+    const { s, inv } = await invoiceWith(rate, unitPriceMinor);
+    await matchInvoiceById(inv.id, s.finance.id);
+    const [row] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
+    return { status: row.status, types: row.exceptions.map((e) => (e as { type: string }).type) };
+  }
+
+  it("matching result is the same with and without tax rates", async () => {
+    for (const unitPriceMinor of [1999, 2500]) {
+      const without = await matchResult(null, unitPriceMinor);
+      expect(await matchResult(1900, unitPriceMinor)).toEqual(without);
+      expect(await matchResult(0, unitPriceMinor)).toEqual(without);
+    }
+  });
+
+  it("INVOICE_APPROVED totalMinor stays net and carries taxMinor and grossMinor", async () => {
+    const { s, inv } = await invoiceWith(1900);
+    await matchInvoiceById(inv.id, s.finance.id);
+    await approveInvoice(inv.id, s.finance.id);
+    const [event] = (await db.select().from(integrationEventsTable)).filter((e) => e.eventType === "INVOICE_APPROVED");
+    expect(event.payload).toMatchObject({ totalMinor: 19990, taxMinor: 3798, grossMinor: 23788 });
+  });
+});
+

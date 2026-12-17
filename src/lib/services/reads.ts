@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invoiceStatus, poStatus, requisitionStatus, rfqStatus } from "@/lib/db/schema";
 import { isUuid } from "@/lib/ids";
+import { invoiceTaxSummary } from "@/domain/invoice-tax";
 import { DomainError } from "./p2p/shared";
 
 export const DEFAULT_LIMIT = 50;
@@ -254,8 +255,8 @@ export async function listInvoices(q: ListQuery) {
   const rows = (
     await db.execute(sql`
       SELECT i.id, i.number, i.status, i.created_at, i.supplier_id, i.purchase_order_id, po.currency,
-             s.name AS supplier,
-             COALESCE(SUM(COALESCE(il.amount_minor, il.quantity * il.unit_price_minor)), 0) AS total_minor
+             i.stated_tax_minor, s.name AS supplier,
+             COALESCE(SUM(COALESCE(il.amount_minor::bigint, il.quantity::bigint * il.unit_price_minor)), 0) AS total_minor
       FROM invoices i
       JOIN purchase_orders po ON po.id = i.purchase_order_id
       LEFT JOIN suppliers s ON s.id = i.supplier_id
@@ -266,24 +267,50 @@ export async function listInvoices(q: ListQuery) {
       LIMIT ${q.limit} OFFSET ${q.offset}
     `)
   ).rows as Row[];
-  return rows.map((r) => ({
-    id: r.id,
-    number: r.number,
-    status: r.status,
-    currency: r.currency,
-    createdAt: r.created_at,
-    supplierId: r.supplier_id,
-    supplier: r.supplier,
-    purchaseOrderId: r.purchase_order_id,
-    totalMinor: num(r.total_minor),
-  }));
+  const taxLines = rows.length
+    ? ((
+        await db.execute(sql`
+          SELECT invoice_id, quantity, unit_price_minor, amount_minor, tax_rate_bps
+          FROM invoice_lines WHERE invoice_id IN (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)})`)
+      ).rows as Row[])
+    : [];
+  return rows.map((r) => {
+    const stated = r.stated_tax_minor === null ? null : num(r.stated_tax_minor);
+    const tax = invoiceTaxSummary(
+      taxLines.filter((l) => l.invoice_id === r.id).map(taxableLine),
+      r.currency as string,
+      stated,
+    );
+    return {
+      id: r.id,
+      number: r.number,
+      status: r.status,
+      currency: r.currency,
+      createdAt: r.created_at,
+      supplierId: r.supplier_id,
+      supplier: r.supplier,
+      purchaseOrderId: r.purchase_order_id,
+      totalMinor: num(r.total_minor),
+      taxMinor: tax.taxMinor,
+      grossMinor: tax.grossMinor,
+      statedTaxMinor: stated,
+      taxDifferenceMinor: tax.differenceMinor,
+    };
+  });
 }
+
+const taxableLine = (l: Row) => ({
+  quantity: num(l.quantity),
+  unitPriceMinor: num(l.unit_price_minor),
+  amountMinor: l.amount_minor === null ? null : num(l.amount_minor),
+  taxRateBps: l.tax_rate_bps === null ? null : num(l.tax_rate_bps),
+});
 
 export async function getInvoice(id: string) {
   const [h] = (
     await db.execute(sql`
       SELECT i.id, i.number, i.status, i.exceptions, i.created_at, i.purchase_order_id, i.supplier_id,
-             po.currency, s.name AS supplier
+             i.stated_tax_minor, po.currency, s.name AS supplier
       FROM invoices i
       JOIN purchase_orders po ON po.id = i.purchase_order_id
       JOIN suppliers s ON s.id = i.supplier_id
@@ -292,14 +319,14 @@ export async function getInvoice(id: string) {
   if (!h) throw new DomainError("NOT_FOUND", "Invoice not found");
   const lines = (
     await db.execute(sql`
-      SELECT il.id, il.po_line_id, pl.description, pl.kind, il.quantity, il.unit_price_minor, il.amount_minor
+      SELECT il.id, il.po_line_id, pl.description, pl.kind, il.quantity, il.unit_price_minor, il.amount_minor, il.tax_rate_bps
       FROM invoice_lines il LEFT JOIN po_lines pl ON pl.id = il.po_line_id
       WHERE il.invoice_id = ${id} ORDER BY pl.description, il.id`)
   ).rows as Row[];
-  const mapped = lines.map((l) => {
-    const quantity = num(l.quantity);
-    const unitPriceMinor = num(l.unit_price_minor);
-    const amountMinor = l.amount_minor === null ? null : num(l.amount_minor);
+  const stated = h.stated_tax_minor === null ? null : num(h.stated_tax_minor);
+  const tax = invoiceTaxSummary(lines.map(taxableLine), h.currency as string, stated);
+  const mapped = lines.map((l, i) => {
+    const { quantity, unitPriceMinor, amountMinor, taxRateBps } = taxableLine(l);
     return {
       id: l.id,
       poLineId: l.po_line_id,
@@ -309,6 +336,8 @@ export async function getInvoice(id: string) {
       unitPriceMinor,
       amountMinor,
       lineTotalMinor: amountMinor ?? quantity * unitPriceMinor,
+      taxRateBps: taxRateBps ?? null,
+      lineTaxMinor: tax.lineTaxMinor[i],
     };
   });
   return {
@@ -321,6 +350,10 @@ export async function getInvoice(id: string) {
     supplier: h.supplier,
     purchaseOrderId: h.purchase_order_id,
     totalMinor: mapped.reduce((sum, l) => sum + l.lineTotalMinor, 0),
+    taxMinor: tax.taxMinor,
+    grossMinor: tax.grossMinor,
+    statedTaxMinor: stated,
+    taxDifferenceMinor: tax.differenceMinor,
     exceptions: h.exceptions,
     lines: mapped,
   };

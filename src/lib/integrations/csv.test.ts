@@ -140,3 +140,37 @@ describe("CSV file connector", () => {
     expect(csv.split("\n")[1]).toContain("-500");
   });
 });
+
+describe("invoice CSV tax columns", () => {
+  const event = (extra: Record<string, unknown>) => ({
+    id: "e3",
+    type: "INVOICE_APPROVED" as const,
+    payload: { invoiceId: "inv-3", invoiceNumber: "INV-3", supplier: "Acme", currency: "EUR", totalMinor: 10000, purchaseOrderId: "po-3", ...extra },
+  });
+
+  it("CSV header ends with tax_minor and gross_minor", () => {
+    const header = invoiceToCsv(event({})).split("\n")[0].split(",");
+    expect(header.slice(-2)).toEqual(["tax_minor", "gross_minor"]);
+  });
+
+  it("fills tax_minor and gross_minor on the invoice header row", () => {
+    const row = invoiceToCsv(event({ taxMinor: 1900, grossMinor: 11900 })).split("\n")[1].split(",");
+    expect(row.slice(-2)).toEqual(["1900", "11900"]);
+    expect(row[row.length - 3]).toBe("po-3");
+  });
+
+  it("writes an empty cell, not the text null, when tax is unknown", () => {
+    const csv = invoiceToCsv(event({ taxMinor: null, grossMinor: null }));
+    expect(csv.split("\n")[1].endsWith(",po-3,,")).toBe(true);
+    expect(csv).not.toContain("null");
+  });
+
+  it("leaves tax cells empty for a payload from before tax existed", () => {
+    expect(invoiceToCsv(event({})).split("\n")[1].endsWith(",po-3,,")).toBe(true);
+  });
+
+  it("PO rows keep empty tax cells", () => {
+    const po = poToCsv({ id: "p", type: "PO_CREATED", payload: { purchaseOrderId: "po", supplier: "S", costCenter: "C", currency: "EUR", issuedOn: "2026-01-01", totalMinor: 5, lines: [] } });
+    expect(po.split("\n")[1].endsWith(",,")).toBe(true);
+  });
+});
