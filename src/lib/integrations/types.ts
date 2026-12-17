@@ -4,6 +4,7 @@ export interface IntegrationEvent {
     | "PO_CREATED"
     | "PO_CANCELLED"
     | "INVOICE_APPROVED"
+    | "CREDIT_NOTE_APPROVED"
     | "APPROVAL_REQUESTED"
     | "REQUISITION_DECIDED"
     | "INVOICE_EXCEPTION"

@@ -1,6 +1,12 @@
 import { sql } from "drizzle-orm";
 import { type PoOption } from "@/components/InvoiceForm";
+import { notFound } from "next/navigation";
 import { NewInvoice } from "./NewInvoice";
+import { CreditNoteForm } from "./CreditNoteForm";
+import { getInvoice } from "@/lib/services/reads";
+import { DomainError } from "@/lib/services/p2p";
+import { isUuid } from "@/lib/ids";
+import { prefillCreditLines } from "@/lib/invoice-draft";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import type { PoLineOption } from "@/lib/invoice-draft";
@@ -15,7 +21,19 @@ interface Row {
   lines: PoLineOption[] | null;
 }
 
-export default async function NewInvoicePage() {
+/** Only an APPROVED invoice can be credited; anything else is not a page. */
+async function creditedInvoice(id: string) {
+  if (!isUuid(id)) notFound();
+  const invoice = await getInvoice(id).catch((error) => {
+    if (error instanceof DomainError && error.code === "NOT_FOUND") notFound();
+    throw error;
+  });
+  if (invoice.kind !== "INVOICE" || invoice.status !== "APPROVED") notFound();
+  return invoice;
+}
+
+export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ creditOf?: string }> }) {
+  const { creditOf } = await searchParams;
   const user = await getCurrentUser();
   if (!user) return null;
   if (user.role !== "FINANCE" && user.role !== "ADMIN") {
@@ -23,6 +41,24 @@ export default async function NewInvoicePage() {
       <div>
         <PageHeader title={t("invoices.new_invoice")} />
         <p className="max-w-3xl rounded-xl bg-white p-6 text-[13px] shadow-sm border border-gray-100">{t("invoices.create_needs_finance")}</p>
+      </div>
+    );
+  }
+  if (creditOf !== undefined) {
+    const credited = await creditedInvoice(creditOf);
+    return (
+      <div>
+        <PageHeader title={t("invoices.new_credit_note")} />
+        <div className="max-w-3xl">
+          <CreditNoteForm
+            creditedInvoiceId={credited.id}
+            creditedNumber={credited.number}
+            supplierId={credited.supplierId}
+            supplier={credited.supplier}
+            currency={credited.currency}
+            prefill={prefillCreditLines(credited.lines, credited.currency)}
+          />
+        </div>
       </div>
     );
   }

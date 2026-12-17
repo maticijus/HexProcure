@@ -132,3 +132,51 @@ export function toNoOrderPayload(lines: NoOrderDraftLine[], currency: string) {
   }
   return payload;
 }
+
+export interface CreditDraftLine extends Omit<NoOrderDraftLine, "costCenterId"> {
+  /** null on an invoice without a purchase order. */
+  poLineId: string | null;
+  costCenterId: string | null;
+  costCenter: string | null;
+  kind: "GOODS" | "SERVICE";
+}
+
+export interface CreditedLine {
+  poLineId: string | null;
+  costCenterId: string | null;
+  costCenter: string | null;
+  description: string | null;
+  kind: string | null;
+  quantity: number;
+  unitPriceMinor: number;
+  lineTotalMinor: number;
+  taxRateBps: number | null;
+}
+
+/** A credit note starts as everything the invoice billed; the user lowers it. */
+export function prefillCreditLines(lines: CreditedLine[], currency: string): CreditDraftLine[] {
+  return lines.map((l) => {
+    const service = l.kind === "SERVICE";
+    return {
+      poLineId: l.poLineId,
+      costCenterId: l.costCenterId,
+      costCenter: l.costCenter,
+      description: l.description ?? "",
+      kind: service ? "SERVICE" : "GOODS",
+      quantity: service ? "1" : String(l.quantity),
+      unitPrice: toMajor(service ? l.lineTotalMinor : l.unitPriceMinor, currency),
+      taxRate: l.taxRateBps === null ? "" : String(l.taxRateBps / 100),
+    };
+  });
+}
+
+/** Request lines of a credit note, or null when nothing is credited or an entry cannot be read.
+ *  A quantity of 0, or a service amount of 0, leaves the line out. */
+export function toCreditPayload(lines: CreditDraftLine[], currency: string) {
+  const credited = lines.filter((l) => invoiced(l) && !(l.kind === "SERVICE" && Number(l.unitPrice) === 0));
+  if (credited.length === 0) return null;
+  if (credited.every((l) => l.poLineId !== null)) {
+    return toInvoicePayload(credited.map((l) => ({ ...l, poLineId: l.poLineId! })), currency);
+  }
+  return toNoOrderPayload(credited.map((l) => ({ ...l, costCenterId: l.costCenterId! })), currency);
+}

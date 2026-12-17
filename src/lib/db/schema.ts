@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { categories } from "./schema/categories";
 
@@ -211,10 +211,15 @@ export const receiptLines = pgTable("receipt_lines", {
   quantityReceived: integer("quantity_received").notNull(),
 });
 
+export const invoiceKind = pgEnum("invoice_kind", ["INVOICE", "CREDIT_NOTE"]);
+
 export const invoices = pgTable(
   "invoices",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    kind: invoiceKind("kind").notNull().default("INVOICE"),
+    /** Set exactly on a credit note: the invoice it reduces. Amounts stay positive; the kind carries the sign. */
+    creditedInvoiceId: uuid("credited_invoice_id").references((): AnyPgColumn => invoices.id),
     supplierId: uuid("supplier_id")
       .notNull()
       .references(() => suppliers.id),
@@ -242,6 +247,9 @@ export const invoices = pgTable(
     check("invoices_stated_tax_minor_check", sql`${t.statedTaxMinor} >= 0`),
     check("invoices_payment_terms_days_check", sql`${t.paymentTermsDays} >= 0 AND ${t.paymentTermsDays} <= 365`),
     check("invoices_paid_on_check", sql`(${t.paymentStatus} = 'PAID') = (${t.paidOn} IS NOT NULL)`),
+    check("invoices_credit_reference_check", sql`(${t.kind} = 'CREDIT_NOTE') = (${t.creditedInvoiceId} IS NOT NULL)`),
+    check("invoices_credit_note_unpaid_check", sql`${t.kind} = 'INVOICE' OR ${t.paymentStatus} = 'UNPAID'`),
+    index("invoices_credited_invoice_idx").on(t.creditedInvoiceId).where(sql`${t.creditedInvoiceId} IS NOT NULL`),
   ],
 );
 

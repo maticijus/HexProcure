@@ -5,7 +5,7 @@ import { isUuid } from "@/lib/ids";
 import { billingNetMinor, invoiceTaxSummary } from "@/domain/invoice-tax";
 import { isInvoiceOverdue } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
-import { BILLING_NET, DomainError } from "./p2p/shared";
+import { BILLING_NET, DomainError, CREDIT_SIGN } from "./p2p/shared";
 
 export const DEFAULT_LIMIT = 50;
 export const MAX_REFERENCE = 100;
@@ -206,6 +206,14 @@ export async function listPurchaseOrders(q: ListQuery) {
   }));
 }
 
+/** Columns invoiced_qty and invoiced_amount of one order line, net of APPROVED credit notes. Needs
+ *  po_lines as pl in scope. The amount is for service lines, billed as everywhere else; 0 on goods. */
+export const INVOICED_PER_PO_LINE = sql`
+  COALESCE((SELECT SUM(${CREDIT_SIGN} * il.quantity) FROM invoice_lines il
+    JOIN invoices i ON i.id = il.invoice_id WHERE il.po_line_id = pl.id), 0) AS invoiced_qty,
+  COALESCE((SELECT SUM(${CREDIT_SIGN} * ${BILLING_NET}) FILTER (WHERE pl.kind = 'SERVICE') FROM invoice_lines il
+    JOIN invoices i ON i.id = il.invoice_id WHERE il.po_line_id = pl.id), 0) AS invoiced_amount`;
+
 export async function getPurchaseOrder(id: string) {
   const [h] = (
     await db.execute(sql`
@@ -222,8 +230,7 @@ export async function getPurchaseOrder(id: string) {
       SELECT pl.id, pl.description, pl.kind, pl.quantity_ordered, pl.unit_price_minor, pl.category_id,
         COALESCE((SELECT SUM(rl.quantity_received) FROM receipt_lines rl WHERE rl.po_line_id = pl.id), 0) AS received,
         (SELECT COUNT(*) FROM receipt_lines rl WHERE rl.po_line_id = pl.id) AS accepted_count,
-        COALESCE((SELECT SUM(il.quantity) FROM invoice_lines il WHERE il.po_line_id = pl.id), 0) AS invoiced_qty,
-        COALESCE((SELECT SUM(il.amount_minor) FROM invoice_lines il WHERE il.po_line_id = pl.id), 0) AS invoiced_amount
+        ${INVOICED_PER_PO_LINE}
       FROM po_lines pl WHERE pl.purchase_order_id = ${id} ORDER BY pl.description, pl.id`)
   ).rows as Row[];
   const mapped = lines.map((l) => ({
@@ -264,7 +271,8 @@ function paymentFields(r: Row, today: string) {
     issueDate: (r.issue_date as string | null) ?? null,
     dueDate,
     paymentTermsDays: r.payment_terms_days === null ? null : num(r.payment_terms_days),
-    paymentStatus: r.payment_status as string,
+    // The column says UNPAID on a credit note because it may say nothing else; there is nothing to pay.
+    paymentStatus: r.kind === "CREDIT_NOTE" ? null : (r.payment_status as string),
     paidOn: (r.paid_on as string | null) ?? null,
     overdue: isInvoiceOverdue({ status: r.status as string, paymentStatus: r.payment_status as string, dueDate }, today),
   };
@@ -274,14 +282,16 @@ export async function listInvoices(q: ListQuery, today: string = todayIso()) {
   const rows = (
     await db.execute(sql`
       SELECT i.id, i.number, i.status, i.created_at, i.supplier_id, i.purchase_order_id, i.currency,
+             i.kind::text AS kind, i.credited_invoice_id, ci.number AS credited_number,
              i.stated_tax_minor, s.name AS supplier, ${PAYMENT_COLUMNS},
              COALESCE(SUM(${BILLING_NET}), 0) AS total_minor
       FROM invoices i
       LEFT JOIN suppliers s ON s.id = i.supplier_id
+      LEFT JOIN invoices ci ON ci.id = i.credited_invoice_id
       LEFT JOIN invoice_lines il ON il.invoice_id = i.id
       LEFT JOIN po_lines pl ON pl.id = il.po_line_id
       WHERE TRUE${eq("i.status::text", q.status)}
-      GROUP BY i.id, s.name
+      GROUP BY i.id, s.name, ci.number
       ORDER BY i.created_at DESC, i.id
       LIMIT ${q.limit} OFFSET ${q.offset}
     `)
@@ -304,6 +314,9 @@ export async function listInvoices(q: ListQuery, today: string = todayIso()) {
     return {
       id: r.id,
       number: r.number,
+      kind: r.kind as string,
+      creditedInvoiceId: r.credited_invoice_id as string | null,
+      creditedInvoiceNumber: r.credited_number as string | null,
       status: r.status,
       currency: r.currency,
       createdAt: r.created_at,
@@ -318,6 +331,17 @@ export async function listInvoices(q: ListQuery, today: string = todayIso()) {
       ...paymentFields(r, today),
     };
   });
+}
+
+/** Net of the APPROVED credit notes of one invoice. */
+async function approvedCreditsMinor(invoiceId: string) {
+  const { rows } = await db.execute(sql`
+    SELECT COALESCE(SUM(${BILLING_NET}), 0)::bigint AS total
+    FROM invoices i
+    JOIN invoice_lines il ON il.invoice_id = i.id
+    LEFT JOIN po_lines pl ON pl.id = il.po_line_id
+    WHERE i.credited_invoice_id = ${invoiceId} AND i.status = 'APPROVED'`);
+  return num((rows[0] as Row).total);
 }
 
 function taxableLine(l: Row) {
@@ -336,9 +360,11 @@ export async function getInvoice(id: string, today: string = todayIso()) {
   const [h] = (
     await db.execute(sql`
       SELECT i.id, i.number, i.status, i.exceptions, i.created_at, i.purchase_order_id, i.supplier_id,
-             i.stated_tax_minor, i.currency, s.name AS supplier, ${PAYMENT_COLUMNS}
+             i.stated_tax_minor, i.currency, s.name AS supplier, ${PAYMENT_COLUMNS},
+             i.kind::text AS kind, i.credited_invoice_id, ci.number AS credited_number
       FROM invoices i
       JOIN suppliers s ON s.id = i.supplier_id
+      LEFT JOIN invoices ci ON ci.id = i.credited_invoice_id
       WHERE i.id = ${id}`)
   ).rows as Row[];
   if (!h) throw new DomainError("NOT_FOUND", "Invoice not found");
@@ -376,16 +402,23 @@ export async function getInvoice(id: string, today: string = todayIso()) {
       lineTaxMinor: tax.lineTaxMinor[i],
     };
   });
+  const totalMinor = mapped.reduce((sum, l) => sum + l.lineTotalMinor, 0);
+  const creditedMinor = h.kind === "CREDIT_NOTE" ? null : await approvedCreditsMinor(id);
   return {
     id: h.id as string,
     number: h.number as string,
+    kind: h.kind as string,
+    creditedInvoiceId: h.credited_invoice_id as string | null,
+    creditedInvoiceNumber: h.credited_number as string | null,
+    creditedMinor,
+    openMinor: creditedMinor === null ? null : totalMinor - creditedMinor,
     status: h.status as string,
     currency: h.currency as string,
     createdAt: h.created_at,
     supplierId: h.supplier_id as string,
     supplier: h.supplier as string,
     purchaseOrderId: h.purchase_order_id as string | null,
-    totalMinor: mapped.reduce((sum, l) => sum + l.lineTotalMinor, 0),
+    totalMinor,
     taxMinor: tax.taxMinor,
     grossMinor: tax.grossMinor,
     statedTaxMinor: stated,

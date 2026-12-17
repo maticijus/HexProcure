@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "drizzle-orm";
-import { Card, Fact, StatusPill, TABLE_HEAD, PageHeader } from "@/components/ui";
+import { BTN_SECONDARY, Card, Fact, StatusPill, TABLE_HEAD, PageHeader } from "@/components/ui";
 import type { MatchException } from "@/domain/matching";
 import { formatBps } from "@/domain/invoice-tax";
 import { InvoiceActions } from "@/components/InvoiceActions";
@@ -46,17 +46,22 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const money = (n: number) => formatMoney(n, invoice.currency);
   const finance = user.role === "FINANCE" || user.role === "ADMIN";
   const paid = invoice.paymentStatus === "PAID";
+  const creditNote = invoice.kind === "CREDIT_NOTE";
+  const approved = invoice.status === "APPROVED";
   const day = (iso: string | null) => (iso === null ? t("invoices.not_set") : formatDate(iso));
   const orNotGiven = (n: number | null) => (n === null ? t("invoices.tax_not_given") : money(n));
   const orderId = invoice.purchaseOrderId;
   // An invoice with an order is approved by FINANCE or ADMIN, one without by the role of its next step.
   const nextRole = invoice.approvalSteps.find((s) => s.decidedAt === null)?.role;
-  const mayApprove = orderId ? finance : nextRole !== undefined && (user.role === nextRole || user.role === "ADMIN");
+  const mayApprove = orderId || creditNote ? finance : nextRole !== undefined && (user.role === nextRole || user.role === "ADMIN");
 
   return (
     <div>
-      <PageHeader title={t("invoices.invoice_n", { number: invoice.number })}>
+      <PageHeader title={t(creditNote ? "invoices.credit_note_n" : "invoices.invoice_n", { number: invoice.number })}>
         <span data-testid="status"><StatusPill status={invoice.status} /></span>
+        {!creditNote && approved && finance && (
+          <Link href={`/invoices/new?creditOf=${id}`} className={BTN_SECONDARY}>{t("invoices.create_credit_note")}</Link>
+        )}
       </PageHeader>
       <Link href="/invoices" className="mb-4 block w-fit text-[13px] text-gray-500 hover:underline">{t("common.invoices")}</Link>
       <Card>
@@ -75,9 +80,20 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           <Fact label={t("invoices.gross_total")}><span data-testid="gross-total">{orNotGiven(invoice.grossMinor)}</span></Fact>
           <Fact label={t("invoices.stated_tax_total")}><span data-testid="stated-tax">{orNotGiven(invoice.statedTaxMinor)}</span></Fact>
           <Fact label={t("invoices.tax_difference")}><span data-testid="tax-difference">{orNotGiven(invoice.taxDifferenceMinor)}</span></Fact>
+          {creditNote && (
+            <Fact label={t("invoices.credits_invoice")}>
+              <Link href={`/invoices/${invoice.creditedInvoiceId}`} className="text-[var(--brand)] hover:underline">{invoice.creditedInvoiceNumber}</Link>
+            </Fact>
+          )}
+          {!creditNote && approved && (
+            <>
+              <Fact label={t("invoices.credited_amount")}><span data-testid="credited">{money(invoice.creditedMinor ?? 0)}</span></Fact>
+              <Fact label={t("invoices.open_amount")}><span data-testid="open-amount">{money(invoice.openMinor ?? 0)}</span></Fact>
+            </>
+          )}
         </div>
       </Card>
-      <Card title={t("invoices.payment")}>
+      {invoice.paymentStatus !== null && <Card title={t("invoices.payment")}>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4 p-5">
           <Fact label={t("invoices.payment_status")}>
             <span data-testid="payment-status"><StatusPill status={invoice.paymentStatus} /></span>
@@ -100,7 +116,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             today={todayIso()}
           />
         )}
-      </Card>
+      </Card>}
       <Card title={t("common.lines")}>
         <table className="w-full text-[13px]">
           <thead><tr className={TABLE_HEAD}>
@@ -157,7 +173,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
                 <tr key={i} className="border-t border-gray-100">
                   <td className="px-5 py-3 font-medium">{enumLabel("matchException", x.type)}</td>
                   <td className="px-5 py-3">{x.invoiceLineIndex + 1}</td>
-                  <td className="px-5 py-3">{(x.poLineId && poLineNames.get(x.poLineId)) || t("invoices.po_line_none")}</td>
+                  <td className="px-5 py-3">{(x.poLineId && poLineNames.get(x.poLineId)) || (x.type === "OVER_CREDITED" ? "-" : t("invoices.po_line_none"))}</td>
                   <td className="px-5 py-3">{exceptionSentence(x, money)}</td>
                 </tr>
               ))}

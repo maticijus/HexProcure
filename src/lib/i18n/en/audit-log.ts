@@ -54,6 +54,7 @@ export const auditLog = {
   "auditAction.SESSIONS_REVOKED": "Sessions revoked",
   "auditAction.REQUISITION_AUTO_APPROVED": "Auto-approved for an agent",
   "auditKey.total": "Total",
+  "auditKey.creditedInvoice": "Credited invoice",
   "auditKey.sequence": "Step",
   "auditKey.approverRole": "Approver role",
   "auditKey.supplier": "Supplier",

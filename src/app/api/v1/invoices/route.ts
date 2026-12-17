@@ -5,6 +5,8 @@ import { errorToResponse, getActor, readJson } from "@/lib/api/helpers";
 import { listInvoices, parseListQuery } from "@/lib/services/reads";
 
 interface CreateInvoiceBody {
+  kind?: "INVOICE" | "CREDIT_NOTE";
+  creditedInvoiceId?: string | null;
   supplierId?: string;
   purchaseOrderId?: string | null;
   currency?: string | null;
@@ -43,6 +45,8 @@ export async function POST(request: Request) {
       }
       const invoice = await createInvoice(
         {
+          kind: body.kind,
+          creditedInvoiceId: body.creditedInvoiceId,
           supplierId: body.supplierId,
           purchaseOrderId: body.purchaseOrderId,
           currency: body.currency,
