@@ -36,7 +36,7 @@ Segregation of duties: a token with auto-approve limits cannot also hold `receip
 | `requisitions:read` / `requisitions:write` | `/requisitions*` (not `/order`); read also covers `GET /cost-centers` and `GET /meta/*` |
 | `purchase-orders:read` / `purchase-orders:write` | `/purchase-orders*` and `POST /requisitions/:id/order`; write also lets auto-approval order |
 | `receipts:write` | `POST /purchase-orders/:id/receipts` |
-| `invoices:read` / `invoices:write` | `/invoices*` except `/invoices/:id/approve`, `PATCH /invoices/:id` and `/invoices/:id/payment`, which no token can call |
+| `invoices:read` / `invoices:write` | `/invoices*` except `/invoices/:id/approve` (closed to scoped tokens; a `legacy:full` token still passes, see Known gaps), and `PATCH /invoices/:id` and `/invoices/:id/payment`, which no token can call |
 | `suppliers:read` | `GET /suppliers*` |
 | `analytics:read` | `GET /analytics/*` |
 | `sourcing:read` / `sourcing:write` / `sourcing:send`, `contracts:read` / `contracts:write`, `categories:read` / `categories:write` | `/sourcing*`, `/contracts*` (read, create, edit and delete drafts; `activate`, `renew` and `terminate` are human sign-offs no token can call), `/categories*` |

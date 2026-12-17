@@ -105,7 +105,7 @@ What a small procurement team still lacks, checked against the code on the Decem
 
 | # | Gap | Evidence | Reason deferred |
 |---|---|---|---|
-| 1 | Password reset by email and invitation links | built, see "Shipped in December 2026"; evidence `src/app/api/v1/auth/password-reset/route.ts`, `src/lib/services/auth-tokens.ts`, `drizzle/0024_auth_tokens.sql` | Nothing left in this row. Known: the `USER_INVITED` audit row is written after the mail send, outside the issuing transaction, and the token stays in the URL fragment until the page navigates |
+| 1 | Password reset by email and invitation links | built, see "Shipped in December 2026"; evidence `src/app/api/v1/auth/password-reset/route.ts`, `src/lib/services/auth-tokens.ts`, `drizzle/0024_auth_tokens.sql` | Nothing left in this row. Known: the `USER_INVITED` audit row is written after the mail send, outside the issuing transaction |
 | 2 | Requisition withdraw, edit and resubmit after rejection, cancel | routes under `src/app/api/v1/requisitions/` are only `submit`, `order`, `status` and the collection routes | Changes the requisition state machine and approval rows; wants its own review, not a side lane |
 | 3 | Invoices without a purchase order (rent, utilities, subscriptions) | `invoices.purchase_order_id` is NOT NULL (`src/lib/db/schema.ts:208`) | New approval route and cost-center coding for invoices; large |
 | 4 | Payment stage: payment file export, aging | Built: due date, terms, paid date, `UNPAID` or `PAID` (`src/lib/services/p2p/invoice-payment.ts`, `drizzle/0025_invoice_payment.sql`). Left: no export route and no aging report | The payment file export needs a format decision by the founder; aging reads `due_date`, which now exists. A third status such as `SCHEDULED` is not built: nothing would set it |
@@ -137,7 +137,7 @@ What a small procurement team still lacks, checked against the code on the Decem
 | 30 | int4 products in read queries | requisition and purchase order read queries multiply quantity by price in `int4` (`src/lib/services/reads.ts`); the invoice reads use a bigint cast | Overflow needs a very large line; depends on the create guards |
 | 31 | One definition of the billing net rule | the rule (`amount_minor` counts on SERVICE lines only) is written twice in SQL and twice in TypeScript; a test pins them equal | Refactor when the next change touches it |
 | 32 | IPv6 rate-limit key without Redis | without `REDIS_URL` the per-client limit keys on the raw address, so an IPv6 client can rotate addresses inside one /64 (login behaves the same) | Set `REDIS_URL`; the reset mail cap per user does not depend on it |
-| 33 | `legacy:full` API tokens | tokens created before migration 0014 pass every route whose scope is null (`tokenAllows` in `src/domain/scopes.ts` returns true for `legacy:full` first), including invoice approve and user invitation | Revoke and re-issue old tokens with explicit scopes; a code change is a separate task |
+| 33 | `legacy:full` API tokens | tokens created before migration 0014 pass the null-scope routes that do not refuse tokens in code (`tokenAllows` in `src/domain/scopes.ts` returns true for `legacy:full` first), including invoice approve and revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms and payment refuse every token | Revoke and re-issue old tokens with explicit scopes; a code change is a separate task |
 
 ## Provider and model
 
