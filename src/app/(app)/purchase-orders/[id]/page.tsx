@@ -7,6 +7,7 @@ import { PoRowActions } from "@/components/PoRowActions";
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
+import { INVOICED_PER_PO_LINE } from "@/lib/services/reads";
 import { getCurrentUser } from "@/lib/session";
 import { sumLinesMinor } from "@/lib/ui-text";
 import { enumLabel, t } from "@/lib/i18n";
@@ -31,8 +32,7 @@ async function load(id: string) {
     SELECT pl.id, pl.description, pl.kind, pl.quantity_ordered, pl.unit_price_minor, CASE WHEN cp.name IS NULL THEN c.name ELSE cp.name || ' / ' || c.name END AS category,
       COALESCE((SELECT SUM(rl.quantity_received) FROM receipt_lines rl WHERE rl.po_line_id = pl.id), 0) AS received,
       (SELECT COUNT(*) FROM receipt_lines rl WHERE rl.po_line_id = pl.id) AS accepted_count,
-      COALESCE((SELECT SUM(il.quantity) FROM invoice_lines il WHERE il.po_line_id = pl.id), 0) AS invoiced_qty,
-      COALESCE((SELECT SUM(il.amount_minor) FROM invoice_lines il WHERE il.po_line_id = pl.id), 0) AS invoiced_amount
+      ${INVOICED_PER_PO_LINE}
     FROM po_lines pl LEFT JOIN categories c ON c.id = pl.category_id
       LEFT JOIN categories cp ON cp.id = c.parent_id WHERE pl.purchase_order_id = ${id} ORDER BY pl.description`)).rows as unknown as Line[];
   return { header, lines };

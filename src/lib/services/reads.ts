@@ -206,6 +206,14 @@ export async function listPurchaseOrders(q: ListQuery) {
   }));
 }
 
+/** Columns invoiced_qty and invoiced_amount of one order line, net of committed credit notes. Needs
+ *  po_lines as pl in scope. The amount is for service lines, billed as everywhere else; 0 on goods. */
+export const INVOICED_PER_PO_LINE = sql`
+  COALESCE((SELECT SUM(${CREDIT_SIGN} * il.quantity) FROM invoice_lines il
+    JOIN invoices i ON i.id = il.invoice_id WHERE il.po_line_id = pl.id), 0) AS invoiced_qty,
+  COALESCE((SELECT SUM(${CREDIT_SIGN} * ${BILLING_NET}) FILTER (WHERE pl.kind = 'SERVICE') FROM invoice_lines il
+    JOIN invoices i ON i.id = il.invoice_id WHERE il.po_line_id = pl.id), 0) AS invoiced_amount`;
+
 export async function getPurchaseOrder(id: string) {
   const [h] = (
     await db.execute(sql`
@@ -222,10 +230,7 @@ export async function getPurchaseOrder(id: string) {
       SELECT pl.id, pl.description, pl.kind, pl.quantity_ordered, pl.unit_price_minor, pl.category_id,
         COALESCE((SELECT SUM(rl.quantity_received) FROM receipt_lines rl WHERE rl.po_line_id = pl.id), 0) AS received,
         (SELECT COUNT(*) FROM receipt_lines rl WHERE rl.po_line_id = pl.id) AS accepted_count,
-        COALESCE((SELECT SUM(${CREDIT_SIGN} * il.quantity) FROM invoice_lines il
-          JOIN invoices i ON i.id = il.invoice_id WHERE il.po_line_id = pl.id), 0) AS invoiced_qty,
-        COALESCE((SELECT SUM(${CREDIT_SIGN} * il.amount_minor) FROM invoice_lines il
-          JOIN invoices i ON i.id = il.invoice_id WHERE il.po_line_id = pl.id), 0) AS invoiced_amount
+        ${INVOICED_PER_PO_LINE}
       FROM po_lines pl WHERE pl.purchase_order_id = ${id} ORDER BY pl.description, pl.id`)
   ).rows as Row[];
   const mapped = lines.map((l) => ({
