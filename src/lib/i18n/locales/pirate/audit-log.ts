@@ -30,4 +30,7 @@ export const auditLog: Messages = {
   "auditAction.PAYMENT_TERMS_SET": "Terms of settling set",
   "auditAction.PAYMENT_RECORDED": "Payment recorded",
   "auditAction.PAYMENT_REVERTED": "Payment undone",
+  "auditKey.sequence": "Step",
+  "auditKey.approverRole": "Rank of the aye",
+  "auditAction.APPROVAL_STEP_APPROVED": "Aye given",
 };
