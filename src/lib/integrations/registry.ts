@@ -20,7 +20,7 @@ export function registerConfiguredConnectors(): void {
       createWebhookConnector({
         url: webhookUrl,
         secret: process.env.INTEGRATION_WEBHOOK_SECRET,
-        handles: ["PO_CREATED", "PO_CANCELLED", "INVOICE_APPROVED"],
+        handles: ["PO_CREATED", "PO_CANCELLED", "INVOICE_APPROVED", "CREDIT_NOTE_APPROVED"],
       }),
     );
   }
