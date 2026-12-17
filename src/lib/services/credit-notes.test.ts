@@ -13,7 +13,6 @@ import {
   users,
 } from "@/lib/db/schema";
 import { createRequisitionWithLine, seedOrg, truncateAll } from "@/lib/testing/seed";
-import { legacyToken } from "@/lib/testing/tokens";
 import {
   addReceipt,
   approveInvoice,
@@ -267,7 +266,7 @@ describe("approving a credit note", () => {
     for (const actor of [s.requester, s.manager]) {
       await expect(approveInvoice(note.id, actor.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
-    const token = await legacyToken(s.finance.id);
+    const token = { id: "t", kind: "user" as const, label: null };
     await expect(runWithToken(token, () => approveInvoice(note.id, s.finance.id))).rejects.toMatchObject({ code: "FORBIDDEN" });
 
     expect(await approveInvoice(note.id, s.finance.id)).toEqual({ status: "APPROVED" });
@@ -329,7 +328,7 @@ describe("what the other readers see", () => {
 
   it("an approved credit note lowers spend and raises received-not-invoiced", async () => {
     const { s, poLineId, invoice } = await orderInvoice();
-    const notInvoiced = async () => (await accrualsReport({ groupBy: "supplier" })).totals[0];
+    const notInvoiced = async () => (await accrualsReport({ groupBy: "supplier" })).totals[0]?.receivedNotInvoicedMinor ?? 0;
     const before = await notInvoiced();
     const note = await credit(s, invoice.id, [goods(poLineId, 2)]);
     await matchInvoiceById(note.id, s.finance.id);
@@ -338,7 +337,7 @@ describe("what the other readers see", () => {
     expect(await spendByGroup({ groupBy: "supplier" })).toMatchObject([{ totalMinor: 15_992, documentCount: 1 }]);
     expect(await spendByGroup({ groupBy: "category" })).toMatchObject([{ totalMinor: 15_992, documentCount: 1 }]);
     expect((await analyticsSummary()).totals).toEqual([{ currency: "EUR", totalMinor: 15_992, invoiceCount: 1 }]);
-    expect((await notInvoiced()).receivedNotInvoicedMinor).toBe(before.receivedNotInvoicedMinor + 3_998);
+    expect(await notInvoiced()).toBe(before + 3_998);
   });
 
   it("a credit note has no payment status and refuses terms and payment", async () => {

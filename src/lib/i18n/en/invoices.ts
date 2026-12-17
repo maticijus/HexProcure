@@ -54,6 +54,8 @@ export const invoices = {
   "invoices.exception_OVER_INVOICED_AMOUNT": "Invoiced {actual} in total, ordered {expected}",
   "invoices.exception_SERVICE_NOT_ACCEPTED": "Invoiced {actual} in total, accepted {expected}",
   "invoices.exception_PRICE_MISMATCH": "Invoiced {actual}, order {expected}",
+  "matchException.OVER_CREDITED": "Credited above what the invoice billed",
+  "invoices.exception_OVER_CREDITED": "Credited {actual} in total, billed {expected}",
   "invoices.payment": "Payment",
   "invoices.payment_status": "Payment status",
   "invoices.due_date": "Due date",

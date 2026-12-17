@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { DomainError } from "@/lib/services/p2p";
 import { BILLING_NET } from "@/lib/services/reads";
+import { CREDIT_SIGN } from "@/lib/services/p2p/shared";
 import { UNCATEGORISED_KEY } from "@/domain/categories";
 
 export type AnalyticsGroupBy = "supplier" | "costCenter" | "month" | "category";
@@ -55,7 +56,7 @@ function buildQuery(groupBy: Exclude<AnalyticsGroupBy, "category">, from?: strin
     SELECT ${expr} AS key,
            i.currency AS currency,
            ${AMOUNT} AS total_minor,
-           COUNT(DISTINCT i.id)::int AS document_count
+           ${INVOICES_COUNTED} AS document_count
     FROM invoices i
     LEFT JOIN suppliers s ON s.id = i.supplier_id
     LEFT JOIN purchase_orders po ON po.id = i.purchase_order_id
@@ -68,8 +69,10 @@ function buildQuery(groupBy: Exclude<AnalyticsGroupBy, "category">, from?: strin
   `;
 }
 
-/** Billing net (amount_minor counts on SERVICE lines only): the same rule as reads and the approve payload. Needs il and pl in scope. */
-const AMOUNT = sql`COALESCE(SUM(${BILLING_NET}), 0)::bigint`;
+/** Signed billing net (amount_minor counts on SERVICE lines only): the same rule as reads and the approve payload. Needs il and pl in scope. */
+const AMOUNT = sql`COALESCE(SUM(${CREDIT_SIGN} * ${BILLING_NET}), 0)::bigint`;
+/** A credit note lowers a total; it is not a document of spend. */
+const INVOICES_COUNTED = sql`(COUNT(DISTINCT i.id) FILTER (WHERE i.kind = 'INVOICE'))::int`;
 
 /** bigint sums arrive as strings; never round a total that Number cannot hold. */
 export function toSafeMinor(value: string | number): number {
@@ -90,7 +93,7 @@ async function spendByCategory(level: CategoryLevel, from?: string, to?: string)
       SELECT ${id} AS category_id, ${key} AS key, ${parent} AS parent_id,
              i.currency AS currency,
              ${AMOUNT} AS total_minor,
-             COUNT(DISTINCT i.id)::int AS document_count
+             ${INVOICES_COUNTED} AS document_count
       FROM invoices i
       LEFT JOIN invoice_lines il ON il.invoice_id = i.id
       LEFT JOIN po_lines pl ON pl.id = il.po_line_id
@@ -148,7 +151,7 @@ export async function analyticsSummary(): Promise<AnalyticsSummary> {
     await db.execute(sql`
       SELECT i.currency AS currency,
              ${AMOUNT} AS total_minor,
-             COUNT(DISTINCT i.id)::int AS invoice_count
+             ${INVOICES_COUNTED} AS invoice_count
       FROM invoices i
       LEFT JOIN invoice_lines il ON il.invoice_id = i.id
       LEFT JOIN po_lines pl ON pl.id = il.po_line_id

@@ -4,6 +4,7 @@ import { DomainError } from "@/lib/services/p2p";
 import { COMMITTED_INVOICE_STATUSES } from "@/lib/services/p2p/invoices";
 import { toSafeMinor } from "@/lib/services/analytics";
 import { BILLING_NET } from "@/lib/services/reads";
+import { CREDIT_SIGN } from "@/lib/services/p2p/shared";
 import { summarizeAccruals, type AccrualLine, type AccrualSummary } from "@/domain/accruals";
 import { isValidIsoDate } from "@/domain/dates";
 import { appTimeZone, todayIso } from "@/lib/timezone";
@@ -41,8 +42,8 @@ export async function accrualsReport(opts: { groupBy: AccrualsGroupBy; asOf?: st
              pl.quantity_ordered, pl.unit_price_minor,
              COALESCE(r.qty, 0)::text AS received_qty,
              COALESCE(r.n, 0)::text AS received_rows,
-             COALESCE(i.qty, 0)::text AS invoiced_qty,
-             COALESCE(i.amount, 0)::text AS invoiced_amount
+             COALESCE(inv.qty, 0)::text AS invoiced_qty,
+             COALESCE(inv.amount, 0)::text AS invoiced_amount
       FROM po_lines pl
       JOIN purchase_orders po ON po.id = pl.purchase_order_id
       JOIN suppliers s ON s.id = po.supplier_id
@@ -53,12 +54,12 @@ export async function accrualsReport(opts: { groupBy: AccrualsGroupBy; asOf?: st
         WHERE rl.po_line_id = pl.id AND (rc.received_at AT TIME ZONE ${zone})::date <= ${asOf}::date
       ) r ON true
       LEFT JOIN LATERAL (
-        SELECT SUM(il.quantity) AS qty,
-               SUM(${BILLING_NET}) AS amount
-        FROM invoice_lines il JOIN invoices inv ON inv.id = il.invoice_id
-        WHERE il.po_line_id = pl.id AND inv.status IN (${statuses})
-          AND (inv.created_at AT TIME ZONE ${zone})::date <= ${asOf}::date
-      ) i ON true
+        SELECT SUM(${CREDIT_SIGN} * il.quantity) AS qty,
+               SUM(${CREDIT_SIGN} * ${BILLING_NET}) AS amount
+        FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id
+        WHERE il.po_line_id = pl.id AND i.status IN (${statuses})
+          AND (i.created_at AT TIME ZONE ${zone})::date <= ${asOf}::date
+      ) inv ON true
       WHERE po.status <> 'CANCELLED' AND (po.created_at AT TIME ZONE ${zone})::date <= ${asOf}::date
     `)
   ).rows as unknown as LineRow[];

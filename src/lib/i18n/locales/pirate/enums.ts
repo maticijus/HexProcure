@@ -55,6 +55,7 @@ export const enums: Messages = {
   "matchException.OVER_INVOICED_AMOUNT": "Invoiced above the sum ordered",
   "matchException.SERVICE_NOT_ACCEPTED": "Service work not signed off",
   "matchException.PRICE_MISMATCH": "Price be off from the order",
+  "matchException.OVER_CREDITED": "Credited above the sum billed",
   "auditAction.API_TOKEN_CREATED": "Parrot token minted",
   "auditAction.API_TOKEN_REVOKED": "Parrot token flown off",
   "auditAction.CREATED": "Charted",

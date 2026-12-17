@@ -50,6 +50,7 @@ export const invoices: Messages = {
   "invoices.exception_OVER_INVOICED_AMOUNT": "Invoiced {actual} in total, ordered {expected}. The merchant be greedy.",
   "invoices.exception_SERVICE_NOT_ACCEPTED": "Invoiced {actual} in total, accepted {expected}. Work not yet signed off.",
   "invoices.exception_PRICE_MISMATCH": "Invoiced {actual}, order says {expected}. The price be off.",
+  "invoices.exception_OVER_CREDITED": "Credited {actual} in total, but only {expected} billed",
   "invoices.payment": "Settling up",
   "invoices.payment_status": "How the coin fares",
   "invoices.due_date": "Due by",

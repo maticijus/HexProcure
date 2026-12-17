@@ -1,7 +1,9 @@
-import { sql } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import type { db } from "@/lib/db";
 import { MAX_TOTAL_MINOR, totalWithinLimit } from "@/domain/sourcing";
-import { auditEvents } from "@/lib/db/schema";
+import { auditEvents, budgetReservations, budgets, invoiceLines, invoices, poLines } from "@/lib/db/schema";
+import { billingNetMinor, invoiceTaxSummary } from "@/domain/invoice-tax";
+import type { CreditLine } from "@/domain/credit-note";
 import { currentTokenAttribution } from "@/lib/services/actor-context";
 
 export class DomainError extends Error {
@@ -34,6 +36,11 @@ export function assertSession(message: string) {
 export const BILLING_NET = sql`CASE WHEN pl.kind = 'SERVICE'
   THEN COALESCE(il.amount_minor::bigint, il.quantity::bigint * il.unit_price_minor)
   ELSE il.quantity::bigint * il.unit_price_minor END`;
+
+/** The sign of one invoice in every sum over invoices (invoices as i): a committed credit note takes
+ *  away, an uncommitted one counts for nothing. Stored amounts are positive on both kinds. */
+export const CREDIT_SIGN = sql`CASE WHEN i.kind <> 'CREDIT_NOTE' THEN 1
+  WHEN i.status IN ('MATCHED', 'APPROVED') THEN -1 ELSE 0 END`;
 
 /** Roles allowed to turn an approved requisition into a purchase order. */
 export const ORDER_ROLES: ReadonlySet<string> = new Set(["MANAGER", "FINANCE", "ADMIN"]);
@@ -82,3 +89,92 @@ export function pgErrorCode(error: unknown): string | undefined {
 
 type TxCallback = Parameters<typeof db.transaction>[0];
 export type Tx = Parameters<TxCallback>[0];
+
+/** Invoice lines with the net each one bills, in the shape the credit note caps compare. */
+export async function loadNetLines(tx: Tx, where: SQL | undefined): Promise<(CreditLine & { poKind: "GOODS" | "SERVICE" | null })[]> {
+  const rows = await tx
+    .select({
+      poLineId: invoiceLines.poLineId,
+      costCenterId: invoiceLines.costCenterId,
+      quantity: invoiceLines.quantity,
+      unitPriceMinor: invoiceLines.unitPriceMinor,
+      amountMinor: invoiceLines.amountMinor,
+      poKind: poLines.kind,
+    })
+    .from(invoiceLines)
+    .innerJoin(invoices, eq(invoiceLines.invoiceId, invoices.id))
+    .leftJoin(poLines, eq(invoiceLines.poLineId, poLines.id))
+    .where(where);
+  return rows.map((r) => ({ ...r, netMinor: billingNetMinor({ ...r, kind: r.poKind }) }));
+}
+
+/** The budget rows an invoice without an order consumed, one per cost center. */
+export async function loadConsumed(tx: Tx, invoiceId: string) {
+  return tx
+    .select({
+      costCenterId: budgets.costCenterId,
+      budgetId: budgetReservations.budgetId,
+      amountMinor: budgetReservations.amountMinor,
+    })
+    .from(budgetReservations)
+    .innerJoin(budgets, eq(budgetReservations.budgetId, budgets.id))
+    .where(eq(budgetReservations.invoiceId, invoiceId));
+}
+
+/** Tax total on the same net basis as invoiceTotalMinor: null as soon as one line has no rate. */
+export async function invoiceTaxMinor(tx: Tx, invoiceId: string, currency: string) {
+  const rows = await tx
+    .select({
+      kind: poLines.kind,
+      quantity: invoiceLines.quantity,
+      unitPriceMinor: invoiceLines.unitPriceMinor,
+      amountMinor: invoiceLines.amountMinor,
+      taxRateBps: invoiceLines.taxRateBps,
+    })
+    .from(invoiceLines)
+    .leftJoin(poLines, eq(invoiceLines.poLineId, poLines.id))
+    .where(eq(invoiceLines.invoiceId, invoiceId));
+  const { taxMinor } = invoiceTaxSummary(
+    rows.map((r) => ({ ...r, amountMinor: billingNetMinor(r) })),
+    currency,
+    null,
+  );
+  return taxMinor;
+}
+
+export async function invoiceTotalMinor(tx: Tx, invoiceId: string) {
+  const { rows } = await tx.execute(sql`
+    SELECT COALESCE(SUM(${BILLING_NET}), 0)::bigint AS total
+    FROM invoice_lines il LEFT JOIN po_lines pl ON pl.id = il.po_line_id
+    WHERE il.invoice_id = ${invoiceId}`);
+  const { total } = rows[0] as { total: string };
+  const totalMinor = Number(total);
+  if (!Number.isSafeInteger(totalMinor)) {
+    throw new DomainError("INVALID_STATE", `Invoice total ${total} exceeds safe integer range`);
+  }
+  return totalMinor;
+}
+
+/** A negative reservation on the same budget row, per cost center, in ascending id order. */
+export async function returnBudget(tx: Tx, note: { id: string }, creditedInvoiceId: string) {
+  const netByCostCenter = await loadNetByCostCenter(tx, note.id);
+  const consumed = await loadConsumed(tx, creditedInvoiceId);
+  for (const costCenterId of [...netByCostCenter.keys()].sort()) {
+    const source = consumed.find((r) => r.costCenterId === costCenterId);
+    if (!source) throw new DomainError("INVALID_STATE", "The credited invoice consumed no budget for a cost center of this note");
+    await tx
+      .insert(budgetReservations)
+      .values({ budgetId: source.budgetId, invoiceId: note.id, amountMinor: -netByCostCenter.get(costCenterId)! });
+  }
+}
+
+/** Net per cost center of an invoice without an order. */
+export async function loadNetByCostCenter(tx: Tx, invoiceId: string) {
+  const lines = await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, invoiceId));
+  const netByCostCenter = new Map<string, number>();
+  for (const line of lines) {
+    const id = line.costCenterId!;
+    netByCostCenter.set(id, (netByCostCenter.get(id) ?? 0) + billingNetMinor({ ...line, kind: null }));
+  }
+  return netByCostCenter;
+}
