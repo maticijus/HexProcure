@@ -13,6 +13,7 @@ import {
 import { matchInvoice, type MatchException } from "@/domain/matching";
 import { invoiceTaxSummary } from "@/domain/invoice-tax";
 import { MAX_MINOR_AMOUNT } from "@/domain/money";
+import { resolvePaymentTerms, type PaymentTerms } from "@/domain/dates";
 import { audit, DomainError, pgErrorCode, type Tx } from "./shared";
 
 export interface CreateInvoiceInput {
@@ -21,6 +22,10 @@ export interface CreateInvoiceInput {
   number: string;
   /** Tax total as printed on the supplier invoice, in minor units. */
   statedTaxMinor?: number | null;
+  /** ISO dates and days; the due date defaults to issue date plus terms. */
+  issueDate?: string | null;
+  dueDate?: string | null;
+  paymentTermsDays?: number | null;
   /** taxRateBps: basis points, 0 to 10000; null or omitted means unknown, which is not 0. */
   lines: { poLineId?: string; quantity?: number; unitPriceMinor?: number; amountMinor?: number; taxRateBps?: number | null }[];
 }
@@ -104,6 +109,7 @@ async function insertInvoiceWithLines(
   number: string,
   lines: InvoiceInputLine[],
   statedTaxMinor: number | null,
+  terms: PaymentTerms,
   actorUserId: string,
 ) {
   try {
@@ -115,6 +121,7 @@ async function insertInvoiceWithLines(
         number,
         status: "PENDING",
         statedTaxMinor,
+        ...terms,
       })
       .returning();
     await tx.insert(invoiceLines).values(
@@ -139,6 +146,11 @@ async function insertInvoiceWithLines(
 
 export async function createInvoice(input: CreateInvoiceInput, actorUserId: string) {
   const number = validateInvoiceInput(input);
+  const terms = resolvePaymentTerms(
+    { issueDate: null, dueDate: null, paymentTermsDays: null },
+    { issueDate: input.issueDate, dueDate: input.dueDate, paymentTermsDays: input.paymentTermsDays },
+  );
+  if (!terms.ok) throw new DomainError("VALIDATION", terms.message);
 
   return db.transaction(async (tx) => {
     const [po] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, input.purchaseOrderId));
@@ -147,7 +159,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
       throw new DomainError("VALIDATION", "supplierId does not match the PO supplier");
     }
     await assertInvoiceLinesBelongToPo(tx, po.id, input.lines);
-    return insertInvoiceWithLines(tx, po, number, input.lines, input.statedTaxMinor ?? null, actorUserId);
+    return insertInvoiceWithLines(tx, po, number, input.lines, input.statedTaxMinor ?? null, terms.terms, actorUserId);
   });
 }
 

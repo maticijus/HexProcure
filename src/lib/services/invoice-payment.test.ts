@@ -63,6 +63,7 @@ describe("one net basis for reads and the approve payload", () => {
 });
 
 async function invoiceFor(number: string, upTo: "PENDING" | "MATCHED" | "APPROVED", terms: { issueDate?: string; paymentTermsDays?: number } = {}) {
+  await truncateAll(); // one organisation at a time: seedOrg twice would overlap its approval rules
   const { s, poId, poLine } = await receivedPo();
   const inv = await createInvoice(
     { supplierId: s.supplier.id, purchaseOrderId: poId, number, ...terms, lines: [{ poLineId: poLine.id, quantity: 10, unitPriceMinor: 1999 }] },
@@ -124,10 +125,10 @@ describe("recordInvoicePayment", () => {
     expect((await row(inv.id)).paymentStatus).toBe("UNPAID");
     await recordInvoicePayment(inv.id, "2026-12-05", s.finance.id);
     expect(await row(inv.id)).toMatchObject({ paymentStatus: "PAID", paidOn: "2026-12-05" });
+    expect(await actions(inv.id)).toContain("PAYMENT_RECORDED");
     const second = await invoiceFor("PY-1b", "APPROVED");
     await recordInvoicePayment(second.inv.id, "2026-12-06", (await adminUser()).id);
     expect((await row(second.inv.id)).paymentStatus).toBe("PAID");
-    expect(await actions(inv.id)).toContain("PAYMENT_RECORDED");
   });
 
   it("a payment is refused unless the invoice is APPROVED", async () => {
