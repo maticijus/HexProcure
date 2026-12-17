@@ -122,12 +122,13 @@ const attr = (node: unknown, name: string) => raw(at(node, `@_${name}`));
 
 const clean = (value: string, max: number) =>
   value
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, " ")
     .trim()
     .slice(0, max)
     .replace(/[\ud800-\udbff]$/, "")
     .trim();
 const optional = (node: unknown, max: number) => clean(raw(node), max) || null;
+const filled = (first: unknown, second: unknown) => (optional(first, 200) ? first : second);
 
 function assertCurrency(node: unknown, currency: string): void {
   const stated = attr(node, "currencyID");
@@ -190,7 +191,7 @@ function ublKind({ root, tree }: EInvoiceSource): "INVOICE" | "CREDIT_NOTE" {
 }
 
 function partyName(party: unknown): unknown {
-  return at(party, "PartyLegalEntity", "RegistrationName") ?? at(party, "PartyName", "Name");
+  return filled(at(party, "PartyLegalEntity", "RegistrationName"), at(party, "PartyName", "Name"));
 }
 
 function ublHeader(source: EInvoiceSource): Header {
@@ -206,7 +207,7 @@ function ublHeader(source: EInvoiceSource): Header {
     number: at(tree, "ID"),
     kind,
     issueDate: raw(at(tree, "IssueDate")),
-    dueDate: raw(at(tree, "DueDate") ?? at(tree, "PaymentMeans", "PaymentDueDate")),
+    dueDate: raw(filled(at(tree, "DueDate"), at(tree, "PaymentMeans", "PaymentDueDate"))),
     currency: at(tree, "DocumentCurrencyCode"),
     supplierName: partyName(supplier),
     supplierTaxId: at(vat, "CompanyID"),
@@ -356,8 +357,10 @@ export function mapEInvoice(source: EInvoiceSource): EInvoiceDraft {
   const warnings: EInvoiceWarning[] = [];
   const { issueDate, dueDate } = dates(header, warnings);
   const lines = header.lines.flatMap((l, i) => mapLine(l, i + 1, currency, warnings) ?? []);
-  if (header.chargeFlags.some((flag) => flag !== "true")) warnings.push({ code: "ALLOWANCE_LEFT_OUT" });
-  if (header.chargeFlags.includes("true")) warnings.push({ code: "CHARGE_LEFT_OUT" });
+  // xsd:boolean also allows 1 and 0.
+  const charges = header.chargeFlags.map((flag) => flag === "true" || flag === "1");
+  if (charges.includes(false)) warnings.push({ code: "ALLOWANCE_LEFT_OUT" });
+  if (charges.includes(true)) warnings.push({ code: "CHARGE_LEFT_OUT" });
 
   const statedNetMinor = headerAmount(header.net, currency, "statedNet");
   const ownTax = header.tax.find((t) => ["", currency].includes(attr(t, "currencyID").toUpperCase()));
@@ -367,7 +370,7 @@ export function mapEInvoice(source: EInvoiceSource): EInvoiceDraft {
     warnings.push({ code: "LINES_DO_NOT_ADD_UP" });
   }
 
-  const credited = header.credited.filter(Boolean);
+  const credited = header.kind === "CREDIT_NOTE" ? header.credited.filter(Boolean) : [];
   if (credited.length > 1) warnings.push({ code: "MULTIPLE_CREDITED_INVOICES" });
 
   return {
