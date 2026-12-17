@@ -1,23 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { BTN_PRIMARY, ErrorNote, INPUT } from "@/components/ui";
 import { postJson } from "@/lib/client-api";
 import { t } from "@/lib/i18n";
 
-const subscribeToHash = (notify: () => void) => {
-  window.addEventListener("hashchange", notify);
-  return () => window.removeEventListener("hashchange", notify);
-};
-const readHash = () => window.location.hash;
+const noSubscription = () => () => {};
 
 /** Shared by /reset-password and /accept-invite. The token rides in the URL fragment, so it never
- *  reaches a server log, a Referer header or a query string. */
+ *  reaches a server log, a Referer header or a query string; once read it is removed from the address
+ *  bar so it does not stay in the browser history. */
 export function SetPasswordForm({ endpoint, doneText }: { endpoint: string; doneText: string }) {
-  // undefined on the server and during hydration, then the token or null.
-  const hash = useSyncExternalStore(subscribeToHash, readHash, () => undefined);
-  const token = hash === undefined ? undefined : new URLSearchParams(hash.slice(1)).get("token");
+  const [initialHash] = useState(() => (typeof window === "undefined" ? "" : window.location.hash));
+  // false on the server and during hydration, so the first client render matches the server HTML.
+  const mounted = useSyncExternalStore(noSubscription, () => true, () => false);
+  // undefined until mounted, then the token or null.
+  const token = mounted ? new URLSearchParams(initialHash.slice(1)).get("token") : undefined;
+  useEffect(() => {
+    if (initialHash) window.history.replaceState(null, "", window.location.pathname);
+  }, [initialHash]);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
