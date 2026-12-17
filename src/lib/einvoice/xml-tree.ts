@@ -62,7 +62,8 @@ export function assertXmlShape(text: string): string | null {
     const skipped = SKIPPED.find(([open]) => text.startsWith(open, i));
     if (skipped) {
       const [open, close] = skipped;
-      const end = text.indexOf(close, i + open.length);
+      // As the parser does: the "?" that opens an instruction can also close it ("<?>").
+      const end = text.indexOf(close, i + (open === "<?" ? 1 : open.length));
       if (end === -1) break;
       if (open === "<?" && hasOpenQuote(text, i + open.length, end)) throw new EInvoiceRefusal("NOT_WELL_FORMED");
       if (open === "</") depth = Math.max(0, depth - 1);
