@@ -233,3 +233,29 @@ describe("invoice reads with tax", () => {
     expect(d.taxMinor).toBeNull();
   });
 });
+
+describe("large line amounts", () => {
+  it("lists an invoice whose goods line quantity times unit price exceeds the int4 range", async () => {
+    const { s, poId, poLine } = await receivedPo();
+    await createInvoice(
+      { supplierId: s.supplier.id, purchaseOrderId: poId, number: "BIG-1", lines: [{ poLineId: poLine.id, quantity: 70_000, unitPriceMinor: 40_000 }] },
+      s.finance.id,
+    );
+    const [row] = await listAll();
+    expect(row.totalMinor).toBe(2_800_000_000);
+  });
+
+  it("refuses a line whose quantity times unit price is not a safe integer, with or without a rate", async () => {
+    const { s, poId, poLine } = await receivedPo();
+    for (const [n, taxRateBps] of [["BIG-2", undefined], ["BIG-3", 1900]] as const) {
+      await expect(
+        createInvoice(
+          { supplierId: s.supplier.id, purchaseOrderId: poId, number: n, lines: [{ poLineId: poLine.id, quantity: MAX_MINOR_AMOUNT, unitPriceMinor: MAX_MINOR_AMOUNT, taxRateBps }] },
+          s.finance.id,
+        ),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+    }
+    expect(await db.select().from(invoices)).toHaveLength(0);
+  });
+});
+
