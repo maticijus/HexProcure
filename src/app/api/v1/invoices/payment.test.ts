@@ -7,6 +7,7 @@ import { apiRequest, bearerRequest, idParams, sessionCookie } from "@/lib/testin
 import { createApiToken } from "@/lib/services/api-tokens";
 import { seedReadFixture } from "@/lib/testing/read-fixture";
 import { truncateAll } from "@/lib/testing/seed";
+import { legacyToken } from "@/lib/testing/tokens";
 import { PATCH as patchTerms, GET as detail } from "./[id]/route";
 import { POST as recordPayment, DELETE as undoPayment } from "./[id]/payment/route";
 import { POST as create } from "./route";
@@ -73,6 +74,24 @@ describe("payment routes", () => {
       expect(res.status).toBe(403);
     }
     expect((await db.select().from(invoices).where(eq(invoices.id, id)))[0]).toMatchObject({ paymentStatus: "UNPAID", paidOn: null, paymentTermsDays: null });
+  });
+
+  it("a legacy:full token cannot set terms, record a payment or undo one, even with a FINANCE owner", async () => {
+    const f = await approvedInvoice();
+    const id = f.invoice.id;
+    const { plaintext } = await legacyToken(f.finance.id);
+    for (const res of [
+      await patchTerms(bearerRequest(plaintext, "PATCH", { paymentTermsDays: 30 }, `${base}/${id}`), idParams(id)),
+      await recordPayment(bearerRequest(plaintext, "POST", { paidOn: "2026-12-05" }, `${base}/${id}/payment`), idParams(id)),
+      await undoPayment(bearerRequest(plaintext, "DELETE", undefined, `${base}/${id}/payment`), idParams(id)),
+    ]) {
+      expect(res.status).toBe(403);
+    }
+    expect((await db.select().from(invoices).where(eq(invoices.id, id)))[0]).toMatchObject({ paymentStatus: "UNPAID", paidOn: null, paymentTermsDays: null });
+
+    await db.update(invoices).set({ paymentStatus: "PAID", paidOn: "2026-12-05" }).where(eq(invoices.id, id));
+    expect((await undoPayment(bearerRequest(plaintext, "DELETE", undefined, `${base}/${id}/payment`), idParams(id))).status).toBe(403);
+    expect((await db.select().from(invoices).where(eq(invoices.id, id)))[0].paymentStatus).toBe("PAID");
   });
 
   it("POST /invoices accepts the terms", async () => {

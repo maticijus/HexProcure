@@ -3,12 +3,20 @@ import { db } from "@/lib/db";
 import { invoices, users } from "@/lib/db/schema";
 import { isValidIsoDate, resolvePaymentTerms } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
+import { currentTokenAttribution } from "@/lib/services/actor-context";
 import { audit, DomainError, type Tx } from "./shared";
 
 export interface InvoiceTermsInput {
   issueDate?: string | null;
   dueDate?: string | null;
   paymentTermsDays?: number | null;
+}
+
+/** Payment terms and payments are a human sign-off: no API token, not even legacy:full, passes. */
+export function assertSession() {
+  if (currentTokenAttribution()) {
+    throw new DomainError("FORBIDDEN", "Payment terms and payments can only be changed in a FINANCE or ADMIN session");
+  }
 }
 
 export async function assertFinanceOrAdmin(tx: Tx, actorUserId: string) {
@@ -38,6 +46,7 @@ async function missOrState(tx: Tx, invoiceId: string, message: string, paidOn?: 
 
 /** Issue date, due date and terms. The row lock makes "refused when PAID" safe against a concurrent payment. */
 export async function setInvoiceTerms(invoiceId: string, input: InvoiceTermsInput, actorUserId: string) {
+  assertSession();
   return db.transaction(async (tx) => {
     await assertFinanceOrAdmin(tx, actorUserId);
     const [current] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
@@ -60,6 +69,7 @@ export async function setInvoiceTerms(invoiceId: string, input: InvoiceTermsInpu
 
 /** One conditional UPDATE is the lock: a concurrent second payment matches zero rows. */
 export async function recordInvoicePayment(invoiceId: string, paidOn: string, actorUserId: string) {
+  assertSession();
   if (typeof paidOn !== "string" || !isValidIsoDate(paidOn)) {
     throw new DomainError("VALIDATION", "paidOn must be a calendar date as YYYY-MM-DD");
   }
@@ -78,15 +88,16 @@ export async function recordInvoicePayment(invoiceId: string, paidOn: string, ac
 }
 
 export async function revertInvoicePayment(invoiceId: string, actorUserId: string) {
+  assertSession();
   return db.transaction(async (tx) => {
     await assertFinanceOrAdmin(tx, actorUserId);
     const [before] = await tx.select({ paidOn: invoices.paidOn }).from(invoices).where(eq(invoices.id, invoiceId)).for("update");
     const [reverted] = await tx
       .update(invoices)
       .set({ paymentStatus: "UNPAID", paidOn: null })
-      .where(and(eq(invoices.id, invoiceId), eq(invoices.paymentStatus, "PAID")))
+      .where(and(eq(invoices.id, invoiceId), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "PAID")))
       .returning(paymentFields);
-    if (!reverted) return missOrState(tx, invoiceId, "Only a PAID invoice can have its payment undone");
+    if (!reverted) return missOrState(tx, invoiceId, "Only the payment of an APPROVED, PAID invoice can be undone");
     await audit(tx, "invoice", invoiceId, "PAYMENT_REVERTED", actorUserId, { paidOn: before?.paidOn ?? null });
     return reverted;
   });
