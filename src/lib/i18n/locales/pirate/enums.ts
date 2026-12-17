@@ -104,6 +104,8 @@ export const enums: Messages = {
   "auditEntity.rfq": "Call fer quotes",
   "auditEntity.supplier": "Merchant",
   "auditEntity.user": "Crewmate",
+  "kind.INVOICE": "Debt",
+  "kind.CREDIT_NOTE": "Debt forgiven",
   "status.UNPAID": "Unpaid",
   "status.PAID": "Paid",
 };

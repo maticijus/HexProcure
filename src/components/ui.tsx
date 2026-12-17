@@ -30,6 +30,10 @@ export function StatusPill({ status }: { status: string }) {
   return <span className={`${PILL} ${STATUS_STYLES[status] ?? PILL_GREY}`}>{enumLabel("status", status)}</span>;
 }
 
+export function KindPill({ kind }: { kind: string }) {
+  return <span className={`${PILL} ${kind === "CREDIT_NOTE" ? PILL_WARN : PILL_PLAIN}`}>{enumLabel("kind", kind)}</span>;
+}
+
 export const INPUT =
   "mt-1 w-full min-h-9 rounded-lg border border-[#8c8c8c] bg-white px-3 py-1.5 text-[13px] text-[var(--ink-primary)]";
 

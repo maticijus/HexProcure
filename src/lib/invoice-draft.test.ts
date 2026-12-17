@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, unmatchedNote, toInvoicePayload, toNoOrderPayload, type PoLineOption } from "./invoice-draft";
+import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, unmatchedNote, toInvoicePayload, toNoOrderPayload, type PoLineOption, prefillCreditLines, toCreditPayload } from "./invoice-draft";
 
 const goods: PoLineOption = { id: "g1", description: "Monitor", kind: "GOODS", quantityOrdered: 2, unitPriceMinor: 10_000 };
 const service: PoLineOption = { id: "s1", description: "Install", kind: "SERVICE", quantityOrdered: 1, unitPriceMinor: 50_000 };
@@ -135,5 +135,28 @@ describe("toNoOrderPayload", () => {
     for (const bad of [{ quantity: "0" }, { quantity: "1.5" }, { unitPrice: "" }, { unitPrice: "1.234" }]) {
       expect(toNoOrderPayload([{ ...line, ...bad }], "EUR")).toBeNull();
     }
+  });
+});
+
+describe("credit note drafts", () => {
+  const billed = [
+    { poLineId: "g", costCenterId: null, costCenter: null, description: "Laptop", kind: "GOODS", quantity: 4, unitPriceMinor: 1999, lineTotalMinor: 7996, taxRateBps: 750 },
+    { poLineId: "s", costCenterId: null, costCenter: null, description: "Setup", kind: "SERVICE", quantity: 1, unitPriceMinor: 5000, lineTotalMinor: 4500, taxRateBps: null },
+  ];
+
+  it("prefills everything billed and leaves out a line set to 0", () => {
+    const drafts = prefillCreditLines(billed, "EUR");
+    expect(drafts.map((l) => [l.quantity, l.unitPrice, l.taxRate])).toEqual([["4", "19.99", "7.5"], ["1", "45.00", ""]]);
+    expect(toCreditPayload([drafts[0], { ...drafts[1], unitPrice: "0" }], "EUR")).toEqual([
+      { poLineId: "g", quantity: 4, unitPriceMinor: 1999, taxRateBps: 750 },
+    ]);
+    expect(toCreditPayload(drafts.map((l) => ({ ...l, quantity: "0" })), "EUR")).toBeNull();
+  });
+
+  it("builds coded lines for an invoice without an order", () => {
+    const [draft] = prefillCreditLines([{ ...billed[0], poLineId: null, kind: null, costCenterId: "cc" }], "EUR");
+    expect(toCreditPayload([draft], "EUR")).toEqual([
+      { description: "Laptop", quantity: 4, unitPriceMinor: 1999, taxRateBps: 750, costCenterId: "cc" },
+    ]);
   });
 });

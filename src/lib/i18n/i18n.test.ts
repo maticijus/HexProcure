@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { attachmentEntityType, contractStatus, contractType, integrationConnectionStatus, invoicePaymentStatus, invoiceStatus, orderCadence, poLineKind, poStatus, quoteStatus, requisitionStatus, rfqStatus, userRole } from "@/lib/db/schema";
+import { attachmentEntityType, contractStatus, contractType, integrationConnectionStatus, invoicePaymentStatus, invoiceStatus, orderCadence, poLineKind, poStatus, quoteStatus, requisitionStatus, rfqStatus, userRole, invoiceKind } from "@/lib/db/schema";
 import { currentLang, definePack, enumLabel, hasEnumLabel, locales, t } from "./index";
 import { en } from "./en";
 import { tRich } from "./rich";
@@ -118,7 +118,7 @@ describe("enumLabel", () => {
     const groups = [
       ["role", userRole.enumValues],
       ["status", [...requisitionStatus.enumValues, ...poStatus.enumValues, ...invoiceStatus.enumValues, ...invoicePaymentStatus.enumValues, ...rfqStatus.enumValues, ...quoteStatus.enumValues]],
-      ["kind", poLineKind.enumValues],
+      ["kind", [...poLineKind.enumValues, ...invoiceKind.enumValues]],
       ["cadence", orderCadence.enumValues],
       ["entity", attachmentEntityType.enumValues],
       ["qboStatus", integrationConnectionStatus.enumValues],

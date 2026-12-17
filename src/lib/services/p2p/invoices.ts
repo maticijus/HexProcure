@@ -14,7 +14,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { matchInvoice, type MatchException } from "@/domain/matching";
-import { checkCreditNote, type CreditLine, type CreditNoteContext } from "@/domain/credit-note";
+import { checkCreditNote, type CreditNoteContext } from "@/domain/credit-note";
 import { invoiceTaxSummary } from "@/domain/invoice-tax";
 import { guard as budgetGuard } from "@/domain/budget";
 import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
