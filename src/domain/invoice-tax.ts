@@ -51,3 +51,10 @@ export function parsePercentToBps(input: string): PercentParse {
   const bps = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0") || "0");
   return bps > 10_000 ? { ok: false } : { ok: true, bps };
 }
+
+/** Basis points as a percent for display: 1900 is "19%", 750 is "7.5%", 5 is "0.05%". */
+export function formatBps(bps: number): string {
+  const whole = Math.floor(bps / 100);
+  const fraction = String(bps % 100).padStart(2, "0").replace(/0$/, "");
+  return `${whole}${bps % 100 === 0 ? "" : `.${fraction}`}%`;
+}
