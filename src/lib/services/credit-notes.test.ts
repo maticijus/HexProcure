@@ -267,6 +267,36 @@ describe("matching a credit note", () => {
   });
 });
 
+describe("creating beside a concurrent match", () => {
+  it("a concurrent create takes the credited invoice before the order, so it cannot deadlock a match", async () => {
+    const { s, orderId, poLineId, invoice } = await orderInvoice();
+    const holder = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    try {
+      // What a sibling credit note match holds first; it takes the order next.
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM invoices WHERE id = $1 FOR UPDATE", [invoice.id]);
+      let settled = false;
+      const created = credit(s, invoice.id, [goods(poLineId, 1)]).finally(() => {
+        settled = true;
+      });
+      const blocked = async () =>
+        (
+          await db.execute(sql`
+            SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE NOT l.granted AND a.datname = current_database()`)
+        ).rows[0].n as number;
+      while (!settled && (await blocked()) !== 1);
+      const order = holder.query("SELECT id FROM purchase_orders WHERE id = $1 FOR UPDATE NOWAIT", [orderId]);
+      await expect(order).resolves.toMatchObject({ rowCount: 1 });
+      await holder.query("COMMIT");
+      await expect(created).resolves.toMatchObject({ status: "PENDING" });
+    } finally {
+      await holder.end();
+    }
+  });
+});
+
 describe("approving a credit note", () => {
   it("is for FINANCE or ADMIN in a session, once, from MATCHED", async () => {
     const { s, poLineId, invoice } = await orderInvoice(1900);
