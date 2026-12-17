@@ -59,7 +59,7 @@ describe("GET /api/v1/attachments/:id", () => {
       { params: Promise.resolve({ id: stored.id }) },
     );
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-disposition")).toBe('attachment; filename="invoice.xml"');
+    expect(res.headers.get("content-disposition")).toBe(`attachment; filename="invoice.xml"; filename*=UTF-8''invoice.xml`);
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await res.text()).toBe("<Invoice/>");
   });
