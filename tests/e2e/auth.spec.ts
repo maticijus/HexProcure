@@ -100,6 +100,21 @@ test.describe("password reset and invitation links", () => {
     await page.waitForURL("**/dashboard");
   });
 
+  test("the token leaves the address bar once the page has read it, and the form still works", async ({ page }) => {
+    const { token } = await userWithToken("PASSWORD_RESET");
+    await page.goto(`/reset-password#token=${token}`);
+    await expect(page.getByLabel("New password")).toBeVisible();
+    await expect.poll(() => new URL(page.url()).hash).toBe("");
+    await page.getByLabel("New password").fill("a-brand-new-pass");
+    await page.getByRole("button", { name: "Set password" }).click();
+    await expect(page.getByTestId("set-password-done")).toBeVisible();
+
+    const invite = await userWithToken("INVITATION");
+    await page.goto(`/accept-invite#token=${invite.token}`);
+    await expect(page.getByLabel("New password")).toBeVisible();
+    await expect.poll(() => new URL(page.url()).hash).toBe("");
+  });
+
   test("a page opened without a token says the link is incomplete", async ({ page }) => {
     await page.goto("/reset-password");
     await expect(page.getByText("This link is incomplete or already used")).toBeVisible();

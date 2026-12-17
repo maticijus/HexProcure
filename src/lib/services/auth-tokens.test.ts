@@ -56,6 +56,14 @@ describe("auth tokens", () => {
     expect(await redeem(token)).toBeNull();
   });
 
+  it("two redeems of one token at the same time: exactly one succeeds", async () => {
+    const user = await mkUser();
+    const { token } = await issueAuthToken(db, user.id, "PASSWORD_RESET");
+    const results = await Promise.all(Array.from({ length: 8 }, () => redeem(token)));
+    expect(results.filter((r) => r === user.id)).toHaveLength(1);
+    expect(results.filter((r) => r === null)).toHaveLength(7);
+  });
+
   it("refuses a token for the other purpose, an unknown token and a non-string", async () => {
     const user = await mkUser();
     const { token } = await issueAuthToken(db, user.id, "INVITATION");

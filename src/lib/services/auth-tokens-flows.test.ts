@@ -66,6 +66,13 @@ describe("requestPasswordReset", () => {
     expect(await db.select().from(authTokens)).toHaveLength(0);
   });
 
+  it("parallel reset requests for one user stay within the cap of 3 mails", async () => {
+    const user = await mkUser();
+    await Promise.all(Array.from({ length: 8 }, () => requestPasswordReset(user.email, transport)));
+    expect(sent).toHaveLength(3);
+    expect(await db.select().from(authTokens).where(eq(authTokens.userId, user.id))).toHaveLength(3);
+  });
+
   it("counts used tokens too: a new token does not reset the hourly cap", async () => {
     const user = await mkUser();
     for (let i = 0; i < 5; i++) await requestPasswordReset(user.email, transport);
