@@ -1,0 +1,3 @@
+<?xml version="1.0"?>
+<!DOCTYPE Invoice [ <!ENTITY x SYSTEM "http://127.0.0.1:9/"> ]>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"><ID>&x;</ID></Invoice>
