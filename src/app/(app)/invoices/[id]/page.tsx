@@ -5,7 +5,7 @@ import { Card, Fact, StatusPill, TABLE_HEAD, PageHeader } from "@/components/ui"
 import type { MatchException } from "@/domain/matching";
 import { formatBps } from "@/domain/invoice-tax";
 import { InvoiceActions } from "@/components/InvoiceActions";
-import { InvoicePayment } from "@/components/InvoicePayment";
+import { InvoicePayment } from "./InvoicePayment";
 import { db } from "@/lib/db";
 import { formatDate, formatDateValue, formatMoney } from "@/lib/format";
 import { exceptionSentence } from "@/lib/exception-text";

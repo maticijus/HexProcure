@@ -192,7 +192,7 @@ describe("payment status beside the matching status", () => {
 describe("reads", () => {
   const list = () => listInvoices(parseListQuery("http://x/i", "invoice"));
 
-  it("list and detail return the five fields; overdue is derived, not stored", async () => {
+  it("overdue is derived, not stored: list and detail return the five fields", async () => {
     const { s, inv } = await invoiceFor("RD-1", "APPROVED");
     const [fresh] = await list();
     expect(fresh).toMatchObject({ issueDate: null, dueDate: null, paymentTermsDays: null, paymentStatus: "UNPAID", paidOn: null, overdue: false });
