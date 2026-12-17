@@ -39,6 +39,9 @@ function validateInvoiceLine(line: InvoiceInputLine, i: number) {
   ) {
     throw new DomainError("VALIDATION", `line ${i}: unitPriceMinor must be a non-negative integer`);
   }
+  if (!Number.isSafeInteger(line.quantity * line.unitPriceMinor)) {
+    throw new DomainError("VALIDATION", `line ${i}: quantity times unitPriceMinor is too large`);
+  }
   if (line.amountMinor !== undefined && (!Number.isInteger(line.amountMinor) || line.amountMinor < 0)) {
     throw new DomainError("VALIDATION", `line ${i}: amountMinor must be a non-negative integer`);
   }

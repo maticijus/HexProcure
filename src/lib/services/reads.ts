@@ -256,7 +256,7 @@ export async function listInvoices(q: ListQuery) {
     await db.execute(sql`
       SELECT i.id, i.number, i.status, i.created_at, i.supplier_id, i.purchase_order_id, po.currency,
              i.stated_tax_minor, s.name AS supplier,
-             COALESCE(SUM(COALESCE(il.amount_minor, il.quantity * il.unit_price_minor)), 0) AS total_minor
+             COALESCE(SUM(COALESCE(il.amount_minor::bigint, il.quantity::bigint * il.unit_price_minor)), 0) AS total_minor
       FROM invoices i
       JOIN purchase_orders po ON po.id = i.purchase_order_id
       LEFT JOIN suppliers s ON s.id = i.supplier_id
