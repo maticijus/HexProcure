@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, unmatchedNote, toInvoicePayload, type PoLineOption } from "./invoice-draft";
+import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, unmatchedNote, toInvoicePayload, toNoOrderPayload, type PoLineOption } from "./invoice-draft";
 
 const goods: PoLineOption = { id: "g1", description: "Monitor", kind: "GOODS", quantityOrdered: 2, unitPriceMinor: 10_000 };
 const service: PoLineOption = { id: "s1", description: "Install", kind: "SERVICE", quantityOrdered: 1, unitPriceMinor: 50_000 };
@@ -117,5 +117,23 @@ describe("statedTaxToMinor", () => {
     expect(statedTaxToMinor("0", "EUR")).toBe(0);
     expect(statedTaxToMinor("  ", "EUR")).toBeNull();
     expect(statedTaxToMinor("1500", "JPY")).toBe(1500);
+  });
+});
+
+describe("toNoOrderPayload", () => {
+  const line = { description: " Audit ", quantity: "2", unitPrice: "12.50", taxRate: "19", costCenterId: "cc1" };
+
+  it("converts typed lines to minor units without an order line", () => {
+    expect(toNoOrderPayload([line, { ...line, taxRate: "", unitPrice: "3" }], "EUR")).toEqual([
+      { description: "Audit", quantity: 2, unitPriceMinor: 1250, taxRateBps: 1900, costCenterId: "cc1" },
+      { description: "Audit", quantity: 2, unitPriceMinor: 300, costCenterId: "cc1" },
+    ]);
+  });
+
+  it("returns null for a currency, quantity or price that cannot be read", () => {
+    expect(toNoOrderPayload([line], "EU")).toBeNull();
+    for (const bad of [{ quantity: "0" }, { quantity: "1.5" }, { unitPrice: "" }, { unitPrice: "1.234" }]) {
+      expect(toNoOrderPayload([{ ...line, ...bad }], "EUR")).toBeNull();
+    }
   });
 });
