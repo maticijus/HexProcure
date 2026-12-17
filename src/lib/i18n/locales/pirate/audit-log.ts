@@ -24,4 +24,7 @@ export const auditLog: Messages = {
   "audit_log.older": "Older entries",
   "audit_log.invalid": "Those filters be no good: {message}",
   "audit_log.unknown_user": "Unknown crewmate",
+  "auditAction.USER_INVITED": "Sailor invited",
+  "auditAction.INVITATION_ACCEPTED": "Invitation accepted",
+  "auditAction.PASSWORD_RESET_COMPLETED": "Secret word reset",
 };

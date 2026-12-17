@@ -35,7 +35,7 @@ export default async function AdminUsersPage() {
                   {row.name} {row.id === me.id && <span className="text-xs text-gray-500">{t("admin.users_you")}</span>}
                 </td>
                 <td className="px-5 py-3">{row.email}</td>
-                <UserRowActions user={{ id: row.id, name: row.name, role: row.role, deactivated: row.deactivatedAt !== null }} isSelf={row.id === me.id} />
+                <UserRowActions user={{ id: row.id, name: row.name, role: row.role, deactivated: row.deactivatedAt !== null, hasPassword: row.hasPassword }} isSelf={row.id === me.id} />
               </tr>
             ))}
           </tbody>

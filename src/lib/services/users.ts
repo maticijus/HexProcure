@@ -1,8 +1,9 @@
-import { and, asc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { apiTokens, sessions, users } from "@/lib/db/schema";
 import { hashPassword } from "@/lib/auth";
 import { audit, DomainError, pgError } from "./p2p/shared";
+import { parsePassword } from "./auth-tokens";
 
 type Role = typeof users.$inferSelect.role;
 const ROLES: readonly Role[] = ["REQUESTER", "MANAGER", "FINANCE", "ADMIN"];
@@ -18,9 +19,10 @@ const PUBLIC = {
   email: users.email,
   role: users.role,
   deactivatedAt: users.deactivatedAt,
+  hasPassword: sql<boolean>`${users.passwordHash} IS NOT NULL`,
 };
 
-export type PublicUser = { id: string; name: string; email: string; role: Role; deactivatedAt: Date | null };
+export type PublicUser = { id: string; name: string; email: string; role: Role; deactivatedAt: Date | null; hasPassword: boolean };
 export type UserAdmin = { id: string; role: string };
 
 const bad = (message: string): never => {
@@ -69,9 +71,9 @@ export async function createUser(
   if (typeof input.email !== "string" || input.email.length > MAX_EMAIL || CONTROL.test(input.email) || !EMAIL_RE.test(input.email)) {
     return bad("A valid email is required");
   }
-  if (typeof input.password !== "string" || input.password.length < 8) return bad("Password must be at least 8 characters");
+  // No password makes an invited user: they set one through the link in the invitation mail.
+  const passwordHash = input.password === undefined || input.password === null ? null : hashPassword(parsePassword(input.password));
   const email = input.email.toLowerCase();
-  const passwordHash = hashPassword(input.password);
 
   try {
     return await db.transaction(async (tx) => {

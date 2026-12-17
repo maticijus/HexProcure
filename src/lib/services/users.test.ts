@@ -35,7 +35,7 @@ describe("listUsers and createUser", () => {
     await mk("MANAGER");
     const rows = await listUsers();
     expect(rows).toHaveLength(2);
-    for (const row of rows) expect(Object.keys(row).sort()).toEqual(["deactivatedAt", "email", "id", "name", "role"]);
+    for (const row of rows) expect(Object.keys(row).sort()).toEqual(["deactivatedAt", "email", "hasPassword", "id", "name", "role"]);
   });
 
   it("creates a user who can log in, lowercases the email and audits without secrets", async () => {
@@ -47,6 +47,27 @@ describe("listUsers and createUser", () => {
     const [event] = await db.select().from(auditEvents).where(eq(auditEvents.action, "USER_CREATED"));
     expect(event).toMatchObject({ entityType: "user", entityId: created.id, actorUserId: admin.id });
     expect(JSON.stringify(event.payload)).not.toMatch(/password|hash|initial-pass/i);
+  });
+
+  it("creates a user without a password, who cannot sign in until invited, and flags it as hasPassword false", async () => {
+    const admin = await mk("ADMIN");
+    for (const [i, password] of [undefined, null].entries()) {
+      const created = await createUser(admin, { name: "P", email: `p${i}@hex.test`, role: "REQUESTER", password });
+      expect(created.hasPassword).toBe(false);
+      const [row] = await db.select().from(users).where(eq(users.id, created.id));
+      expect(row.passwordHash).toBeNull();
+      expect((await fails(login(created.email, "anything-long")))?.code).toBe("FORBIDDEN");
+    }
+    expect((await listUsers()).filter((u) => !u.hasPassword)).toHaveLength(2);
+    const withPassword = await createUser(admin, { name: "Q", email: "q@hex.test", role: "REQUESTER", password: "longenough" });
+    expect(withPassword.hasPassword).toBe(true);
+  });
+
+  it("refuses a password that is empty, too short or longer than 200 characters", async () => {
+    const admin = await mk("ADMIN");
+    for (const password of ["", "short", "x".repeat(201), 12345678]) {
+      expect((await fails(createUser(admin, { name: "A", email: "a@hex.test", role: "REQUESTER", password })))?.code, String(password).slice(0, 5)).toBe("VALIDATION");
+    }
   });
 
   it("applies the registerUser rules: valid email, 8 character password, unique email, known role", async () => {

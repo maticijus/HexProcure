@@ -2,8 +2,23 @@ import { NextResponse, type NextRequest } from "next/server";
 import { checkCsrfOrigin, limitsPerMinute } from "@/lib/api/request-guards";
 import { rateLimit } from "@/lib/api/rate-limit";
 
-const PUBLIC_PATHS = ["/login", "/api/v1/auth/login", "/api/v1/auth/register", "/api/health"];
-const PUBLIC_API_PATHS = ["/api/v1/auth/login", "/api/v1/auth/register"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/forgot-password",
+  "/reset-password",
+  "/accept-invite",
+  "/api/v1/auth/login",
+  "/api/v1/auth/register",
+  "/api/v1/auth/password-reset",
+  "/api/v1/auth/invitations/accept",
+  "/api/health",
+];
+const PUBLIC_API_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/register",
+  "/api/v1/auth/password-reset",
+  "/api/v1/auth/invitations/accept",
+];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
