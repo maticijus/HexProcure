@@ -11,13 +11,18 @@ import {
   users,
 } from "@/lib/db/schema";
 import { matchInvoice, type MatchException } from "@/domain/matching";
+import { invoiceTaxSummary } from "@/domain/invoice-tax";
+import { MAX_MINOR_AMOUNT } from "@/domain/money";
 import { audit, DomainError, pgErrorCode, type Tx } from "./shared";
 
 export interface CreateInvoiceInput {
   supplierId: string;
   purchaseOrderId: string;
   number: string;
-  lines: { poLineId?: string; quantity?: number; unitPriceMinor?: number; amountMinor?: number }[];
+  /** Tax total as printed on the supplier invoice, in minor units. */
+  statedTaxMinor?: number | null;
+  /** taxRateBps: basis points, 0 to 10000; null or omitted means unknown, which is not 0. */
+  lines: { poLineId?: string; quantity?: number; unitPriceMinor?: number; amountMinor?: number; taxRateBps?: number | null }[];
 }
 
 type InvoiceInputLine = CreateInvoiceInput["lines"][number];
@@ -37,6 +42,26 @@ function validateInvoiceLine(line: InvoiceInputLine, i: number) {
   if (line.amountMinor !== undefined && (!Number.isInteger(line.amountMinor) || line.amountMinor < 0)) {
     throw new DomainError("VALIDATION", `line ${i}: amountMinor must be a non-negative integer`);
   }
+  const rate = line.taxRateBps;
+  if (rate !== undefined && rate !== null && (!Number.isInteger(rate) || rate < 0 || rate > 10_000)) {
+    throw new DomainError("VALIDATION", `line ${i}: taxRateBps must be an integer from 0 to 10000`);
+  }
+}
+
+function validateInvoiceTax(input: CreateInvoiceInput) {
+  const stated = input.statedTaxMinor;
+  if (stated !== undefined && stated !== null && (!Number.isInteger(stated) || stated < 0 || stated > MAX_MINOR_AMOUNT)) {
+    throw new DomainError("VALIDATION", "statedTaxMinor must be a non-negative integer within the integer limit");
+  }
+  try {
+    invoiceTaxSummary(
+      input.lines.map((l) => ({ ...l, quantity: l.quantity!, unitPriceMinor: l.unitPriceMinor! })),
+      "EUR",
+      stated,
+    );
+  } catch {
+    throw new DomainError("VALIDATION", "an invoice line amount is too large for a tax calculation");
+  }
 }
 
 function validateInvoiceInput(input: CreateInvoiceInput): string {
@@ -48,6 +73,7 @@ function validateInvoiceInput(input: CreateInvoiceInput): string {
     throw new DomainError("VALIDATION", "at least one invoice line is required");
   }
   input.lines.forEach((line, i) => validateInvoiceLine(line, i));
+  validateInvoiceTax(input);
   return number;
 }
 
@@ -74,6 +100,7 @@ async function insertInvoiceWithLines(
   po: { id: string; supplierId: string },
   number: string,
   lines: InvoiceInputLine[],
+  statedTaxMinor: number | null,
   actorUserId: string,
 ) {
   try {
@@ -84,6 +111,7 @@ async function insertInvoiceWithLines(
         purchaseOrderId: po.id,
         number,
         status: "PENDING",
+        statedTaxMinor,
       })
       .returning();
     await tx.insert(invoiceLines).values(
@@ -93,6 +121,7 @@ async function insertInvoiceWithLines(
         quantity: l.quantity!,
         unitPriceMinor: l.unitPriceMinor!,
         amountMinor: l.amountMinor ?? null,
+        taxRateBps: l.taxRateBps ?? null,
       })),
     );
     await audit(tx, "invoice", invoice.id, "CREATED", actorUserId, { number });
@@ -115,7 +144,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
       throw new DomainError("VALIDATION", "supplierId does not match the PO supplier");
     }
     await assertInvoiceLinesBelongToPo(tx, po.id, input.lines);
-    return insertInvoiceWithLines(tx, po, number, input.lines, actorUserId);
+    return insertInvoiceWithLines(tx, po, number, input.lines, input.statedTaxMinor ?? null, actorUserId);
   });
 }
 
@@ -322,6 +351,8 @@ export async function approveInvoice(invoiceId: string, actorUserId: string) {
       .select({ currency: purchaseOrders.currency })
       .from(purchaseOrders)
       .where(eq(purchaseOrders.id, invoice.purchaseOrderId));
+    const totalMinor = await invoiceTotalMinor(tx, invoiceId);
+    const taxMinor = await invoiceTaxMinor(tx, invoiceId, po.currency);
     await tx.insert(integrationEvents).values({
       eventType: "INVOICE_APPROVED",
       payload: {
@@ -330,13 +361,36 @@ export async function approveInvoice(invoiceId: string, actorUserId: string) {
         supplier: invSupplier?.name ?? "",
         supplierId: invoice.supplierId,
         currency: po.currency,
-        totalMinor: await invoiceTotalMinor(tx, invoiceId),
+        totalMinor,
+        taxMinor,
+        grossMinor: taxMinor === null ? null : totalMinor + taxMinor,
         purchaseOrderId: invoice.purchaseOrderId,
       },
     });
 
     return { status: "APPROVED" as const };
   });
+}
+
+/** Tax total on the same net basis as invoiceTotalMinor: null as soon as one line has no rate. */
+async function invoiceTaxMinor(tx: Tx, invoiceId: string, currency: string) {
+  const rows = await tx
+    .select({
+      kind: poLines.kind,
+      quantity: invoiceLines.quantity,
+      unitPriceMinor: invoiceLines.unitPriceMinor,
+      amountMinor: invoiceLines.amountMinor,
+      taxRateBps: invoiceLines.taxRateBps,
+    })
+    .from(invoiceLines)
+    .leftJoin(poLines, eq(invoiceLines.poLineId, poLines.id))
+    .where(eq(invoiceLines.invoiceId, invoiceId));
+  const { taxMinor } = invoiceTaxSummary(
+    rows.map((r) => ({ ...r, amountMinor: r.kind === "SERVICE" ? r.amountMinor : null })),
+    currency,
+    null,
+  );
+  return taxMinor;
 }
 
 async function invoiceTotalMinor(tx: Tx, invoiceId: string) {

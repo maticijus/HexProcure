@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { pool } from "@/lib/db";
 import { truncateAll } from "@/lib/testing/seed";
 import { seedReadFixture } from "@/lib/testing/read-fixture";
-import { GET as list } from "./route";
+import { GET as list, POST as create } from "./route";
 import { GET as detail } from "./[id]/route";
 
 beforeEach(truncateAll);
@@ -46,5 +46,51 @@ describe("GET /api/v1/invoices", () => {
     expect((await detail(new Request("http://x", { headers: f.auth }), ctx(crypto.randomUUID()))).status).toBe(404);
     expect((await detail(new Request("http://x", { headers: f.auth }), ctx("nope"))).status).toBe(400);
     expect((await detail(new Request("http://x"), ctx(f.invoice.id))).status).toBe(403);
+  });
+});
+
+describe("tax fields on /api/v1/invoices", () => {
+  it("list and detail carry tax figures, null when the rate is unknown", async () => {
+    const f = await seedReadFixture();
+    const res = await list(new Request("http://x/i", { headers: f.auth }));
+    expect((await res.json()).invoices[0]).toMatchObject({
+      totalMinor: 3000,
+      taxMinor: null,
+      grossMinor: null,
+      statedTaxMinor: null,
+      taxDifferenceMinor: null,
+    });
+    const d = await (await detail(new Request("http://x", { headers: f.auth }), ctx(f.invoice.id))).json();
+    expect(d.lines[0]).toMatchObject({ taxRateBps: null, lineTaxMinor: null });
+  });
+
+  const post = (f: Awaited<ReturnType<typeof seedReadFixture>>, body: Record<string, unknown>) =>
+    create(
+      new Request("http://x/i", {
+        method: "POST",
+        headers: { ...f.auth, "content-type": "application/json" },
+        body: JSON.stringify({ supplierId: f.supplier.id, purchaseOrderId: f.po.id, number: "INV-T", ...body }),
+      }),
+    );
+
+  it("POST stores rates and the stated tax, and the detail reads them back", async () => {
+    const f = await seedReadFixture();
+    const res = await post(f, {
+      statedTaxMinor: 570,
+      lines: [{ poLineId: f.line.id, quantity: 3, unitPriceMinor: 1000, taxRateBps: 1900 }],
+    });
+    expect(res.status).toBe(201);
+    const { id } = await res.json();
+    const d = await (await detail(new Request("http://x", { headers: f.auth }), ctx(id))).json();
+    expect(d).toMatchObject({ totalMinor: 3000, taxMinor: 570, grossMinor: 3570, statedTaxMinor: 570, taxDifferenceMinor: 0 });
+  });
+
+  it("POST rejects a bad rate or stated tax with 400", async () => {
+    const f = await seedReadFixture();
+    const line = { poLineId: f.line.id, quantity: 1, unitPriceMinor: 1000 };
+    expect((await post(f, { lines: [{ ...line, taxRateBps: 10001 }] })).status).toBe(400);
+    expect((await post(f, { lines: [{ ...line, taxRateBps: 12.5 }] })).status).toBe(400);
+    expect((await post(f, { statedTaxMinor: -1, lines: [line] })).status).toBe(400);
+    expect((await post(f, { statedTaxMinor: 2147483648, lines: [line] })).status).toBe(400);
   });
 });

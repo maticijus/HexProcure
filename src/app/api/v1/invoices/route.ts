@@ -8,11 +8,13 @@ interface CreateInvoiceBody {
   supplierId?: string;
   purchaseOrderId?: string;
   number?: string;
+  statedTaxMinor?: number | null;
   lines?: {
     poLineId?: string;
     quantity?: number;
     unitPriceMinor?: number;
     amountMinor?: number;
+    taxRateBps?: number | null;
   }[];
 }
 
@@ -38,7 +40,14 @@ export async function POST(request: Request) {
           supplierId: body.supplierId,
           purchaseOrderId: body.purchaseOrderId,
           number: body.number,
-          lines: body.lines,
+          statedTaxMinor: body.statedTaxMinor,
+          lines: body.lines.map((l) => ({
+            poLineId: l?.poLineId,
+            quantity: l?.quantity,
+            unitPriceMinor: l?.unitPriceMinor,
+            amountMinor: l?.amountMinor,
+            taxRateBps: l?.taxRateBps,
+          })),
         },
         actor.id,
       );
