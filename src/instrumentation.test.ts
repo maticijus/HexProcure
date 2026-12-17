@@ -41,3 +41,32 @@ describe("instrumentation scheduler", () => {
     expect(fetchMock).toHaveBeenCalled();
   });
 });
+
+describe("instrumentation S3 validation", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    vi.stubEnv("INTEGRATION_DISPATCH_INTERVAL_MS", "");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("fails at startup when S3_BUCKET is set without S3_REGION", async () => {
+    vi.stubEnv("S3_BUCKET", "some-bucket");
+    vi.stubEnv("S3_REGION", "");
+    await expect(register()).rejects.toThrow(/S3_REGION/);
+  });
+
+  it("fails at startup when only one S3 credential variable is set", async () => {
+    vi.stubEnv("S3_BUCKET", "some-bucket");
+    vi.stubEnv("S3_REGION", "eu-central-1");
+    vi.stubEnv("S3_ACCESS_KEY_ID", "AKIAEXAMPLEONLY");
+    vi.stubEnv("S3_SECRET_ACCESS_KEY", "");
+    const err = await register().catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/S3_SECRET_ACCESS_KEY/);
+    expect((err as Error).message).not.toContain("AKIAEXAMPLEONLY");
+  });
+
+  it("starts with no S3 variable set", async () => {
+    vi.stubEnv("S3_BUCKET", "");
+    await expect(register()).resolves.toBeUndefined();
+  });
+});
