@@ -63,7 +63,7 @@ export const admin = {
   "admin.users_add": "Add a user",
   "admin.users_create": "Create user",
   "admin.users_password": "Initial password",
-  "admin.users_password_hint": "At least 8 characters. Give it to the user in person; they sign in with it.",
+  "admin.users_password_hint": "At least 8 characters, or leave it empty. Tick Send invitation to mail the user a link to choose their own password.",
   "admin.users_role": "Role",
   "admin.users_active": "Active",
   "admin.users_deactivated": "Deactivated",
@@ -72,4 +72,9 @@ export const admin = {
   "admin.users_you": "(you)",
   "admin.users_role_for": "Role for {name}",
   "admin.users_change_note": "A role change or a deactivation signs the user out everywhere. A deactivated user cannot sign in and their API tokens stop working.",
+  "admin.users_send_invitation": "Send invitation",
+  "admin.users_invitation_pending": "Invitation pending",
+  "admin.users_resend_invitation": "Resend invitation",
+  "admin.users_invitation_sent": "Invitation sent",
+  "admin.users_invite_failed": "The user was created, but the invitation was not sent: {reason}",
 } as const;

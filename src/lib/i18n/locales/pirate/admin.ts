@@ -65,7 +65,7 @@ export const admin: Messages = {
   "admin.users_add": "Sign on a crew member",
   "admin.users_create": "Create user",
   "admin.users_password": "Initial password",
-  "admin.users_password_hint": "At least 8 characters. Hand it to the sailor in person; they sign in with it.",
+  "admin.users_password_hint": "At least 8 characters, or leave it empty. Tick Send invitation to mail the sailor a link to choose their own secret word.",
   "admin.users_role": "Role",
   "admin.users_active": "Active",
   "admin.users_deactivated": "Deactivated",
@@ -74,4 +74,9 @@ export const admin: Messages = {
   "admin.users_you": "(ye)",
   "admin.users_role_for": "Role for {name}",
   "admin.users_change_note": "A role change or a deactivation signs the sailor out everywhere. A deactivated sailor cannot sign in and their API tokens stop workin'.",
+  "admin.users_send_invitation": "Send invitation",
+  "admin.users_invitation_pending": "Invitation pendin'",
+  "admin.users_resend_invitation": "Resend invitation",
+  "admin.users_invitation_sent": "Invitation sent",
+  "admin.users_invite_failed": "The sailor was signed on, but the invitation was not sent: {reason}",
 };
