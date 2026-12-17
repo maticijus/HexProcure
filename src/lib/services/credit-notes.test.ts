@@ -168,6 +168,16 @@ describe("creating a credit note", () => {
     expect(await db.select().from(invoices)).toHaveLength(1);
   });
 
+  it("a goods credit keeps the billed unit price, so quantity never comes off without its amount", async () => {
+    const { s, poLineId, invoice } = await orderInvoice();
+    for (const unitPriceMinor of [0, 1, 1998, 2000]) {
+      await expect(credit(s, invoice.id, [{ poLineId, quantity: 10, unitPriceMinor }])).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringContaining("unit price"),
+      });
+    }
+  });
+
   it("without an order needs a cost center the credited invoice used and a description", async () => {
     const { s, invoice } = await noOrderInvoice();
     const [other] = await db.insert(costCenters).values({ name: "Other" }).returning();
