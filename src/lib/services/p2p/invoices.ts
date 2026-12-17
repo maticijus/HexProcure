@@ -346,7 +346,8 @@ function assertCreditLines(lines: InvoiceInputLine[], billed: BilledLine[], hasO
   }
 }
 
-/** No lock: APPROVED is final, and the caps are checked under a lock at matching. */
+/** APPROVED is final and the caps are checked at matching. The key share is only for lock order: without
+ *  it the insert locks the order before the credited invoice, and a sibling's match can deadlock with it. */
 async function createCreditNote(
   tx: Tx,
   input: CreateInvoiceInput,
@@ -354,7 +355,7 @@ async function createCreditNote(
   terms: PaymentTerms,
   actorUserId: string,
 ) {
-  const [credited] = await tx.select().from(invoices).where(eq(invoices.id, input.creditedInvoiceId!));
+  const [credited] = await tx.select().from(invoices).where(eq(invoices.id, input.creditedInvoiceId!)).for("key share");
   if (!credited) throw new DomainError("NOT_FOUND", "Credited invoice not found");
   if (credited.kind !== "INVOICE") throw new DomainError("VALIDATION", "A credit note cannot credit a credit note");
   if (credited.status !== "APPROVED") {
