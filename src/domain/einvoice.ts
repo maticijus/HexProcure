@@ -23,9 +23,12 @@ const REFUSALS = {
   INVALID_AMOUNT: "An amount in the document cannot be read.",
   NO_LINES: "The document has no lines.",
   TOO_MANY_LINES: "The document has more than 500 lines.",
+  CURRENCY_MISMATCH_ORDER: "The file is in another currency than the purchase order it names.",
+  CURRENCY_MISMATCH_CREDITED_INVOICE: "The file is in another currency than the invoice it credits.",
 } as const;
 
 export type EInvoiceRule = keyof typeof REFUSALS;
+export const EINVOICE_RULES = Object.keys(REFUSALS) as EInvoiceRule[];
 export type EInvoiceField = "statedNet" | "statedTax" | "statedGross" | "lineNet";
 
 export class EInvoiceRefusal extends Error {
@@ -122,7 +125,7 @@ const attr = (node: unknown, name: string) => raw(at(node, `@_${name}`));
 
 const clean = (value: string, max: number) =>
   value
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, " ")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, " ")
     .trim()
     .slice(0, max)
     .replace(/[\ud800-\udbff]$/, "")

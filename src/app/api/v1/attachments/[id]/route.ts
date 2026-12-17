@@ -14,6 +14,7 @@ export async function GET(
       headers: {
         "content-type": row.mimeType,
         "content-disposition": `attachment; filename="${row.filename.replace(/"/g, "")}"`,
+        "x-content-type-options": "nosniff",
       },
     });
   } catch (error) {

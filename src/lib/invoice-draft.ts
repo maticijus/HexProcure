@@ -1,3 +1,4 @@
+import type { EInvoiceLine } from "@/domain/einvoice";
 import type { ProposedInvoiceLine } from "@/domain/invoice-lines";
 import { parsePercentToBps } from "@/domain/invoice-tax";
 import { parseMajorAmount } from "@/domain/money";
@@ -33,7 +34,7 @@ function fractionDigits(currency: string): number {
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
 }
 
-function toMajor(minor: number, currency: string): string {
+export function toMajor(minor: number, currency: string): string {
   const digits = fractionDigits(currency);
   return (minor / 10 ** digits).toFixed(digits);
 }
@@ -178,4 +179,62 @@ export function toCreditPayload(lines: CreditDraftLine[], currency: string) {
     return toInvoicePayload(credited.map((l) => ({ ...l, poLineId: l.poLineId! })), currency);
   }
   return toNoOrderPayload(credited.map((l) => ({ ...l, costCenterId: l.costCenterId! })), currency);
+}
+
+export type ImportedLine = EInvoiceLine & { name?: string };
+
+const percent = (bps: number | null) => (bps === null ? "" : String(bps / 100));
+const matchKey = (text: string) => text.trim().toLowerCase();
+
+export function importedNoOrderLines(draftLines: ImportedLine[], currency: string): NoOrderDraftLine[] {
+  return draftLines.map((l) => ({
+    description: l.description,
+    quantity: String(l.quantity),
+    unitPrice: toMajor(l.unitPriceMinor, currency),
+    taxRate: percent(l.taxRateBps),
+    costCenterId: "",
+  }));
+}
+
+/** Exact description first, over all lines, then the item name; each file line is used once. */
+function matchFileLines(lines: { description: string }[], draftLines: ImportedLine[]) {
+  const unused = new Set(draftLines);
+  const hits = new Map<number, ImportedLine>();
+  for (const field of ["description", "name"] as const) {
+    lines.forEach((line, i) => {
+      if (hits.has(i) || !matchKey(line.description)) return;
+      const hit = [...unused].find((f) => matchKey(f[field] ?? "") === matchKey(line.description));
+      if (!hit) return;
+      hits.set(i, hit);
+      unused.delete(hit);
+    });
+  }
+  return { hits, unmatched: unused.size };
+}
+
+export function applyImportedLines(lines: DraftLine[], draftLines: ImportedLine[], currency: string) {
+  const { hits, unmatched } = matchFileLines(lines, draftLines);
+  const applied = lines.map((line, i): DraftLine => {
+    const hit = hits.get(i);
+    if (!hit) return { ...line, quantity: "0" };
+    const taxRate = percent(hit.taxRateBps);
+    return line.kind === "SERVICE"
+      ? { ...line, quantity: "1", unitPrice: toMajor(hit.netMinor, currency), taxRate }
+      : { ...line, quantity: String(hit.quantity), unitPrice: toMajor(hit.unitPriceMinor, currency), taxRate };
+  });
+  return { lines: applied, unmatched };
+}
+
+/** As applyImportedLines, except that goods keep the billed unit price and a rate the file does not give stays as billed. */
+export function applyImportedCreditLines(lines: CreditDraftLine[], draftLines: ImportedLine[], currency: string) {
+  const { hits, unmatched } = matchFileLines(lines, draftLines);
+  const applied = lines.map((line, i): CreditDraftLine => {
+    const hit = hits.get(i);
+    if (!hit) return { ...line, quantity: "0" };
+    const taxRate = percent(hit.taxRateBps) || line.taxRate;
+    return line.kind === "SERVICE"
+      ? { ...line, quantity: "1", unitPrice: toMajor(hit.netMinor, currency), taxRate }
+      : { ...line, quantity: String(hit.quantity), taxRate };
+  });
+  return { lines: applied, unmatched };
 }
