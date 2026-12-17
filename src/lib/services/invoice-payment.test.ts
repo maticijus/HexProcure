@@ -17,6 +17,7 @@ import {
   submitRequisition,
 } from "@/lib/services/p2p";
 import { getInvoice, listInvoices, parseListQuery } from "@/lib/services/reads";
+import { analyticsSummary, spendByGroup } from "@/lib/services/analytics";
 
 beforeEach(truncateAll);
 afterAll(() => pool.end());
@@ -59,6 +60,25 @@ describe("one net basis for reads and the approve payload", () => {
       expect(read.grossMinor).toBe(p.grossMinor);
     }
     expect(detail.lines[0].lineTotalMinor).toBe(19990);
+  });
+
+  it("analytics spend counts a goods line that carries an amount at quantity times unit price", async () => {
+    const { s, poId, poLine } = await receivedPo();
+    const inv = await createInvoice(
+      {
+        supplierId: s.supplier.id,
+        purchaseOrderId: poId,
+        number: "NB-2",
+        lines: [{ poLineId: poLine.id, quantity: 10, unitPriceMinor: 1999, amountMinor: 5 }],
+      },
+      s.finance.id,
+    );
+    await matchInvoiceById(inv.id, s.finance.id);
+    await approveInvoice(inv.id, s.finance.id);
+    for (const groupBy of ["supplier", "costCenter", "month"] as const) {
+      expect((await spendByGroup({ groupBy })).map((r) => r.totalMinor), groupBy).toEqual([19990]);
+    }
+    expect((await analyticsSummary()).totals[0].totalMinor).toBe(19990);
   });
 });
 
@@ -216,5 +236,35 @@ describe("reads", () => {
   it("a pending invoice past its due date is not overdue", async () => {
     const { inv } = await invoiceFor("RD-2", "PENDING", { issueDate: "2020-01-01", paymentTermsDays: 30 });
     expect((await getInvoice(inv.id)).overdue).toBe(false);
+  });
+});
+
+describe("payment date and terms at create", () => {
+  it("refuses a paidOn earlier than the issue date and accepts the issue date itself", async () => {
+    const { s, inv } = await invoiceFor("PD-1", "APPROVED", { issueDate: "2026-12-10", paymentTermsDays: 30 });
+    await failsWith(recordInvoicePayment(inv.id, "2026-12-09", s.finance.id), "VALIDATION");
+    expect(await row(inv.id)).toMatchObject({ paymentStatus: "UNPAID", paidOn: null });
+    await recordInvoicePayment(inv.id, "2026-12-10", s.finance.id);
+    expect((await row(inv.id)).paymentStatus).toBe("PAID");
+  });
+
+  it("an invoice without an issue date takes any paid date up to today", async () => {
+    const { s, inv } = await invoiceFor("PD-2", "APPROVED");
+    await recordInvoicePayment(inv.id, "2001-01-01", s.finance.id);
+    expect((await row(inv.id)).paidOn).toBe("2001-01-01");
+  });
+
+  it("terms at create are refused for any actor but FINANCE or ADMIN", async () => {
+    await truncateAll();
+    const { s, poId, poLine } = await receivedPo();
+    const lines = [{ poLineId: poLine.id, quantity: 10, unitPriceMinor: 1999 }];
+    const base = { supplierId: s.supplier.id, purchaseOrderId: poId };
+    await failsWith(createInvoice({ ...base, number: "CT-1", paymentTermsDays: 30, lines }, s.requester.id), "FORBIDDEN");
+    await failsWith(createInvoice({ ...base, number: "CT-1", issueDate: "2026-12-01", lines }, s.manager.id), "FORBIDDEN");
+    expect(await db.select().from(invoices)).toHaveLength(0);
+    const plain = await createInvoice({ ...base, number: "CT-2", lines }, s.requester.id);
+    expect((await row(plain.id)).paymentTermsDays).toBeNull();
+    const withTerms = await createInvoice({ ...base, number: "CT-3", issueDate: "2026-12-01", paymentTermsDays: 30, lines }, s.finance.id);
+    expect(await row(withTerms.id)).toMatchObject({ dueDate: "2026-12-31" });
   });
 });

@@ -92,4 +92,33 @@ describe("payment routes", () => {
     const { id } = await res.json();
     expect((await db.select().from(invoices).where(eq(invoices.id, id)))[0]).toMatchObject({ issueDate: "2026-12-01", dueDate: "2026-12-15", paymentTermsDays: 14 });
   });
+
+  it("a token cannot set terms at create, even a FINANCE-owned one; it can still create without terms", async () => {
+    const f = await seedReadFixture();
+    const { plaintext } = await createApiToken({ name: "bot", userId: f.finance.id, scopes: ["invoices:write", "invoices:read"] });
+    const body = (extra: Record<string, unknown>) => ({
+      supplierId: f.supplier.id,
+      purchaseOrderId: f.po.id,
+      number: `INV-${Math.random()}`,
+      lines: [{ poLineId: f.line.id, quantity: 1, unitPriceMinor: 1000 }],
+      ...extra,
+    });
+    const refused = await create(bearerRequest(plaintext, "POST", body({ paymentTermsDays: 30 }), base));
+    expect(refused.status).toBe(403);
+    expect((await create(bearerRequest(plaintext, "POST", body({}), base))).status).toBe(201);
+  });
+
+  it("a REQUESTER session gets 403 for terms at create", async () => {
+    const f = await seedReadFixture();
+    const res = await create(
+      apiRequest(await sessionCookie("REQUESTER"), "POST", {
+        supplierId: f.supplier.id,
+        purchaseOrderId: f.po.id,
+        number: "INV-R",
+        issueDate: "2026-12-01",
+        lines: [{ poLineId: f.line.id, quantity: 1, unitPriceMinor: 1000 }],
+      }, base),
+    );
+    expect(res.status).toBe(403);
+  });
 });
