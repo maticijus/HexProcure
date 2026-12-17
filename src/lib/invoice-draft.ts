@@ -38,10 +38,6 @@ function toMajor(minor: number, currency: string): string {
   return (minor / 10 ** digits).toFixed(digits);
 }
 
-function toMinor(major: string, currency: string): number {
-  return Math.round(parseFloat(major) * 10 ** fractionDigits(currency));
-}
-
 export function prefillLines(poLines: PoLineOption[], currency: string): DraftLine[] {
   return poLines.map((l) =>
     l.kind === "SERVICE"
@@ -74,19 +70,22 @@ export function unmatchedNote(lines: DraftLine[], proposed: ProposedInvoiceLine[
 const invoiced = (l: Pick<DraftLine, "quantity">) => Number(l.quantity) > 0;
 const typedRate = (l: Pick<DraftLine, "taxRate">) => (l.taxRate ?? "").trim();
 
-export function toInvoicePayload(lines: DraftLine[], currency: string): InvoicePayloadLine[] {
-  return lines.filter(invoiced).map((l) => {
-    const unitPriceMinor = toMinor(l.unitPrice, currency);
-    const quantity = Number(l.quantity);
+/** Request lines of an invoice on an order, or null when a typed amount cannot be read. */
+export function toInvoicePayload(lines: DraftLine[], currency: string): InvoicePayloadLine[] | null {
+  const payload = [];
+  for (const l of lines.filter(invoiced)) {
+    const price = parseMajorAmount(l.unitPrice, currency, { allowZero: true });
+    if (!price.ok) return null;
     const rate = parsePercentToBps(typedRate(l));
-    return {
+    payload.push({
       poLineId: l.poLineId,
-      quantity,
-      unitPriceMinor,
-      ...(l.kind === "SERVICE" ? { amountMinor: unitPriceMinor } : {}),
+      quantity: Number(l.quantity),
+      unitPriceMinor: price.minor,
+      ...(l.kind === "SERVICE" ? { amountMinor: price.minor } : {}),
       ...(rate.ok ? { taxRateBps: rate.bps } : {}),
-    };
-  });
+    });
+  }
+  return payload;
 }
 
 /** The stated tax total as typed to minor units; blank is unknown (null). Call taxInputProblem first. */

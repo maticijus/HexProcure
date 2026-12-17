@@ -77,6 +77,8 @@ export function InvoiceForm({ pos }: { pos: PoOption[] }) {
     if (!po) return;
     const taxProblem = taxInputProblem(lines, statedTax, po.currency);
     if (taxProblem) return setError(taxProblem);
+    const payload = toInvoicePayload(lines, po.currency);
+    if (!payload) return setError(t("invoices.amount_problem"));
     setBusy(true);
     setError(null);
     const result = await postJson<{ id: string }>("/api/v1/invoices", {
@@ -84,7 +86,7 @@ export function InvoiceForm({ pos }: { pos: PoOption[] }) {
       purchaseOrderId: po.id,
       number,
       statedTaxMinor: statedTaxToMinor(statedTax, po.currency),
-      lines: toInvoicePayload(lines, po.currency),
+      lines: payload,
     });
     if (!result.ok) {
       setError(result.message);

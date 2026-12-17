@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, unmatchedNote, toInvoicePayload, toNoOrderPayload, type PoLineOption, prefillCreditLines, toCreditPayload } from "./invoice-draft";
 
 const goods: PoLineOption = { id: "g1", description: "Monitor", kind: "GOODS", quantityOrdered: 2, unitPriceMinor: 10_000 };
@@ -30,7 +30,23 @@ describe("toInvoicePayload", () => {
   it("honours zero-decimal currencies", () => {
     const lines = prefillLines([{ ...goods, unitPriceMinor: 1500 }], "JPY");
     expect(lines[0].unitPrice).toBe("1500");
-    expect(toInvoicePayload(lines, "JPY")[0].unitPriceMinor).toBe(1500);
+    expect(toInvoicePayload(lines, "JPY")![0].unitPriceMinor).toBe(1500);
+  });
+
+  it("toInvoicePayload reads a typed amount without a float", () => {
+    const float = vi.spyOn(globalThis, "parseFloat");
+    const [line] = prefillLines([goods], "EUR");
+    expect(toInvoicePayload([{ ...line, unitPrice: " 19.99 " }], "EUR")).toEqual([{ poLineId: "g1", quantity: 2, unitPriceMinor: 1999 }]);
+    expect(float).not.toHaveBeenCalled();
+    float.mockRestore();
+  });
+
+  it("toInvoicePayload returns null for a price that cannot be read", () => {
+    const [line] = prefillLines([goods], "EUR");
+    for (const unitPrice of ["", "abc", "1.234", "-1", "1e3"]) {
+      expect(toInvoicePayload([{ ...line, unitPrice }], "EUR")).toBeNull();
+    }
+    expect(toInvoicePayload([{ ...line, quantity: "0", unitPrice: "abc" }], "EUR")).toEqual([]);
   });
 });
 
@@ -84,11 +100,11 @@ describe("invoice tax input", () => {
   });
 
   it("leaves the rate out when the field is blank, so it stays unknown", () => {
-    expect(toInvoicePayload(draft([undefined, "", "  "]), "EUR").every((l) => !("taxRateBps" in l))).toBe(true);
+    expect(toInvoicePayload(draft([undefined, "", "  "]), "EUR")!.every((l) => !("taxRateBps" in l))).toBe(true);
   });
 
   it("sends a typed 0 as a known rate of 0", () => {
-    expect(toInvoicePayload(draft(["0"]), "EUR")[0].taxRateBps).toBe(0);
+    expect(toInvoicePayload(draft(["0"]), "EUR")![0].taxRateBps).toBe(0);
   });
 
   it("reports a rate that is not a percent from 0 to 100", () => {

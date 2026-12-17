@@ -207,10 +207,11 @@ export async function listPurchaseOrders(q: ListQuery) {
 }
 
 /** Columns invoiced_qty and invoiced_amount of one order line, net of APPROVED credit notes. Needs
- *  po_lines as pl in scope. The amount is for service lines, billed as everywhere else; 0 on goods. */
+ *  po_lines as pl in scope. The amount is for service lines, billed as everywhere else; 0 on goods.
+ *  A service credit lowers the amount only: its quantity of 1 is not a unit that comes back. */
 export const INVOICED_PER_PO_LINE = sql`
-  COALESCE((SELECT SUM(${CREDIT_SIGN} * il.quantity) FROM invoice_lines il
-    JOIN invoices i ON i.id = il.invoice_id WHERE il.po_line_id = pl.id), 0) AS invoiced_qty,
+  COALESCE((SELECT SUM(${CREDIT_SIGN} * il.quantity) FILTER (WHERE pl.kind <> 'SERVICE' OR i.kind <> 'CREDIT_NOTE')
+    FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id WHERE il.po_line_id = pl.id), 0) AS invoiced_qty,
   COALESCE((SELECT SUM(${CREDIT_SIGN} * ${BILLING_NET}) FILTER (WHERE pl.kind = 'SERVICE') FROM invoice_lines il
     JOIN invoices i ON i.id = il.invoice_id WHERE il.po_line_id = pl.id), 0) AS invoiced_amount`;
 

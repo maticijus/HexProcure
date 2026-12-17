@@ -37,6 +37,7 @@ export const invoices: Messages = {
   "invoices.tax_rate_percent": "Tax rate (%)",
   "invoices.tax_rate_problem": "Tax rate must be a percent from 0 to 100, like 19 or 7.5",
   "invoices.stated_tax_problem": "Claimed tax must be a sum like 38.00",
+  "invoices.amount_problem": "Every billed line needs a sum like 12.50",
   "invoices.tax_rate": "Tax rate",
   "invoices.tax": "Tax",
   "invoices.net_total": "Net plunder",
