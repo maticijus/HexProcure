@@ -231,4 +231,61 @@ describe("dispatch loop", () => {
     expect(after.status).toBe("DELIVERED");
     expect(after.deliveredConnectors.sort()).toEqual(["flaky", "ok"]);
   });
+
+  it("two overlapping runs deliver an event once and the second run reports busy", async () => {
+    let calls = 0;
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const inside = new Promise<void>((r) => (entered = r));
+    clearConnectors();
+    registerConnector({
+      name: "slow",
+      handles: ["PO_CREATED"],
+      deliver: async () => {
+        if (++calls === 1) {
+          entered();
+          await gate;
+        }
+        return { ok: true };
+      },
+    });
+    await db.insert(integrationEvents).values({ eventType: "PO_CREATED", payload: {} });
+
+    const first = dispatchPendingEvents();
+    await inside;
+    const second = await dispatchPendingEvents();
+    release();
+
+    expect(second).toMatchObject({ delivered: 0, failed: 0, skipped: 0, busy: true });
+    expect(await first).toMatchObject({ delivered: 1 });
+    expect(calls).toBe(1);
+  });
+
+  it("a run after a finished run delivers", async () => {
+    await dispatchPendingEvents();
+    await db.insert(integrationEvents).values({ eventType: "PO_CREATED", payload: {} });
+    registerConnector({ name: "ok", handles: ["PO_CREATED"], deliver: async () => ({ ok: true }) });
+
+    const result = await dispatchPendingEvents();
+
+    expect(result).toMatchObject({ delivered: 1, busy: false });
+  });
+
+  it("a run that throws releases the lock", async () => {
+    await db.insert(integrationEvents).values({ eventType: "PO_CREATED", payload: {} });
+    clearConnectors();
+    registerConnector({
+      get name(): string {
+        throw new Error("boom");
+      },
+      handles: ["PO_CREATED"],
+      deliver: async () => ({ ok: true }),
+    });
+    await expect(dispatchPendingEvents()).rejects.toThrow("boom");
+    clearConnectors();
+    registerConnector({ name: "ok", handles: ["PO_CREATED"], deliver: async () => ({ ok: true }) });
+
+    expect(await dispatchPendingEvents()).toMatchObject({ delivered: 1, busy: false });
+  });
 });
