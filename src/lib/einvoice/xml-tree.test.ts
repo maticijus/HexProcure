@@ -54,7 +54,7 @@ describe("readEInvoiceXml", () => {
     expect(shapeRule(nest(33))).toBe("TOO_DEEP");
     expect(shapeRule(nest(31, "<b/>"))).toBeNull();
     expect(shapeRule(nest(32, "<b/>"))).toBe("TOO_DEEP");
-    expect(shapeRule(`<a><!-- ${"<a>".repeat(40)} --><![CDATA[${"<a>".repeat(40)}]]><?p ${"<a>".repeat(40)}?></a>`)).toBeNull();
+    expect(shapeRule(`<a><!-- ${"<a>".repeat(40)} --><![CDATA[${"<a>".repeat(40)}]]></a>`)).toBeNull();
     expect(shapeRule(`<a>${'<b x="/>" y=\'>\'/>'.repeat(40)}</a>`)).toBeNull();
     expect(shapeRule('<a x=">">'.repeat(33))).toBe("TOO_DEEP");
   });
@@ -71,15 +71,49 @@ describe("readEInvoiceXml", () => {
     expect(rule(doc("<b/>".repeat(50_000)))).toBe("TOO_MANY_ELEMENTS");
   });
 
-  it("refuses a processing instruction with an open quote, which the parser reads past", () => {
-    const hidden = `<?p x="?><!--"?>${"<a>".repeat(40)}${"</a>".repeat(40)}<?q -->?>`;
-    expect(rule(doc(hidden))).toBe("NOT_WELL_FORMED");
-    expect(shapeRule(`<a><?p x='?><!--'?></a>`)).toBe("NOT_WELL_FORMED");
-    expect(shapeRule('<?xml-stylesheet href="a\'b"?><a/>')).toBeNull();
+  it("refuses a processing instruction other than the XML declaration", () => {
+    const declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    expect(readEInvoiceXml(Buffer.from(declaration + doc("<ID>1</ID>"))).tree).toEqual({ ID: "1" });
+    for (const xml of [
+      `<?pi a?>${doc("")}`,
+      `${declaration}<?xml-stylesheet href="a"?>${doc("")}`,
+      `<?xml-stylesheet href="a"?>${doc("")}`,
+      doc("<?pi a?>"),
+      `${doc("")}<?pi?>`,
+      `<!-- c -->${declaration}${doc("")}`,
+      `<?xml version="1.0"${" a='1'".repeat(60)}?>${doc("")}`,
+      `<?xml version="?><!--"?>${doc("")}<?q -->?>`,
+      doc(`<?p x="?><!--"?>${"<a>".repeat(40)}${"</a>".repeat(40)}<?q -->?>`),
+      doc(`<?>${"<a>".repeat(40)}<?x?>`),
+    ]) {
+      expect(rule(xml)).toBe("PROCESSING_INSTRUCTION");
+    }
   });
 
-  it("ends a processing instruction where the parser does, so <?> hides nothing", () => {
-    expect(shapeRule(`<a><?>${"<a>".repeat(40)}<?x?></a>`)).toBe("TOO_DEEP");
+  it("refuses a start tag with more than 32 attributes without values", () => {
+    expect(shapeRule(`<a${" a".repeat(33)}/>`)).toBe("TOO_MANY_ATTRIBUTES");
+    expect(rule(doc(`<ID${" a".repeat(100)}>1</ID>`))).toBe("TOO_MANY_ATTRIBUTES");
+    expect(shapeRule(`<a${' b="1"'.repeat(20)}${" a".repeat(13)}/>`)).toBe("TOO_MANY_ATTRIBUTES");
+  });
+
+  it("refuses a tag that is not a name, quoted attributes and a closing bracket", () => {
+    const blob = " a".repeat(100);
+    for (const text of [
+      "<a b/>",
+      `<a x=="${blob}"/>`,
+      `<a "${blob}"/>`,
+      `<a x="1" "${blob}"/>`,
+      '<a x="1"y="2"/>',
+      "<a x=1/>",
+      `<a ${"= ".repeat(100)}/>`,
+      `<a></a${blob}>`,
+      `<a x="1${blob}`,
+      "< a/>",
+      "<a/ >",
+    ]) {
+      expect(shapeRule(text)).toBe("NOT_WELL_FORMED");
+    }
+    expect(shapeRule(`<a\n x = "1"\ty='>"'\r\n></a >`)).toBeNull();
   });
 
   it("refuses <! that opens neither a comment nor CDATA, which the parser reads as a tag", () => {
