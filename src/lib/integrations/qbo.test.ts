@@ -74,3 +74,27 @@ describe("QBO mappers", () => {
     ).toThrow(/PO_CREATED/);
   });
 });
+
+describe("QBO bill with tax in the payload", () => {
+  it("QBO bill TotalAmt is the net total when the payload carries tax", () => {
+    const bill = invoiceEventToQboBill(
+      {
+        id: "e9",
+        type: "INVOICE_APPROVED",
+        payload: {
+          invoiceId: "inv-9",
+          invoiceNumber: "INV-9",
+          supplier: "Acme GmbH",
+          currency: "EUR",
+          totalMinor: 10000,
+          taxMinor: 1900,
+          grossMinor: 11900,
+          purchaseOrderId: "po-9",
+        },
+      },
+      "V42",
+    );
+    expect(bill.TotalAmt).toBe(100);
+    expect(JSON.stringify(bill)).not.toMatch(/119|Tax/);
+  });
+});
