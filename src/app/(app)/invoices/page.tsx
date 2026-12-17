@@ -16,15 +16,14 @@ export default async function InvoicesPage() {
   await getCurrentUser();
   const rows = (
     await db.execute(sql`
-      SELECT i.id, i.number, i.status, po.currency, s.name AS supplier, i.supplier_id,
+      SELECT i.id, i.number, i.status, i.currency, s.name AS supplier, i.supplier_id,
              i.due_date::text AS due_date, i.payment_status::text AS payment_status,
              COALESCE(SUM(${BILLING_NET}),0) AS total_minor
       FROM invoices i
-      JOIN purchase_orders po ON po.id = i.purchase_order_id
       LEFT JOIN suppliers s ON s.id = i.supplier_id
       LEFT JOIN invoice_lines il ON il.invoice_id = i.id
       LEFT JOIN po_lines pl ON pl.id = il.po_line_id
-      GROUP BY i.id, s.name, po.currency ORDER BY i.created_at DESC
+      GROUP BY i.id, s.name ORDER BY i.created_at DESC
     `)
   ).rows as { id: string; number: string; status: string; currency: string; supplier: string; supplier_id: string; total_minor: string; due_date: string | null; payment_status: string }[];
   const today = todayIso();

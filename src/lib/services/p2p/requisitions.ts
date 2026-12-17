@@ -1,7 +1,6 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
-  approvalRules,
   apiTokens,
   approvals,
   integrationEvents,
@@ -10,17 +9,15 @@ import {
   suppliers,
   users,
 } from "@/lib/db/schema";
-import { Money } from "@/domain/money";
-import { resolveApprovalChain } from "@/domain/approval";
 import { decideAgentAutoApproval } from "@/domain/agent-approval";
 import { toTokenContext, type TokenContext } from "@/lib/services/api-tokens";
+import { loadApprovalChain } from "./approval-chain";
 import { actorMayOrder, budgetAllows, createPurchaseOrderInTx } from "./purchase-orders";
 import { audit, DomainError, type DbOrTx, type Tx } from "./shared";
 
 type Requisition = typeof requisitions.$inferSelect;
-type ApprovalRule = typeof approvalRules.$inferSelect;
 type Approval = typeof approvals.$inferSelect;
-type ApprovalStep = ReturnType<typeof resolveApprovalChain>[number];
+type ApprovalStep = Awaited<ReturnType<typeof loadApprovalChain>>[number];
 
 async function loadSubmittable(tx: Tx, requisitionId: string) {
   // The row lock makes a human and an agent submit of one requisition take turns.
@@ -38,23 +35,6 @@ async function loadSubmittable(tx: Tx, requisitionId: string) {
   }
   const total = lines.reduce((s, l) => s + l.quantity * l.unitPriceMinor, 0);
   return { req, total };
-}
-
-async function buildApprovalChain(tx: Tx, req: Requisition, total: number) {
-  const rules: ApprovalRule[] = await tx
-    .select()
-    .from(approvalRules)
-    .where(and(eq(approvalRules.currency, req.currency), isNull(approvalRules.archivedAt)))
-    .orderBy(asc(approvalRules.sequence));
-  if (rules.length === 0) {
-    throw new DomainError("INVALID_STATE", "No approval rules configured");
-  }
-  return resolveApprovalChain(Money.of(total, req.currency), rules.map((r) => ({
-    id: r.id,
-    minAmount: Money.of(r.minMinor, r.currency),
-    maxAmount: r.maxMinor === null ? undefined : Money.of(r.maxMinor, r.currency),
-    approverRole: r.approverRole,
-  })));
 }
 
 async function persistSubmission(
@@ -192,7 +172,7 @@ export async function submitRequisition(requisitionId: string, actorUserId: stri
     const token = requestToken?.kind === "agent" ? await lockAgentToken(tx, requestToken.id) : null;
     const { req, total } = await loadSubmittable(tx, requisitionId);
     await assertCanSubmit(tx, req.requesterId, actorUserId);
-    const chain = await buildApprovalChain(tx, req, total);
+    const chain = await loadApprovalChain(tx, req.currency, total);
     const auto = token && (await tryAutoApprove(tx, req, chain, total, actorUserId, token));
     if (auto) return auto;
     await persistSubmission(tx, requisitionId, chain, total, actorUserId);

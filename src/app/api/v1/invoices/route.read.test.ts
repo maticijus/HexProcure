@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { pool } from "@/lib/db";
 import { truncateAll } from "@/lib/testing/seed";
 import { seedReadFixture } from "@/lib/testing/read-fixture";
+import { legacyToken } from "@/lib/testing/tokens";
 import { GET as list, POST as create } from "./route";
 import { GET as detail } from "./[id]/route";
 
@@ -64,11 +65,11 @@ describe("tax fields on /api/v1/invoices", () => {
     expect(d.lines[0]).toMatchObject({ taxRateBps: null, lineTaxMinor: null });
   });
 
-  const post = (f: Awaited<ReturnType<typeof seedReadFixture>>, body: Record<string, unknown>) =>
+  const post = async (f: Awaited<ReturnType<typeof seedReadFixture>>, body: Record<string, unknown>) =>
     create(
       new Request("http://x/i", {
         method: "POST",
-        headers: { ...f.auth, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${(await legacyToken(f.finance.id)).plaintext}`, "content-type": "application/json" },
         body: JSON.stringify({ supplierId: f.supplier.id, purchaseOrderId: f.po.id, number: "INV-T", ...body }),
       }),
     );

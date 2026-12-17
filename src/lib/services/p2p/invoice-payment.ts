@@ -3,8 +3,7 @@ import { db } from "@/lib/db";
 import { invoices, users } from "@/lib/db/schema";
 import { isValidIsoDate, resolvePaymentTerms } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
-import { currentTokenAttribution } from "@/lib/services/actor-context";
-import { audit, DomainError, type Tx } from "./shared";
+import { assertSession as refuseApiToken, audit, DomainError, type Tx } from "./shared";
 
 export interface InvoiceTermsInput {
   issueDate?: string | null;
@@ -14,9 +13,7 @@ export interface InvoiceTermsInput {
 
 /** Payment terms and payments are a human sign-off: no API token, not even legacy:full, passes. */
 export function assertSession() {
-  if (currentTokenAttribution()) {
-    throw new DomainError("FORBIDDEN", "Payment terms and payments can only be changed in a FINANCE or ADMIN session");
-  }
+  refuseApiToken("Payment terms and payments can only be changed in a FINANCE or ADMIN session");
 }
 
 export async function assertFinanceOrAdmin(tx: Tx, actorUserId: string) {

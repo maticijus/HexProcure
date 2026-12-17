@@ -1,7 +1,10 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  budgetReservations,
+  costCenters,
   integrationEvents,
+  invoiceApprovals,
   invoiceLines,
   invoices,
   poLines,
@@ -11,16 +14,23 @@ import {
   users,
 } from "@/lib/db/schema";
 import { matchInvoice, type MatchException } from "@/domain/matching";
-import { invoiceTaxSummary } from "@/domain/invoice-tax";
-import { MAX_MINOR_AMOUNT } from "@/domain/money";
+import { billingNetMinor, invoiceTaxSummary } from "@/domain/invoice-tax";
+import { guard as budgetGuard } from "@/domain/budget";
+import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
 import { resolvePaymentTerms, type PaymentTerms } from "@/domain/dates";
+import { isUuid } from "@/lib/ids";
 import { currentTokenAttribution } from "@/lib/services/actor-context";
 import { assertFinanceOrAdmin } from "./invoice-payment";
-import { audit, DomainError, pgErrorCode, type Tx } from "./shared";
+import { loadApprovalChain } from "./approval-chain";
+import { loadBudgetStateWithin } from "./purchase-orders";
+import { assertSession, audit, BILLING_NET, DomainError, pgErrorCode, type Tx } from "./shared";
 
 export interface CreateInvoiceInput {
   supplierId: string;
-  purchaseOrderId: string;
+  /** Omit for an invoice without a purchase order. */
+  purchaseOrderId?: string | null;
+  /** Without a purchase order only; with one the order's currency applies. */
+  currency?: string | null;
   number: string;
   /** Tax total as printed on the supplier invoice, in minor units. */
   statedTaxMinor?: number | null;
@@ -29,7 +39,16 @@ export interface CreateInvoiceInput {
   dueDate?: string | null;
   paymentTermsDays?: number | null;
   /** taxRateBps: basis points, 0 to 10000; null or omitted means unknown, which is not 0. */
-  lines: { poLineId?: string; quantity?: number; unitPriceMinor?: number; amountMinor?: number; taxRateBps?: number | null }[];
+  lines: {
+    poLineId?: string;
+    description?: string;
+    /** Without a purchase order only. */
+    costCenterId?: string;
+    quantity?: number;
+    unitPriceMinor?: number;
+    amountMinor?: number;
+    taxRateBps?: number | null;
+  }[];
 }
 
 type InvoiceInputLine = CreateInvoiceInput["lines"][number];
@@ -56,6 +75,40 @@ function validateInvoiceLine(line: InvoiceInputLine, i: number) {
   if (rate !== undefined && rate !== null && (!Number.isInteger(rate) || rate < 0 || rate > 10_000)) {
     throw new DomainError("VALIDATION", `line ${i}: taxRateBps must be an integer from 0 to 10000`);
   }
+  const { description } = line;
+  if (description !== undefined && description !== null) {
+    if (typeof description !== "string" || description.trim().length < 1 || description.trim().length > 500) {
+      throw new DomainError("VALIDATION", `line ${i}: description must be 1 to 500 characters`);
+    }
+  }
+}
+
+/** The net total and the upper-case currency of an invoice that has no purchase order. */
+function validateWithoutOrder(input: CreateInvoiceInput): { currency: string; netMinor: number } {
+  let currency: string;
+  try {
+    currency = Money.of(0, typeof input.currency === "string" ? input.currency : "").currency;
+  } catch {
+    throw new DomainError("VALIDATION", "currency must be a 3-letter code on an invoice without a purchase order");
+  }
+  if (!input.issueDate) {
+    throw new DomainError("VALIDATION", "issueDate is required on an invoice without a purchase order");
+  }
+  let netMinor = 0;
+  for (const [i, line] of input.lines.entries()) {
+    if (!line.description) throw new DomainError("VALIDATION", `line ${i}: description is required`);
+    if (typeof line.costCenterId !== "string" || !isUuid(line.costCenterId)) {
+      throw new DomainError("VALIDATION", `line ${i}: costCenterId is required`);
+    }
+    if (line.poLineId != null || line.amountMinor != null) {
+      throw new DomainError("VALIDATION", `line ${i}: poLineId and amountMinor need a purchase order`);
+    }
+    netMinor += line.quantity! * line.unitPriceMinor!;
+  }
+  if (netMinor > MAX_MINOR_AMOUNT) {
+    throw new DomainError("VALIDATION", `the invoice total must be at most ${MAX_MINOR_AMOUNT} minor units`);
+  }
+  return { currency, netMinor };
 }
 
 function validateInvoiceTax(input: CreateInvoiceInput) {
@@ -76,13 +129,15 @@ function validateInvoiceTax(input: CreateInvoiceInput) {
 
 function validateInvoiceInput(input: CreateInvoiceInput): string {
   if (!input.supplierId) throw new DomainError("VALIDATION", "supplierId is required");
-  if (!input.purchaseOrderId) throw new DomainError("VALIDATION", "purchaseOrderId is required");
   const number = input.number?.trim();
   if (!number) throw new DomainError("VALIDATION", "number is required");
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
     throw new DomainError("VALIDATION", "at least one invoice line is required");
   }
   input.lines.forEach((line, i) => validateInvoiceLine(line, i));
+  if (input.purchaseOrderId && input.lines.some((l) => l.costCenterId != null)) {
+    throw new DomainError("VALIDATION", "costCenterId is only allowed on an invoice without a purchase order");
+  }
   validateInvoiceTax(input);
   return number;
 }
@@ -105,39 +160,40 @@ async function assertInvoiceLinesBelongToPo(tx: Tx, purchaseOrderId: string, lin
   }
 }
 
+interface InvoiceHeader {
+  supplierId: string;
+  purchaseOrderId: string | null;
+  currency: string;
+  number: string;
+  status: "PENDING" | "MATCHED";
+  statedTaxMinor: number | null;
+}
+
 async function insertInvoiceWithLines(
   tx: Tx,
-  po: { id: string; supplierId: string; currency: string },
-  number: string,
+  header: InvoiceHeader,
   lines: InvoiceInputLine[],
-  statedTaxMinor: number | null,
   terms: PaymentTerms,
   actorUserId: string,
 ) {
   try {
     const [invoice] = await tx
       .insert(invoices)
-      .values({
-        supplierId: po.supplierId,
-        purchaseOrderId: po.id,
-        currency: po.currency,
-        number,
-        status: "PENDING",
-        statedTaxMinor,
-        ...terms,
-      })
+      .values({ ...header, ...terms })
       .returning();
     await tx.insert(invoiceLines).values(
       lines.map((l) => ({
         invoiceId: invoice.id,
         poLineId: l.poLineId ?? null,
+        description: l.description?.trim() ?? null,
+        costCenterId: l.costCenterId ?? null,
         quantity: l.quantity!,
         unitPriceMinor: l.unitPriceMinor!,
         amountMinor: l.amountMinor ?? null,
         taxRateBps: l.taxRateBps ?? null,
       })),
     );
-    await audit(tx, "invoice", invoice.id, "CREATED", actorUserId, { number });
+    await audit(tx, "invoice", invoice.id, "CREATED", actorUserId, { number: header.number });
     return invoice;
   } catch (error) {
     if (pgErrorCode(error) === "23505") {
@@ -147,8 +203,90 @@ async function insertInvoiceWithLines(
   }
 }
 
+async function createFromOrder(
+  tx: Tx,
+  input: CreateInvoiceInput & { purchaseOrderId: string },
+  number: string,
+  terms: PaymentTerms,
+  actorUserId: string,
+) {
+  const [po] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, input.purchaseOrderId));
+  if (!po) throw new DomainError("NOT_FOUND", "PO not found");
+  if (po.supplierId !== input.supplierId) {
+    throw new DomainError("VALIDATION", "supplierId does not match the PO supplier");
+  }
+  await assertInvoiceLinesBelongToPo(tx, po.id, input.lines);
+  return insertInvoiceWithLines(
+    tx,
+    {
+      supplierId: po.supplierId,
+      purchaseOrderId: po.id,
+      currency: po.currency,
+      number,
+      status: "PENDING",
+      statedTaxMinor: input.statedTaxMinor ?? null,
+    },
+    input.lines,
+    terms,
+    actorUserId,
+  );
+}
+
+async function assertActiveCostCenters(tx: Tx, lines: InvoiceInputLine[]) {
+  const ids = [...new Set(lines.map((l) => l.costCenterId!))];
+  const rows = await tx
+    .select({ id: costCenters.id })
+    .from(costCenters)
+    .where(and(inArray(costCenters.id, ids), isNull(costCenters.archivedAt)));
+  const active = new Set(rows.map((r) => r.id));
+  for (const [i, line] of lines.entries()) {
+    if (!active.has(line.costCenterId!.toLowerCase())) {
+      throw new DomainError("VALIDATION", `line ${i}: costCenterId is not an active cost center`);
+    }
+  }
+}
+
+/** Nothing to match against, so it is stored as MATCHED: coded and waiting for its approval steps. */
+async function createWithoutOrder(
+  tx: Tx,
+  input: CreateInvoiceInput,
+  { currency, netMinor }: { currency: string; netMinor: number },
+  number: string,
+  terms: PaymentTerms,
+  actorUserId: string,
+) {
+  const [supplier] = await tx.select({ id: suppliers.id }).from(suppliers).where(eq(suppliers.id, input.supplierId));
+  if (!supplier) throw new DomainError("NOT_FOUND", "Supplier not found");
+  await assertActiveCostCenters(tx, input.lines);
+  const chain = await loadApprovalChain(tx, currency, netMinor);
+  const invoice = await insertInvoiceWithLines(
+    tx,
+    {
+      supplierId: supplier.id,
+      purchaseOrderId: null,
+      currency,
+      number,
+      status: "MATCHED",
+      statedTaxMinor: input.statedTaxMinor ?? null,
+    },
+    input.lines,
+    terms,
+    actorUserId,
+  );
+  await tx.insert(invoiceApprovals).values(
+    chain.map((step, sequence) => ({
+      invoiceId: invoice.id,
+      ruleId: step.ruleId,
+      approverRole: step.approverRole,
+      sequence,
+    })),
+  );
+  return invoice;
+}
+
 export async function createInvoice(input: CreateInvoiceInput, actorUserId: string) {
   const number = validateInvoiceInput(input);
+  const withoutOrder = input.purchaseOrderId ? null : validateWithoutOrder(input);
   const terms = resolvePaymentTerms(
     { issueDate: null, dueDate: null, paymentTermsDays: null },
     { issueDate: input.issueDate, dueDate: input.dueDate, paymentTermsDays: input.paymentTermsDays },
@@ -161,14 +299,10 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
   }
 
   return db.transaction(async (tx) => {
-    if (setsTerms) await assertFinanceOrAdmin(tx, actorUserId);
-    const [po] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, input.purchaseOrderId));
-    if (!po) throw new DomainError("NOT_FOUND", "PO not found");
-    if (po.supplierId !== input.supplierId) {
-      throw new DomainError("VALIDATION", "supplierId does not match the PO supplier");
-    }
-    await assertInvoiceLinesBelongToPo(tx, po.id, input.lines);
-    return insertInvoiceWithLines(tx, po, number, input.lines, input.statedTaxMinor ?? null, terms.terms, actorUserId);
+    await assertFinanceOrAdmin(tx, actorUserId);
+    if (withoutOrder) return createWithoutOrder(tx, input, withoutOrder, number, terms.terms, actorUserId);
+    const order = { ...input, purchaseOrderId: input.purchaseOrderId! };
+    return createFromOrder(tx, order, number, terms.terms, actorUserId);
   });
 }
 
@@ -309,18 +443,22 @@ export async function matchInvoiceById(invoiceId: string, actorUserId: string) {
   return db.transaction(async (tx) => {
     const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
     if (!invoice) throw new DomainError("NOT_FOUND", "Invoice not found");
+    const { purchaseOrderId } = invoice;
+    if (!purchaseOrderId) {
+      throw new DomainError("INVALID_STATE", "An invoice without a purchase order has nothing to match");
+    }
     if (invoice.status === "APPROVED") {
       throw new DomainError("INVALID_STATE", "Approved invoice cannot be re-matched");
     }
 
     // PO row lock serializes matches so the prior-invoiced caps see committed sibling invoices.
-    await tx.execute(sql`SELECT id FROM purchase_orders WHERE id = ${invoice.purchaseOrderId} FOR UPDATE`);
+    await tx.execute(sql`SELECT id FROM purchase_orders WHERE id = ${purchaseOrderId} FOR UPDATE`);
 
     const invLines = await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, invoiceId));
-    const poLineRows = await loadPoLinesForInvoice(tx, invLines, invoice.purchaseOrderId);
+    const poLineRows = await loadPoLinesForInvoice(tx, invLines, purchaseOrderId);
     const receivedQtyByPoLine = await loadReceivedQtyByPoLine(tx, poLineRows);
     const acceptedAmountByPoLine = await loadAcceptedServiceByPoLine(tx, poLineRows);
-    const prior = await loadPriorInvoicedByPoLine(tx, invoice, poLineRows);
+    const prior = await loadPriorInvoicedByPoLine(tx, { id: invoice.id, purchaseOrderId }, poLineRows);
 
     const result = matchInvoice(
       {
@@ -351,14 +489,18 @@ export async function matchInvoiceById(invoiceId: string, actorUserId: string) {
   });
 }
 
+type Invoice = typeof invoices.$inferSelect;
+
 export async function approveInvoice(invoiceId: string, actorUserId: string) {
+  assertSession("Invoices can only be approved in a signed-in session, not with an API token");
   return db.transaction(async (tx) => {
-    const [actor] = await tx.select().from(users).where(eq(users.id, actorUserId));
-    if (!actor || (actor.role !== "FINANCE" && actor.role !== "ADMIN")) {
-      throw new DomainError("FORBIDDEN", "Requires FINANCE or ADMIN role");
-    }
-    const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
+    // Row lock: concurrent approvers of one invoice take turns. Budget rows are locked after it.
+    const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
+    // An invoice without an order is gated by the role of its current step instead.
+    if (!invoice || invoice.purchaseOrderId) await assertFinanceOrAdmin(tx, actorUserId);
     if (!invoice) throw new DomainError("NOT_FOUND", "Invoice not found");
+    if (!invoice.purchaseOrderId) return approveStep(tx, invoice, actorUserId);
+
     // Conditional update is the lock: a concurrent approver matches zero rows.
     const claimed = await tx
       .update(invoices)
@@ -369,30 +511,96 @@ export async function approveInvoice(invoiceId: string, actorUserId: string) {
       throw new DomainError("INVALID_STATE", "Only MATCHED invoices can be approved");
     }
     await audit(tx, "invoice", invoiceId, "APPROVED", actorUserId);
-
-    const [invSupplier] = await tx.select().from(suppliers).where(eq(suppliers.id, invoice.supplierId));
-    const [po] = await tx
-      .select({ currency: purchaseOrders.currency })
-      .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, invoice.purchaseOrderId));
-    const totalMinor = await invoiceTotalMinor(tx, invoiceId);
-    const taxMinor = await invoiceTaxMinor(tx, invoiceId, po.currency);
-    await tx.insert(integrationEvents).values({
-      eventType: "INVOICE_APPROVED",
-      payload: {
-        invoiceId,
-        invoiceNumber: invoice.number,
-        supplier: invSupplier?.name ?? "",
-        supplierId: invoice.supplierId,
-        currency: po.currency,
-        totalMinor,
-        taxMinor,
-        grossMinor: taxMinor === null ? null : totalMinor + taxMinor,
-        purchaseOrderId: invoice.purchaseOrderId,
-      },
-    });
-
+    await emitInvoiceApproved(tx, invoice);
     return { status: "APPROVED" as const };
+  });
+}
+
+async function approveStep(tx: Tx, invoice: Invoice, actorUserId: string) {
+  if (invoice.status !== "MATCHED") {
+    throw new DomainError("INVALID_STATE", "Only MATCHED invoices can be approved");
+  }
+  const open = await tx
+    .select()
+    .from(invoiceApprovals)
+    .where(and(eq(invoiceApprovals.invoiceId, invoice.id), isNull(invoiceApprovals.decidedAt)))
+    .orderBy(asc(invoiceApprovals.sequence));
+  const [step] = open;
+  if (!step) throw new DomainError("INVALID_STATE", "No approval step is waiting");
+  const [actor] = await tx.select({ role: users.role }).from(users).where(eq(users.id, actorUserId));
+  if (!actor || (actor.role !== step.approverRole && actor.role !== "ADMIN")) {
+    throw new DomainError("FORBIDDEN", `Requires ${step.approverRole} or ADMIN role`);
+  }
+  const stamped = await tx
+    .update(invoiceApprovals)
+    .set({ decidedByUserId: actorUserId, decidedAt: new Date() })
+    .where(and(eq(invoiceApprovals.id, step.id), isNull(invoiceApprovals.decidedAt)))
+    .returning({ id: invoiceApprovals.id });
+  if (stamped.length === 0) throw new DomainError("INVALID_STATE", "This approval step is already decided");
+  await audit(tx, "invoice", invoice.id, "APPROVAL_STEP_APPROVED", actorUserId, {
+    sequence: step.sequence,
+    approverRole: step.approverRole,
+  });
+  if (open.length > 1) return { status: "MATCHED" as const, pendingSteps: open.length - 1 };
+
+  await consumeBudget(tx, invoice);
+  await tx.update(invoices).set({ status: "APPROVED" }).where(eq(invoices.id, invoice.id));
+  await audit(tx, "invoice", invoice.id, "APPROVED", actorUserId);
+  await emitInvoiceApproved(tx, invoice);
+  return { status: "APPROVED" as const };
+}
+
+/** Reserves the net of each cost center in the budget of the issue month. Any refusal rolls the approval back. */
+async function consumeBudget(tx: Tx, invoice: Invoice) {
+  const month = invoice.issueDate?.slice(0, 7);
+  if (!month) throw new DomainError("INVALID_STATE", "Set the issue date before approving this invoice");
+  const lines = await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, invoice.id));
+  const netByCostCenter = new Map<string, number>();
+  for (const line of lines) {
+    const id = line.costCenterId!;
+    netByCostCenter.set(id, (netByCostCenter.get(id) ?? 0) + billingNetMinor({ ...line, kind: null }));
+  }
+  // Ascending id order: two approvals that share budgets cannot deadlock.
+  for (const costCenterId of [...netByCostCenter.keys()].sort()) {
+    const [{ name }] = await tx.select({ name: costCenters.name }).from(costCenters).where(eq(costCenters.id, costCenterId));
+    const loaded = await loadBudgetStateWithin(tx, costCenterId, month);
+    if (!loaded) throw new DomainError("INVALID_STATE", `No budget set for ${name} in ${month}`);
+    if (loaded.budget.currency !== invoice.currency) {
+      throw new DomainError(
+        "INVALID_STATE",
+        `The budget for ${name} is in ${loaded.budget.currency}, the invoice is in ${invoice.currency}`,
+      );
+    }
+    const amountMinor = netByCostCenter.get(costCenterId)!;
+    const result = budgetGuard(loaded.state, costCenterId, month, Money.of(amountMinor, invoice.currency));
+    if (result.status === "exceeded") {
+      throw new DomainError("BUDGET_EXCEEDED", `Budget exceeded for ${name}: available ${result.availableMinor}`, {
+        availableMinor: result.availableMinor,
+        costCenterId,
+        costCenter: name,
+      });
+    }
+    await tx.insert(budgetReservations).values({ budgetId: loaded.budget.id, invoiceId: invoice.id, amountMinor });
+  }
+}
+
+async function emitInvoiceApproved(tx: Tx, invoice: Invoice) {
+  const [invSupplier] = await tx.select().from(suppliers).where(eq(suppliers.id, invoice.supplierId));
+  const totalMinor = await invoiceTotalMinor(tx, invoice.id);
+  const taxMinor = await invoiceTaxMinor(tx, invoice.id, invoice.currency);
+  await tx.insert(integrationEvents).values({
+    eventType: "INVOICE_APPROVED",
+    payload: {
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.number,
+      supplier: invSupplier?.name ?? "",
+      supplierId: invoice.supplierId,
+      currency: invoice.currency,
+      totalMinor,
+      taxMinor,
+      grossMinor: taxMinor === null ? null : totalMinor + taxMinor,
+      purchaseOrderId: invoice.purchaseOrderId,
+    },
   });
 }
 
@@ -410,7 +618,7 @@ async function invoiceTaxMinor(tx: Tx, invoiceId: string, currency: string) {
     .leftJoin(poLines, eq(invoiceLines.poLineId, poLines.id))
     .where(eq(invoiceLines.invoiceId, invoiceId));
   const { taxMinor } = invoiceTaxSummary(
-    rows.map((r) => ({ ...r, amountMinor: r.kind === "SERVICE" ? r.amountMinor : null })),
+    rows.map((r) => ({ ...r, amountMinor: billingNetMinor(r) })),
     currency,
     null,
   );
@@ -418,16 +626,11 @@ async function invoiceTaxMinor(tx: Tx, invoiceId: string, currency: string) {
 }
 
 async function invoiceTotalMinor(tx: Tx, invoiceId: string) {
-  // amount_minor is only checked by matching on SERVICE lines, so goods bill at quantity * unit price.
-  const [{ total }] = await tx
-    .select({
-      total: sql<string>`COALESCE(SUM(CASE WHEN ${poLines.kind} = 'SERVICE'
-        THEN COALESCE(${invoiceLines.amountMinor}::bigint, ${invoiceLines.quantity}::bigint * ${invoiceLines.unitPriceMinor})
-        ELSE ${invoiceLines.quantity}::bigint * ${invoiceLines.unitPriceMinor} END), 0)::bigint`,
-    })
-    .from(invoiceLines)
-    .leftJoin(poLines, eq(invoiceLines.poLineId, poLines.id))
-    .where(eq(invoiceLines.invoiceId, invoiceId));
+  const { rows } = await tx.execute(sql`
+    SELECT COALESCE(SUM(${BILLING_NET}), 0)::bigint AS total
+    FROM invoice_lines il LEFT JOIN po_lines pl ON pl.id = il.po_line_id
+    WHERE il.invoice_id = ${invoiceId}`);
+  const { total } = rows[0] as { total: string };
   const totalMinor = Number(total);
   if (!Number.isSafeInteger(totalMinor)) {
     throw new DomainError("INVALID_STATE", `Invoice total ${total} exceeds safe integer range`);

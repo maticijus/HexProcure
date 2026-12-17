@@ -391,11 +391,16 @@ describe("POST /api/v1/purchase-orders/[id]/receipts", () => {
 
   it("POST /api/v1/invoices creates a PENDING invoice (201) and validates body", async () => {
     const { s, purchaseOrderId, poLineId } = await orderToOpenPo();
+    const [finance] = await db
+      .insert(users)
+      .values({ name: "F", email: `f-${Date.now()}@hex.test`, role: "FINANCE", passwordHash: hashPassword("password123") })
+      .returning();
+    await openSession(finance.id);
 
     const res = await createInvoiceRoute(
       req("http://localhost/x", {
         method: "POST",
-        headers: { "content-type": "application/json", "cookie": authCookie(s.requester.id) },
+        headers: { "content-type": "application/json", "cookie": authCookie(finance.id) },
         body: JSON.stringify({
           supplierId: s.supplier.id,
           purchaseOrderId,
@@ -411,7 +416,7 @@ describe("POST /api/v1/purchase-orders/[id]/receipts", () => {
     const badRequest = await createInvoiceRoute(
       req("http://localhost/x", {
         method: "POST",
-        headers: { "content-type": "application/json", "cookie": authCookie(s.requester.id) },
+        headers: { "content-type": "application/json", "cookie": authCookie(finance.id) },
         body: JSON.stringify({ number: "X" }),
       }),
     );
