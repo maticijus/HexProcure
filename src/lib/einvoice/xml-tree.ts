@@ -37,6 +37,21 @@ const SKIPPED = [
   ["<!", ">"],
 ] as const;
 
+/** The parser reads a processing instruction quote-aware. With a quote left open at the first "?>" it
+ *  would end somewhere else than this scan does, and the scan would miss what lies between. */
+function hasOpenQuote(text: string, from: number, to: number): boolean {
+  let quote = "";
+  for (let i = from; i < to; i++) {
+    const char = text[i];
+    if (quote) {
+      if (char === quote) quote = "";
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    }
+  }
+  return quote !== "";
+}
+
 /** One linear pass that bounds depth, attributes and elements before the parser sees the text.
  *  Returns the first start tag, which is the root's. */
 export function assertXmlShape(text: string): string | null {
@@ -49,6 +64,7 @@ export function assertXmlShape(text: string): string | null {
       const [open, close] = skipped;
       const end = text.indexOf(close, i + open.length);
       if (end === -1) break;
+      if (open === "<?" && hasOpenQuote(text, i + open.length, end)) throw new EInvoiceRefusal("NOT_WELL_FORMED");
       if (open === "</") depth = Math.max(0, depth - 1);
       i = end + close.length;
       continue;
