@@ -212,6 +212,11 @@ describe("creating a credit note", () => {
     }
   });
 
+  it("a service credit line with a quantity other than 1 is refused", async () => {
+    const { s, poLineId, invoice } = await orderInvoice(null, true);
+    await expect(credit(s, invoice.id, [{ poLineId, quantity: 2, unitPriceMinor: 1000 }])).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+
   it("without an order needs a cost center the credited invoice used and a description", async () => {
     const { s, invoice } = await noOrderInvoice();
     const [other] = await db.insert(costCenters).values({ name: "Other" }).returning();
@@ -457,6 +462,17 @@ describe("what the other readers see", () => {
       await approveInvoice(note.id, s.finance.id);
       expect((await invoiced())[shown]).toBe(service ? 14_990 : 8);
     }
+  });
+
+  it("quantityInvoiced of a service line never goes below 0", async () => {
+    const { s, orderId, poLineId, invoice } = await orderInvoice(null, true);
+    for (let n = 0; n < 2; n++) {
+      const note = await credit(s, invoice.id, [{ poLineId, quantity: 1, unitPriceMinor: 5_000 }]);
+      await matchInvoiceById(note.id, s.finance.id);
+      await approveInvoice(note.id, s.finance.id);
+    }
+    const [line] = (await getPurchaseOrder(orderId)).lines;
+    expect([line.quantityInvoiced, line.amountInvoicedMinor]).toEqual([1, 9_990]);
   });
 
   it("an approved credit note lowers spend and raises received-not-invoiced", async () => {

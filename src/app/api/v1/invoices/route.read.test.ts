@@ -98,6 +98,13 @@ describe("tax fields on /api/v1/invoices", () => {
     expect((await post(f, { statedTaxMinor: -1, lines: [line] })).status).toBe(400);
     expect((await post(f, { statedTaxMinor: 2147483648, lines: [line] })).status).toBe(400);
   });
+
+  it("an amountMinor above the integer limit answers 400", async () => {
+    const f = await seedReadFixture();
+    const res = await post(f, { lines: [{ poLineId: f.line.id, quantity: 1, unitPriceMinor: 1000, amountMinor: 2147483648 }] });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toContain("amountMinor");
+  });
 });
 
 describe("POST /api/v1/invoices without a purchase order", () => {
