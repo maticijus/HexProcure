@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { invoiceTaxSummary, parsePercentToBps } from "./invoice-tax";
+import { formatBps, invoiceTaxSummary, parsePercentToBps } from "./invoice-tax";
 
 const line = (quantity: number, unitPriceMinor: number, taxRateBps: number | null, amountMinor: number | null = null) => ({
   quantity,
@@ -80,5 +80,15 @@ describe("parsePercentToBps", () => {
 
   it("rejects signs, separators, more than two decimals and anything above 100", () => {
     for (const input of ["", "-1", "+5", "1,5", "1.234", "100.01", "101", "abc", "1e2", ".5", "5."]) bad(input);
+  });
+});
+
+describe("formatBps", () => {
+  it("shows basis points as a percent without floats", () => {
+    expect(formatBps(1900)).toBe("19%");
+    expect(formatBps(750)).toBe("7.5%");
+    expect(formatBps(5)).toBe("0.05%");
+    expect(formatBps(0)).toBe("0%");
+    expect(formatBps(10000)).toBe("100%");
   });
 });

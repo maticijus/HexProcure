@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyExtracted, prefillLines, unmatchedNote, toInvoicePayload, type PoLineOption } from "./invoice-draft";
+import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, unmatchedNote, toInvoicePayload, type PoLineOption } from "./invoice-draft";
 
 const goods: PoLineOption = { id: "g1", description: "Monitor", kind: "GOODS", quantityOrdered: 2, unitPriceMinor: 10_000 };
 const service: PoLineOption = { id: "s1", description: "Install", kind: "SERVICE", quantityOrdered: 1, unitPriceMinor: 50_000 };
@@ -70,5 +70,52 @@ describe("unmatchedNote", () => {
 
   it("returns null when every line matched", () => {
     expect(unmatchedNote(prefillLines([goods], "EUR"), [hit])).toBeNull();
+  });
+});
+
+describe("invoice tax input", () => {
+  const draft = (rates: (string | undefined)[]) =>
+    rates.map((taxRate, i) => ({ ...prefillLines([goods], "EUR")[0], poLineId: `g${i}`, taxRate }));
+
+  it("sends the rate in basis points on the line it was typed on, even when an earlier line is dropped", () => {
+    const [zeroQty, taxed] = draft(["7", "19"]);
+    const payload = toInvoicePayload([{ ...zeroQty, quantity: "0" }, taxed], "EUR");
+    expect(payload).toEqual([{ poLineId: "g1", quantity: 2, unitPriceMinor: 10_000, taxRateBps: 1900 }]);
+  });
+
+  it("leaves the rate out when the field is blank, so it stays unknown", () => {
+    expect(toInvoicePayload(draft([undefined, "", "  "]), "EUR").every((l) => !("taxRateBps" in l))).toBe(true);
+  });
+
+  it("sends a typed 0 as a known rate of 0", () => {
+    expect(toInvoicePayload(draft(["0"]), "EUR")[0].taxRateBps).toBe(0);
+  });
+
+  it("reports a rate that is not a percent from 0 to 100", () => {
+    expect(taxInputProblem(draft(["19"]), "", "EUR")).toBeNull();
+    expect(taxInputProblem(draft(["19", "abc"]), "", "EUR")).toMatch(/rate/i);
+    expect(taxInputProblem(draft(["100.5"]), "", "EUR")).toMatch(/rate/i);
+  });
+
+  it("ignores a bad rate on a line that is not invoiced", () => {
+    const [line] = draft(["abc"]);
+    expect(taxInputProblem([{ ...line, quantity: "0" }], "", "EUR")).toBeNull();
+  });
+
+  it("reports a stated tax that is not an amount, and accepts blank and 0", () => {
+    expect(taxInputProblem(draft([]), "", "EUR")).toBeNull();
+    expect(taxInputProblem(draft([]), "0", "EUR")).toBeNull();
+    expect(taxInputProblem(draft([]), "38.00", "EUR")).toBeNull();
+    expect(taxInputProblem(draft([]), "-3", "EUR")).toMatch(/stated tax/i);
+    expect(taxInputProblem(draft([]), "3.001", "EUR")).toMatch(/stated tax/i);
+  });
+});
+
+describe("statedTaxToMinor", () => {
+  it("reads a typed total in the currency's minor units, blank as unknown", () => {
+    expect(statedTaxToMinor("38.00", "EUR")).toBe(3800);
+    expect(statedTaxToMinor("0", "EUR")).toBe(0);
+    expect(statedTaxToMinor("  ", "EUR")).toBeNull();
+    expect(statedTaxToMinor("1500", "JPY")).toBe(1500);
   });
 });
