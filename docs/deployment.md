@@ -63,14 +63,21 @@ npm run build
 | `AUTH_SECRET` | ✅ | Session signing secret. `openssl rand -hex 32`. Rotating it logs everyone out. Min 32 chars, placeholders rejected at startup. |
 | `SMTP_URL` | ⚠️ rec. | e.g. `smtp://user:pass@smtp.provider.com:587`. Without it notifications are logged, not sent. |
 | `SMTP_FROM` | w/ SMTP | Sender address, e.g. `procurement@yourcompany.com` |
+| `APP_BASE_URL` | for reset and invitation mail | Origin of the links in password reset and invitation mails, for example `https://procure.yourcompany.com`. It is never read from request headers. Without it (or without `SMTP_URL`) no reset token is created and the invitation route answers 409. |
 | `ALLOW_SELF_REGISTRATION` | first admin | In production, `POST /api/v1/auth/register` is refused unless this is exactly `true`. Set it for §3.3, then remove it. |
 | `TRUST_PROXY` | behind nginx | Set to `true` only behind a proxy that appends the real client IP as the last `X-Forwarded-For` hop (see §6). The proxy headers (`X-Forwarded-For`, then `X-Real-IP`) are read only when this is `true`. Otherwise every client shares one rate-limit bucket. |
 | `HEXPROCURE_TIMEZONE` | optional | IANA time zone name (for example `Europe/Prague`) that decides what "today" is for contract status, notice deadlines and expiry alerts. Default `UTC`. An invalid name stops the app at startup. |
 | `CONTRACT_ALERT_DAYS` | optional | Days before a contract notice deadline at which it counts as expiring (1 to 3650, default 60; an invalid value falls back to 60 with a warning). |
-| `INTEGRATION_DISPATCH_INTERVAL_MS` | optional | Run the outbox drain inside the app every N ms (see §5.1; the dispatch cron call is then optional). Unset = off. |
+| `INTEGRATION_DISPATCH_INTERVAL_MS` | optional | Run the outbox drain inside the app every N ms (see §5.1; the dispatch cron call is then optional). Unset = off. Safe on several nodes: only one run drains at a time. |
 | `INTEGRATION_OCR_URL` | optional | OCR sidecar, e.g. `http://localhost:8100`. Unset = invoice intake disabled (501). |
-| `DATA_DIR` | optional | Attachment storage root (default `.data/uploads`). Put it OUTSIDE the repo dir if you deploy by re-cloning. |
-| `INTEGRATION_CSV_DIR` | optional | Directory the CSV connector appends to: one file per UTC day and event type (`PO_CREATED-2026-10-21.csv`), header written once. Unset = CSV connector off. Compose sets it to the `csvexports` volume. Columns, in order: `event_id`, `record_type`, `reference`, `line_number`, `description`, `quantity`, `unit_price_minor`, `supplier`, `cost_center`, `currency`, `total_minor`, `issued_on`, `invoice_number`, `purchase_order`. Every row carries the outbox `event_id`, so an importer can dedupe a replayed file. Delivery is tracked per connector, so a retry after another connector failed does not append the rows again. |
+| `DATA_DIR` | optional | Attachment storage root when `S3_BUCKET` is unset (default `.data/uploads`). Put it OUTSIDE the repo dir if you deploy by re-cloning. |
+| `S3_BUCKET` | optional | Set = attachments are stored in this S3-compatible bucket instead of `DATA_DIR`. Unset = local disk, as before. |
+| `S3_REGION` | with `S3_BUCKET` | Required when `S3_BUCKET` is set. |
+| `S3_ENDPOINT` | optional | Endpoint URL for an S3-compatible service other than AWS. |
+| `S3_FORCE_PATH_STYLE` | optional | `true` for services that need path-style addressing (MinIO-like). |
+| `S3_PREFIX` | optional | Plain string put in front of every object key; include the trailing slash (`attachments/`). |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | optional | Set both or neither. Neither = the AWS SDK default credential chain. |
+| `INTEGRATION_CSV_DIR` | optional | Directory the CSV connector appends to: one file per UTC day and event type (`PO_CREATED-2026-10-21.csv`), header written once. Unset = CSV connector off. Compose sets it to the `csvexports` volume. Columns, in order: `event_id`, `record_type`, `reference`, `line_number`, `description`, `quantity`, `unit_price_minor`, `supplier`, `cost_center`, `currency`, `total_minor`, `issued_on`, `invoice_number`, `purchase_order`, `tax_minor`, `gross_minor`. `tax_minor` and `gross_minor` are filled on `INVOICE_HEADER` rows only and are empty when a line rate is unknown. A file started before the upgrade keeps its old header (without the last two columns) until the next UTC day. Every row carries the outbox `event_id`, so an importer can dedupe a replayed file. Delivery is tracked per connector, so a retry after another connector failed does not append the rows again. |
 | `INTEGRATION_WEBHOOK_URL` | optional | Push events to an external endpoint |
 | `INTEGRATION_WEBHOOK_SECRET` | optional | HMAC key receivers verify (`X-HexProcure-Signature`) |
 | `REDIS_URL` | optional | `redis://` or `rediss://` URL. Unset = rate limits are held in memory, per app process. Set = one rate-limit budget shared by every app node. If Redis is unreachable each node falls back to its own in-memory limits and retries every 30 seconds. See §6 and "Running more than one app instance". |
@@ -92,6 +99,12 @@ Do NOT run `scripts/seed.ts` in production. It creates demo accounts with a
 public password.
 
 Migration `0014_api_token_scopes` takes a short exclusive lock on `api_tokens` and `requisitions` (new columns, constraints and one index). Run it in a quiet window. It backfills every existing API token to the `legacy:full` scope, so existing tokens keep exactly the access they had.
+
+Migrations 0023 to 0025 each set `lock_timeout` to 5 seconds, which bounds only the wait for a lock, not the work done once it is held. Run them in a quiet window on a large `invoices` table:
+
+- `0023_invoice_tax` adds two nullable columns and two CHECK constraints, each in its own `ALTER TABLE` (`invoice_lines`, `invoices`). Each CHECK scans its table while holding `ACCESS EXCLUSIVE`.
+- `0024_auth_tokens` creates the `auth_tokens` table. Its two foreign keys take `SHARE ROW EXCLUSIVE` on `users` for a moment, which blocks writes to `users` while each statement runs; the new table is empty.
+- `0025_invoice_payment` adds five columns to `invoices` (a constant default, so no table rewrite) and two CHECK constraints, each in its own `ALTER TABLE`. Each CHECK scans `invoices` while holding `ACCESS EXCLUSIVE`.
 
 ### 3.3 First login & first admin
 
@@ -144,8 +157,10 @@ curl -X POST https://procure.yourcompany.com/api/v1/cost-centers/import \
    `INSERT INTO approval_rules (sequence, min_minor, max_minor, approver_role) VALUES (1, 0, 50000, 'MANAGER'), (2, 50000, NULL, 'FINANCE');`.
    SQL skips the overlap and currency checks the admin pages run.
 
-4. Register the other users the same way (new accounts are REQUESTER; promote team
-   leads to MANAGER, accounting to FINANCE). Once everyone is registered, remove
+4. Password reset and invitation links need `SMTP_URL`, `SMTP_FROM` and `APP_BASE_URL`. A user opens `/forgot-password`, enters the email and gets a link to `/reset-password` (valid 60 minutes, one use). An ADMIN sends an invitation from `/admin/users` (valid 7 days, one use); the invited user sets a password at `/accept-invite`. A new link voids the older unused one of the same kind. A completed reset ends every session of that user; API tokens keep working. At most 3 reset mails go to one user per rolling hour, and the reset request always answers 200, so it does not reveal whether an email exists. Without `SMTP_URL` or `APP_BASE_URL` the reset request creates no token and logs one fixed line, and sending an invitation answers 409. Links are never logged.
+
+5. Register the other users the same way (new accounts are REQUESTER; promote team
+   leads to MANAGER, accounting to FINANCE). Once everyone is registered (or invited), remove
    `ALLOW_SELF_REGISTRATION` from `.env` and restart.
 
 ## 4. Role model
@@ -218,7 +233,7 @@ curl -X POST https://procure.yourcompany.com/api/v1/auth/tokens   -H "content-ty
 
 Optionally, also set `INTEGRATION_DISPATCH_INTERVAL_MS` (for example `60000`) in `.env` and the app drains the integration outbox itself on that interval. The scheduler builds the connector registry from the environment on every run, so it delivers in a fresh process without any prior call to `POST /api/v1/integrations/dispatch`. The cron call above is then optional; keep it as a fallback or run it less often.
 
-The scheduler runs inside the app process, skips a tick while the previous one is still running, and logs counts only. It is off when the variable is unset. Run it on a single app instance: multiple instances would each drain the outbox and may deliver an event twice.
+The scheduler runs inside the app process, skips a tick while the previous one is still running, and logs counts only. It is off when the variable is unset. It is safe on several app instances: each run takes one Postgres advisory lock, and a node that finds the lock taken skips the run (the route answers `busy: true` with all counts 0). See "Running more than one app instance".
 
 Each event type can have several connectors, and every connector that handles that event type receives the event. The registry holds the CSV connector if `INTEGRATION_CSV_DIR` is set, the email connector, the QuickBooks connector if `QBO_CLIENT_ID` and `QBO_CLIENT_SECRET` are set, and the webhook connector if `INTEGRATION_WEBHOOK_URL` is set. Delivery is tracked per connector in `integration_events.delivered_connectors`, so a retry calls only the connectors that have not succeeded yet.
 
@@ -281,11 +296,18 @@ The production redirect URI and the steps to go live are in [docs/qbo-live-runbo
 
 Redis (`REDIS_URL`) solves one problem: the rate limits. Every node counts login, API read and API write requests in one shared budget, so a client cannot get N times the limit behind N nodes, and a restart or a deploy does not reset the counters. Code path: `src/proxy.ts` and `src/app/api/v1/auth/login/route.ts` call `src/lib/api/rate-limit.ts`, which uses `src/lib/api/redis-limiter.ts`.
 
-Redis does not make the rest of the app multi-node. These stay single-node:
+What makes the other parts multi-node:
 
-- **Dispatch scheduler.** `INTEGRATION_DISPATCH_INTERVAL_MS` starts a timer in every app process (`src/instrumentation.ts`, `src/lib/integrations/scheduler.ts`). Set it on one node only, or leave it unset and call `POST /api/v1/integrations/dispatch` from one cron. Two nodes with the timer each drain the outbox and may deliver an event twice.
-- **Upload directory.** Attachments are written to `DATA_DIR` on the local disk (`src/lib/services/attachments.ts`). A file uploaded through one node is not on the others. Put `DATA_DIR` on shared storage that all nodes mount, or keep one node.
-- **CSV directory.** The CSV connector appends to files in `INTEGRATION_CSV_DIR` (`src/lib/integrations/csv.ts` appends, `src/lib/integrations/registry.ts` builds the connector from the environment). Use one shared directory, or run the dispatch on one node only, so one process appends to each file.
+- **Dispatch scheduler.** Every run of `dispatchPendingEvents` (the `INTEGRATION_DISPATCH_INTERVAL_MS` timer and `POST /api/v1/integrations/dispatch`) starts with `pg_try_advisory_xact_lock` and holds it for the whole run. A node that does not get the lock returns `busy: true`. The recurring-requisition run (`POST /api/v1/order-templates/run`) takes a blocking advisory lock first, so overlapping runs queue and the second one creates no second draft. No migration and no variable is needed.
+  - Delivery is at least once per connector. If a node dies mid-run, Postgres frees the lock when it notices the session is gone; the event stays `PENDING`, connectors already recorded in `delivered_connectors` are skipped on the next run, and a connector that delivered but was not yet recorded delivers again. A mail can repeat and a CSV row can repeat with the same `event_id`.
+  - Two Postgres settings matter. Set `idle_in_transaction_session_timeout` above the longest whole dispatch run (up to 100 events), not above one delivery: the lock connection sits idle in a transaction for the whole run, and a shorter timeout ends the lock early. Set TCP keepalive (`tcp_keepalives_idle`, `tcp_keepalives_interval`, `tcp_keepalives_count`) so Postgres notices a node that vanished without closing its connection; a hung node holds the lock until its session ends.
+- **Uploads.** Set `S3_BUCKET` and `S3_REGION` (see §3.1) and every node reads and writes the same bucket. The object key is `S3_PREFIX` plus the UUID stored in `attachments.storage_key`. Files uploaded before the switch stay on disk: copy each `DATA_DIR/<uuid>` to the bucket as `<S3_PREFIX><uuid>` (no copy tool ships). The S3 path has been run against an S3 mock and unit tests only, not against a real provider; try it on a staging bucket first. Without `S3_BUCKET`, `DATA_DIR` must be shared storage that all nodes mount, or keep one node.
+
+This stays single-node:
+
+- **CSV directory.** The CSV connector appends to files in `INTEGRATION_CSV_DIR` (`src/lib/integrations/csv.ts` appends, `src/lib/integrations/registry.ts` builds the connector from the environment). Only one node appends at a time, but the node changes from run to run, so all nodes need the same shared mount. The S3 store does not cover it.
+
+Redis Cluster and Sentinel are not supported, and there is no switch to fail closed during a Redis outage.
 
 Also set `TRUST_PROXY=true` on every node and give each HexProcure deployment its own Redis database number (`redis://host:6379/2`).
 
@@ -298,7 +320,8 @@ Also set `TRUST_PROXY=true` on every node and give each HexProcure deployment it
 5. Approve → order → verify budget reservation appears; download `/pdf`.
 6. Upload an attachment to the requisition; download it back.
 7. Trigger dispatch manually → confirm outbox drains (`integration_events.status='DELIVERED'`).
-8. If OCR enabled: upload a PDF invoice → expect a draft response (first call is slow while models load).
+8. If SMTP and `APP_BASE_URL` are set: open `/forgot-password`, request a reset for a test user, open the mailed link, set a new password and log in with it. The reset request always shows the same answer, so check the mailbox, not the page.
+9. If OCR enabled: upload a PDF invoice → expect a draft response (first call is slow while models load).
 
 ## 8. Backups, updates, rollback
 

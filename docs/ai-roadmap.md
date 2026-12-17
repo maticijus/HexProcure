@@ -94,17 +94,22 @@ What a small procurement team still lacks, checked against the code on the Decem
 - Redis-backed rate limiting, switched on with `REDIS_URL` (`src/lib/api/redis-limiter.ts`, design in [rate-limiting.md](rate-limiting.md)). Without `REDIS_URL` limits stay in memory per process.
 - A QBO live smoke runbook, [qbo-live-runbook.md](qbo-live-runbook.md), and a preflight check in `src/lib/integrations/qbo-live-preflight.ts`. The smoke itself has not been run: no Intuit sandbox credentials exist yet.
 - User administration: `GET/POST /api/v1/users`, `PATCH /api/v1/users/:id` and an ADMIN page at `/admin/users` (migration `0022_user_deactivated_at`).
+- Password reset by email and invitation links: `POST /api/v1/auth/password-reset`, `/auth/password-reset/confirm`, `/auth/invitations/accept`, `POST /api/v1/users/:id/invitation`, pages `/forgot-password`, `/reset-password`, `/accept-invite`, token table `auth_tokens` (migration `0024_auth_tokens`, code in `src/lib/services/auth-tokens.ts`). Needs `SMTP_URL` and `APP_BASE_URL`.
+- Object storage for attachments: `S3_BUCKET` and the other `S3_*` variables select `src/lib/storage/s3-file-store.ts` (chosen in `create-file-store.ts`); local disk stays the default. Run against an S3 mock and unit tests only, not a real provider.
+- One-node-at-a-time dispatch and recurring runs: Postgres advisory locks in `src/lib/integrations/dispatch.ts` and `src/lib/services/recurring.ts`. No migration.
+- Tax on invoice lines: `invoice_lines.tax_rate_bps` and `invoices.stated_tax_minor` (migration `0023_invoice_tax`), per-line tax in `Money.taxAt` (`src/domain/money.ts`), stated-versus-computed difference on the invoice. Net stays the basis for budgets, approval bands, matching, analytics, accruals and the QuickBooks bill.
+- Payment stage on invoices: issue date, due date, terms, paid date and `UNPAID` or `PAID` status set by FINANCE or ADMIN (migration `0025_invoice_payment`, code in `src/lib/services/p2p/invoice-payment.ts`); overdue is derived.
 - A received-not-invoiced and open-commitment report: `GET /api/v1/analytics/accruals` and the Accruals tab on the Analytics page. Read-only, no migration.
 
 ### Deferred
 
 | # | Gap | Evidence | Reason deferred |
 |---|---|---|---|
-| 1 | Password reset by email and invitation links | no route under `src/app/api/v1/auth/` besides login, logout, register, tokens | Needs a token table, a mail template and its own rate limit; build right after user administration, which it extends |
+| 1 | Password reset by email and invitation links | built, see "Shipped in December 2026"; evidence `src/app/api/v1/auth/password-reset/route.ts`, `src/lib/services/auth-tokens.ts`, `drizzle/0024_auth_tokens.sql` | Nothing left in this row. Known: the `USER_INVITED` audit row is written after the mail send, outside the issuing transaction, and the token stays in the URL fragment until the page navigates |
 | 2 | Requisition withdraw, edit and resubmit after rejection, cancel | routes under `src/app/api/v1/requisitions/` are only `submit`, `order`, `status` and the collection routes | Changes the requisition state machine and approval rows; wants its own review, not a side lane |
 | 3 | Invoices without a purchase order (rent, utilities, subscriptions) | `invoices.purchase_order_id` is NOT NULL (`src/lib/db/schema.ts:208`) | New approval route and cost-center coding for invoices; large |
-| 4 | Payment stage: due date, payment terms, paid status, payment file export, aging | `invoices` has no date, total or payment column | Payments risk tier: migration, UI and an export format decision by the founder |
-| 5 | VAT on lines (net, rate, gross) | no tax field on any line table | Touches the money model, matching tolerance and every connector mapper |
+| 4 | Payment stage: payment file export, aging | Built: due date, terms, paid date, `UNPAID` or `PAID` (`src/lib/services/p2p/invoice-payment.ts`, `drizzle/0025_invoice_payment.sql`). Left: no export route and no aging report | The payment file export needs a format decision by the founder; aging reads `due_date`, which now exists. A third status such as `SCHEDULED` is not built: nothing would set it |
+| 5 | Tax on requisition and order lines | Built on invoice lines only: `invoice_lines.tax_rate_bps`, `invoices.stated_tax_minor`, `Money.taxAt`. Left: `requisition_lines`, `po_lines`, order-template lines and quote lines have no rate; the PO PDF, budgets and approval bands are net; QuickBooks receives net totals | Rates on order lines add forms, the PO PDF, the MCP tools and the template copy; wait for a later run |
 | 6 | Structured e-invoice intake (EN 16931 formats such as UBL, XRechnung, ZUGFeRD) | intake is OCR, regex and optional LLM only; no code parses those formats | Parser work plus legal claims about mandates that need a Lev check before any copy |
 | 7 | Email-in invoice intake | none; already item 8 above | Needs mailbox credentials and the scheduler; unchanged priority |
 | 8 | Approval delegation, out-of-office substitute, reminders, escalation | `approval_rules` has `approver_role` only; no reminder job for approvals | Needs scheduler semantics that are single-instance today |
@@ -121,12 +126,17 @@ What a small procurement team still lacks, checked against the code on the Decem
 | 19 | Notifications beyond email (in-app, chat tools, approve from mail) | only the email connector | Lower value than items 1 to 4 |
 | 20 | Two-factor login; SSO (OIDC) | none; SSO is mapped to the Business tier in `ee/features.ts` | SSO is a paid-tier decision in `ee/`, which this run may not touch |
 | 21 | Several legal entities in one install | single organisation, no entity column | Large; no customer asked |
-| 22 | Multi-node leftovers after Redis: object storage for attachments, one-instance dispatch scheduler, shared CSV directory | `src/lib/storage/file-store.ts` writes local disk; `docs/deployment.md` lists the scheduler as single-instance | S3 storage is already the next README candidate; each is its own lane |
+| 22 | Multi-node leftovers after Redis: shared CSV directory | Built: S3 attachment store (`src/lib/storage/s3-file-store.ts`), advisory lock on dispatch and on the recurring run. Left: the CSV connector appends to local files (`src/lib/integrations/csv.ts`), so all nodes need one shared mount; S3 has no append | The S3 store has no real-provider run yet; the CSV directory needs a different sink to move off a mount |
 | 23 | Redis Cluster or Sentinel, and an operator switch for fail-closed limits | not built; on a Redis outage each node falls back to its own in-memory limits | Build when an operator asks; the fallback is the recorded default |
 | 24 | First real QBO sandbox run and Intuit production app review | no credentials exist | Blocked on the founder creating an Intuit developer account |
 | 25 | A `hexprocure` gate in `~/bin/ship` (`mac-ci`) | `~/bin/ship` has no case for this repo | Founder tooling outside the repo; only needed if the founder picks `mac-ci` as the gate |
 | 26 | Stock and inventory | none | Outside procure-to-pay; no plan |
 | 27 | Supplier portal, e-signature, auctions | stated out of scope in the functional spec | Unchanged |
+| 28 | Role check on invoice creation | `POST /api/v1/invoices` runs `getActor` only; a REQUESTER session can create an invoice (`src/lib/services/p2p/invoices.ts`). Pre-existing | Decide whether entry is FINANCE and ADMIN only; separate task |
+| 29 | Match versus approve race | `matchInvoiceById` reads the invoice without a row lock and updates on `id` only, so a match in flight during an approve could leave a PAID invoice in a non-APPROVED status. Inferred from the code, not reproduced | Needs a row lock or a conditional update; separate fix |
+| 30 | int4 products in read queries | requisition and purchase order read queries multiply quantity by price in `int4` (`src/lib/services/reads.ts`); the invoice reads use a bigint cast | Overflow needs a very large line; depends on the create guards |
+| 31 | One definition of the billing net rule | the rule (`amount_minor` counts on SERVICE lines only) is written twice in SQL and twice in TypeScript; a test pins them equal | Refactor when the next change touches it |
+| 32 | IPv6 rate-limit key without Redis | without `REDIS_URL` the per-client limit keys on the raw address, so an IPv6 client can rotate addresses inside one /64 (login behaves the same) | Set `REDIS_URL`; the reset mail cap per user does not depend on it |
 
 ## Provider and model
 

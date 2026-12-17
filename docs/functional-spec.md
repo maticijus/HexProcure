@@ -64,6 +64,8 @@ stateDiagram-v2
 ### 2.4 Invoice and matching
 - Invoice `{supplierId, purchaseOrderId, number, lines[{poLineId?, quantity, unitPriceMinor, amountMinor?}]}`. Invoice number is unique per supplier.
 - Matching (`src/domain/matching.ts`) checks each line: `UNMATCHED_LINE` (no or unknown PO line), `QUANTITY_MISMATCH` (cumulative invoiced > received), `OVER_INVOICED` (cumulative invoiced across invoices > ordered), `PRICE_MISMATCH` (deviation > max(2 %, 0.5 minor units)). `QUANTITY_MISMATCH` and `OVER_INVOICED` use the cumulative invoiced quantity including prior invoices. SERVICE lines compare cumulative `amountMinor` against the PO line amount (`OVER_INVOICED_AMOUNT`) and the accepted amount (`SERVICE_NOT_ACCEPTED`).
+- Terms and tax. `POST /invoices` also takes `issueDate`, `dueDate`, `paymentTermsDays` (0 to 365), a `taxRateBps` per line and `statedTaxMinor`. Tax of one line is net x rate / 10000, rounded half away from zero to the minor unit (`Money.taxAt`); the rate is in basis points, and `NULL` means unknown, never 0. Rates exist on invoice lines only. `totalMinor` stays net; reads add `taxMinor`, `grossMinor`, `statedTaxMinor` and `taxDifferenceMinor` (stated minus computed, null when a rate is unknown). A tax difference is shown on the invoice page and does not block approval. Budgets, approval bands, matching, analytics, accruals and the QuickBooks bill stay net. Requisitions and purchase orders are net.
+- Payment. `payment_status` is `UNPAID` or `PAID` and is `PAID` if and only if `paid_on` is set. FINANCE and ADMIN record and undo payment, on `APPROVED` invoices only, by session only. The due date defaults to issue date plus terms; an explicit due date wins. `overdue` is derived (`APPROVED`, `UNPAID`, due date before today in `HEXPROCURE_TIMEZONE`) and never stored. There is no payment file export and no aging report.
 - Clean result → `MATCHED`; otherwise `EXCEPTION` with a structured exception list stored on the invoice. Only `MATCHED` invoices can be approved (FINANCE/ADMIN). Approval emits `INVOICE_APPROVED` to the outbox.
 
 ### 2.5 AI-assisted invoice intake
@@ -71,7 +73,7 @@ stateDiagram-v2
 - Output is a draft for a human to complete. The parser extracts no line items. When `ANTHROPIC_API_KEY` is set (model `claude-opus-5-5`, override with `INTEGRATION_LLM_MODEL`), an LLM proposes invoice lines from the OCR text (`linesSource: "llm"`, usage logged in `llm_usage`); otherwise `lines` is empty (`linesSource: "none"`). The route returns 501 unless `INTEGRATION_OCR_URL` is set.
 
 ### 2.6 Attachments
-- Files on requisitions, POs, invoices. Allowlist pdf/png/jpeg/webp/txt/zip, ≤10 MB, stored on local disk (`file-store.ts`) under a random storage key. Delete by uploader or ADMIN.
+- Files on requisitions, POs, invoices. Allowlist pdf/png/jpeg/webp/txt/zip, ≤10 MB, stored under a random storage key (`file-store.ts`): on local disk by default, in an S3-compatible bucket when `S3_BUCKET` is set (`s3-file-store.ts`, chosen in `create-file-store.ts`). Delete by uploader or ADMIN.
 
 ### 2.6a Contracts
 A register of supplier contracts for a 5 to 200 person company: title, type, supplier, owner, start and end date, notice period, auto-renew with a renewal term, total value, cost center, an optional category, notes, and the signed document attached. There is no clause library, redlining, e-signature or AI extraction.
@@ -149,13 +151,13 @@ Dashboard, Requisitions (list, new, detail), Sourcing (RFQ list, new, detail wit
 
 | Area | Endpoints |
 |---|---|
-| Auth | `POST auth/register`, `auth/login`, `auth/logout`; `GET/POST auth/tokens`, `DELETE auth/tokens/:id`; `POST users/:id/sessions/revoke` |
-| Users | `GET/POST users`, `PATCH users/:id` (ADMIN session only, no Bearer token) |
+| Auth | `POST auth/register`, `auth/login`, `auth/logout`; `GET/POST auth/tokens`, `DELETE auth/tokens/:id`; `POST users/:id/sessions/revoke`; public: `POST auth/password-reset`, `auth/password-reset/confirm`, `auth/invitations/accept` |
+| Users | `GET/POST users`, `PATCH users/:id`, `POST users/:id/invitation` (ADMIN session only, no Bearer token) |
 | Requisitions | `POST requisitions`, `POST requisitions/:id/submit`, `POST requisitions/:id/order` |
 | Sourcing | `GET/POST rfqs`, `GET/PATCH rfqs/:id`, `POST rfqs/:id/send`, `rfqs/:id/quotes`, `rfqs/:id/quotes/:quoteId/withdraw`, `rfqs/:id/close`, `rfqs/:id/cancel`, `rfqs/:id/award` |
 | Approvals | `POST approvals/:id/decide` |
 | Purchase orders | `POST purchase-orders/:id/receipts`, `GET purchase-orders/:id/pdf`, `POST purchase-orders/:id/send`, `POST purchase-orders/:id/cancel`, `GET purchase-orders/:id/lines` |
-| Invoices | `POST invoices`, `POST invoices/:id/match`, `POST invoices/:id/approve`, `POST invoices/extract` |
+| Invoices | `POST invoices`, `PATCH invoices/:id` (terms), `POST/DELETE invoices/:id/payment`, `POST invoices/:id/match`, `POST invoices/:id/approve`, `POST invoices/extract` |
 | Attachments | `GET/POST attachments`, `GET/DELETE attachments/:id` |
 | Contracts | `GET/POST contracts`, `GET contracts/expiring`, `GET/PATCH/DELETE contracts/:id`, `POST contracts/:id/activate`, `contracts/:id/renew`, `contracts/:id/terminate` |
 | Recurring | `GET/POST order-templates`, `POST order-templates/run` |
@@ -169,19 +171,18 @@ Dashboard, Requisitions (list, new, detail), Sourcing (RFQ list, new, detail wit
 Errors: `{ error: { code, message } }`; domain errors mapped centrally in `lib/api/helpers.ts` (400 validation, 401/403 auth, 404, 409 state, 422 domain rule).
 
 ## 7. Data model (Postgres, Drizzle)
-`users` (with `deactivated_at`, migration 0022), `sessions`, `suppliers`, `cost_centers`, `categories`, `category_suppliers`, `approval_rules`, `budgets`, `budget_reservations`, `requisitions`, `requisition_lines`, `approvals`, `purchase_orders`, `po_lines`, `receipts`, `receipt_lines`, `invoices`, `invoice_lines`, `api_tokens`, `order_templates`, `order_template_lines`, `integrations_connections`, `qbo_sync_map`, `attachments`, `contracts`, `audit_events`, `integration_events`, `llm_usage`, `rfqs`, `rfq_lines`, `rfq_suppliers`, `quotes`, `quote_lines`. All money columns are `*_minor` integers with a `currency` text column.
+`users` (with `deactivated_at`, migration 0022), `sessions`, `suppliers`, `cost_centers`, `categories`, `category_suppliers`, `approval_rules`, `budgets`, `budget_reservations`, `requisitions`, `requisition_lines`, `approvals`, `purchase_orders`, `po_lines`, `receipts`, `receipt_lines`, `invoices`, `invoice_lines`, `auth_tokens`, `api_tokens`, `order_templates`, `order_template_lines`, `integrations_connections`, `qbo_sync_map`, `attachments`, `contracts`, `audit_events`, `integration_events`, `llm_usage`, `rfqs`, `rfq_lines`, `rfq_suppliers`, `quotes`, `quote_lines`. All money columns are `*_minor` integers with a `currency` text column.
 
 ## 8. Quality and operations
-- Vitest: 128 test files, 1293 tests against Postgres 16, run with `TEST_REDIS_URL` set (the real-Redis tests skip without it). Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
-- Playwright: 26 E2E tests in 15 files (`playwright test --list`), run with `.env.e2e` (default port 3100).
-- Migrations: `drizzle/0000` to `0022`, applied by `scripts/migrate.mjs` (the `migrate` service in `compose.yaml`).
+- Vitest: 139 test files, 1453 tests against Postgres 16, run with `TEST_REDIS_URL` and `TEST_S3_ENDPOINT` set (the real-Redis and S3-mock tests skip without them). Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
+- Playwright: 35 E2E tests in 17 files (`playwright test --list`), run with `.env.e2e` (default port 3100).
+- Migrations: `drizzle/0000` to `0025`, applied by `scripts/migrate.mjs` (the `migrate` service in `compose.yaml`).
 - Deploy: multi-stage Dockerfile (standalone Next), `compose.yaml` with app, Postgres 16, OCR sidecar, one-shot migrate service. CI runs typecheck, lint, migrate, unit tests with coverage (with a Redis service and `TEST_REDIS_URL`), build, Playwright and a docker job that builds the image, runs it against Redis and asserts the 429 from the shared limiter; `claude-fix` workflow opens a fix PR on label.
 
 ## 9. Known gaps
-- Redis (`REDIS_URL`) shares only the rate limits. Attachments (`DATA_DIR`), the dispatch timer and the CSV directory stay single-node: share the directories or run one node. Redis Cluster and Sentinel are not covered, and there is no switch to fail closed during a Redis outage; each node falls back to its own memory limits.
+- Several nodes: `S3_BUCKET` moves attachments to a bucket (proven against an S3 mock and unit tests only), and the dispatch run and the recurring run each take a Postgres advisory lock. The CSV directory (`INTEGRATION_CSV_DIR`) still needs one shared mount. Redis Cluster and Sentinel are not covered, and there is no switch to fail closed during a Redis outage; each node falls back to its own memory limits. Without `REDIS_URL` an IPv6 client can rotate addresses inside one /64 past the per-client limit.
 - The Intuit live sandbox smoke test (`npm run test:qbo-live`, `docs/qbo-live-runbook.md`) has not been run, and production OAuth needs a public HTTPS redirect URI.
-- Two `POST /order-templates/run` calls that overlap in time (the cron and the 'run due templates now' button) can each create a draft requisition for the same due template: the run does not check the template again after it takes the row lock (`src/lib/services/recurring.ts`).
 - The indexes `requisitions_auto_approved_idx`, `idempotency_keys_created_at_idx` and `requisition_client_reference_idx` are declared in `src/lib/db/schema.ts` now, but `drizzle-kit push` is still not supported on this database. A dry run still lists statements that drop `_migrations`, the sequences `rfq_number_seq` and `contract_number_seq`, several CHECK constraints, and rename or recreate foreign keys and other indexes. Apply schema changes only with `scripts/migrate.mjs`.
-- User administration has no password reset and no invitation link; the admin sets the initial password.
 - The CSV connector writes files but exposes no download route.
-- Deferred procurement gaps (payments, VAT on lines, invoices without a purchase order, credit notes, e-invoice formats, approval delegation and others) are listed with evidence in `ai-roadmap.md`, section "Procurement gaps outside the AI lanes".
+- Invoice creation has no role check for session users: any signed-in user can create an invoice. A match that runs at the same moment as an approve could leave a PAID invoice in a status other than APPROVED (inferred, not reproduced). Requisition and purchase order read queries still multiply quantity by price in `int4`. The billing net rule is written twice in SQL and twice in TypeScript, pinned equal by a test.
+- Deferred procurement gaps (payment file export, aging, tax rates on requisition and order lines, invoices without a purchase order, credit notes, e-invoice formats, approval delegation and others) are listed with evidence in `ai-roadmap.md`, section "Procurement gaps outside the AI lanes".
