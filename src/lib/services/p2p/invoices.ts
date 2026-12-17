@@ -76,6 +76,9 @@ function validateInvoiceLine(line: InvoiceInputLine, i: number) {
   if (line.amountMinor !== undefined && (!Number.isInteger(line.amountMinor) || line.amountMinor < 0)) {
     throw new DomainError("VALIDATION", `line ${i}: amountMinor must be a non-negative integer`);
   }
+  if (line.amountMinor !== undefined && line.amountMinor > MAX_MINOR_AMOUNT) {
+    throw new DomainError("VALIDATION", `line ${i}: amountMinor must be at most ${MAX_MINOR_AMOUNT}`);
+  }
   const rate = line.taxRateBps;
   if (rate !== undefined && rate !== null && (!Number.isInteger(rate) || rate < 0 || rate > 10_000)) {
     throw new DomainError("VALIDATION", `line ${i}: taxRateBps must be an integer from 0 to 10000`);
@@ -332,6 +335,7 @@ function assertCreditLines(lines: InvoiceInputLine[], billed: BilledLine[], hasO
       if (sameLine[0].poKind === "GOODS" && !sameLine.some((b) => b.unitPriceMinor === line.unitPriceMinor)) {
         refuse("a goods line must be credited at the unit price the invoice billed");
       }
+      if (sameLine[0].poKind === "SERVICE" && line.quantity !== 1) refuse("a service line is credited with quantity 1");
     } else {
       if (line.poLineId != null || line.amountMinor != null) refuse("poLineId and amountMinor need a purchase order");
       if (!line.description) refuse("description is required");
