@@ -92,7 +92,7 @@ type TxCallback = Parameters<typeof db.transaction>[0];
 export type Tx = Parameters<TxCallback>[0];
 
 /** Invoice lines with the net each one bills, in the shape the credit note caps compare. */
-export async function loadNetLines(tx: Tx, where: SQL | undefined): Promise<(CreditLine & { unitPriceMinor: number; poKind: "GOODS" | "SERVICE" | null })[]> {
+export async function loadNetLines(tx: Tx, where: SQL | undefined): Promise<(CreditLine & { poKind: "GOODS" | "SERVICE" | null })[]> {
   const rows = await tx
     .select({
       poLineId: invoiceLines.poLineId,

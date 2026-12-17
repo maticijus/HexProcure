@@ -14,7 +14,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { matchInvoice, type MatchException } from "@/domain/matching";
-import { checkCreditNote, type CreditNoteContext } from "@/domain/credit-note";
+import { billedPerPoLine, checkCreditNote, type CreditNoteContext } from "@/domain/credit-note";
 import { invoiceTaxSummary } from "@/domain/invoice-tax";
 import { guard as budgetGuard } from "@/domain/budget";
 import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
@@ -564,12 +564,6 @@ async function writeMatchResult(tx: Tx, invoiceId: string, status: "MATCHED" | "
 /** What the credited invoice billed and what its other committed credit notes already took. */
 async function loadCreditContext(tx: Tx, creditNoteId: string, credited: Invoice): Promise<CreditNoteContext> {
   const billed = await loadNetLines(tx, eq(invoiceLines.invoiceId, credited.id));
-  const billedByPoLine: CreditNoteContext["billedByPoLine"] = {};
-  for (const line of billed) {
-    if (!line.poLineId || !line.poKind) continue;
-    const sum = billedByPoLine[line.poLineId] ?? { kind: line.poKind, quantity: 0, netMinor: 0 };
-    billedByPoLine[line.poLineId] = { ...sum, quantity: sum.quantity + line.quantity, netMinor: sum.netMinor + line.netMinor };
-  }
   const reservations = await loadConsumed(tx, credited.id);
   const creditedBefore = await loadNetLines(
     tx,
@@ -582,7 +576,7 @@ async function loadCreditContext(tx: Tx, creditNoteId: string, credited: Invoice
   return {
     invoiceNetMinor: billed.reduce((sum, l) => sum + l.netMinor, 0),
     hasOrder: credited.purchaseOrderId !== null,
-    billedByPoLine,
+    billedByPoLine: billedPerPoLine(billed),
     consumedByCostCenter: Object.fromEntries(reservations.map((r) => [r.costCenterId, r.amountMinor])),
     creditedBefore,
   };
