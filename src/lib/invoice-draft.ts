@@ -181,7 +181,7 @@ export function toCreditPayload(lines: CreditDraftLine[], currency: string) {
   return toNoOrderPayload(credited.map((l) => ({ ...l, costCenterId: l.costCenterId! })), currency);
 }
 
-export type ImportedLine = EInvoiceLine & { name?: string };
+export type ImportedLine = EInvoiceLine;
 
 const percent = (bps: number | null) => (bps === null ? "" : String(bps / 100));
 const matchKey = (text: string) => text.trim().toLowerCase();

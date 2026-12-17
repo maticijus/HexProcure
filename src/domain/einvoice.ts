@@ -72,6 +72,8 @@ export interface EInvoiceWarning {
 
 export interface EInvoiceLine {
   description: string;
+  /** The item name alone, set only where the description says more than it: the second key of an exact match. */
+  name?: string;
   quantity: number;
   unitPriceMinor: number;
   netMinor: number;
@@ -157,7 +159,10 @@ function headerAmount(node: unknown, currency: string, field: EInvoiceField): nu
 }
 
 interface SourceLine {
+  /** Item name alone. */
   name: string;
+  /** Item name and item description. */
+  text: string;
   quantity: unknown;
   price: unknown;
   net: unknown;
@@ -222,7 +227,8 @@ function ublHeader(source: EInvoiceSource): Header {
     gross: at(totals, "TaxInclusiveAmount"),
     chargeFlags: each(tree, "AllowanceCharge").map((c) => raw(at(c, "ChargeIndicator"))),
     lines: each(tree, lineName).map((l) => ({
-      name: [...new Set([raw(at(l, "Item", "Name")), raw(at(l, "Item", "Description"))].filter(Boolean))].join(" - "),
+      name: raw(at(l, "Item", "Name")),
+      text: [...new Set([raw(at(l, "Item", "Name")), raw(at(l, "Item", "Description"))].filter(Boolean))].join(" - "),
       quantity: at(l, quantityName),
       price: at(l, "Price", "PriceAmount"),
       net: at(l, "LineExtensionAmount"),
@@ -268,6 +274,7 @@ function ciiHeader({ tree }: EInvoiceSource): Header {
       const lineSettlement = at(l, "SpecifiedLineTradeSettlement");
       return {
         name: raw(at(l, "SpecifiedTradeProduct", "Name")),
+        text: raw(at(l, "SpecifiedTradeProduct", "Name")),
         quantity: at(l, "SpecifiedLineTradeDelivery", "BilledQuantity"),
         price: at(l, "SpecifiedLineTradeAgreement", "NetPriceProductTradePrice", "ChargeAmount"),
         net: at(lineSettlement, "SpecifiedTradeSettlementLineMonetarySummation", "LineTotalAmount"),
@@ -317,8 +324,11 @@ function mapLine(line: SourceLine, position: number, currency: string, warnings:
     ].filter(Boolean);
     if (stated.length > 0) suffix = ` (${stated.join(" ")})`;
   }
+  const description = `${clean(line.text, 500 - suffix.length)}${suffix}`.trim();
+  const name = clean(line.name, 500);
   return {
-    description: `${clean(line.name, 500 - suffix.length)}${suffix}`.trim(),
+    description,
+    ...(name && name !== description ? { name } : {}),
     quantity: exact ? quantity : 1,
     unitPriceMinor: exact ? unitPrice : netMinor,
     netMinor,
