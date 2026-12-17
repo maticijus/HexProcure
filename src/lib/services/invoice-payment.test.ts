@@ -17,6 +17,7 @@ import {
   submitRequisition,
 } from "@/lib/services/p2p";
 import { getInvoice, listInvoices, parseListQuery } from "@/lib/services/reads";
+import { runWithToken } from "@/lib/services/actor-context";
 import { analyticsSummary, spendByGroup } from "@/lib/services/analytics";
 
 beforeEach(truncateAll);
@@ -266,5 +267,29 @@ describe("payment date and terms at create", () => {
     expect((await row(plain.id)).paymentTermsDays).toBeNull();
     const withTerms = await createInvoice({ ...base, number: "CT-3", issueDate: "2026-12-01", paymentTermsDays: 30, lines }, s.finance.id);
     expect(await row(withTerms.id)).toMatchObject({ dueDate: "2026-12-31" });
+  });
+});
+
+describe("payment actions need a session", () => {
+  const token = { id: crypto.randomUUID(), kind: "user", label: null };
+
+  it("any token is refused in all three services, whoever owns it", async () => {
+    const { s, inv } = await invoiceFor("TK-1", "APPROVED");
+    await failsWith(runWithToken(token, () => setInvoiceTerms(inv.id, { paymentTermsDays: 30 }, s.finance.id)), "FORBIDDEN");
+    await failsWith(runWithToken(token, () => recordInvoicePayment(inv.id, "2026-12-05", s.finance.id)), "FORBIDDEN");
+    expect(await row(inv.id)).toMatchObject({ paymentStatus: "UNPAID", paidOn: null, paymentTermsDays: null });
+    await recordInvoicePayment(inv.id, "2026-12-05", s.finance.id);
+    await failsWith(runWithToken(token, () => revertInvoicePayment(inv.id, s.finance.id)), "FORBIDDEN");
+    expect((await row(inv.id)).paymentStatus).toBe("PAID");
+  });
+});
+
+describe("revertInvoicePayment needs an APPROVED invoice", () => {
+  it("undo is refused when the invoice is not APPROVED, and the payment stays", async () => {
+    const { s, inv } = await invoiceFor("RV-2", "APPROVED");
+    await recordInvoicePayment(inv.id, "2026-12-05", s.finance.id);
+    await db.update(invoices).set({ status: "MATCHED" }).where(eq(invoices.id, inv.id));
+    await failsWith(revertInvoicePayment(inv.id, s.finance.id), "INVALID_STATE");
+    expect(await row(inv.id)).toMatchObject({ paymentStatus: "PAID", paidOn: "2026-12-05" });
   });
 });
