@@ -308,3 +308,28 @@ describe("mapEInvoice", () => {
     }
   });
 });
+
+describe("invisible formatting characters", () => {
+  it.each(["\u00ad", "\u061c", "\u2060", "\u2061", "\u2062", "\u2063", "\u2064"])(
+    "replaces U+%s in a draft string",
+    (character) => {
+      expect(mapEInvoice(ubl({ ID: `A${character}B` })).number).toBe("A B");
+    },
+  );
+});
+
+describe("the item name beside the description", () => {
+  const described = (Name: string, Description?: string) => {
+    const base = line({ name: Name });
+    return mapEInvoice(ubl({ InvoiceLine: [{ ...base, Item: { ...(base.Item as Tree), Description } }] })).lines[0];
+  };
+
+  it("keeps the item name where the description says more than it", () => {
+    expect(described("Desk lamp", "Black")).toMatchObject({ description: "Desk lamp - Black", name: "Desk lamp" });
+  });
+
+  it("sets no name where it equals the description", () => {
+    expect(described("Desk lamp")).not.toHaveProperty("name");
+    expect(described("Desk lamp", "Desk lamp")).not.toHaveProperty("name");
+  });
+});
