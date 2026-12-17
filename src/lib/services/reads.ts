@@ -353,10 +353,10 @@ export async function getInvoice(id: string, today: string = todayIso()) {
   const mapped = lines.map((l, i) => {
     const { quantity, unitPriceMinor, amountMinor: billedAmountMinor, taxRateBps } = taxableLine(l);
     return {
-      id: l.id,
-      poLineId: l.po_line_id,
-      description: l.description,
-      kind: l.kind,
+      id: l.id as string,
+      poLineId: l.po_line_id as string | null,
+      description: l.description as string | null,
+      kind: l.kind as string | null,
       quantity,
       unitPriceMinor,
       amountMinor: l.amount_minor === null ? null : num(l.amount_minor),
@@ -366,14 +366,14 @@ export async function getInvoice(id: string, today: string = todayIso()) {
     };
   });
   return {
-    id: h.id,
-    number: h.number,
-    status: h.status,
-    currency: h.currency,
+    id: h.id as string,
+    number: h.number as string,
+    status: h.status as string,
+    currency: h.currency as string,
     createdAt: h.created_at,
-    supplierId: h.supplier_id,
-    supplier: h.supplier,
-    purchaseOrderId: h.purchase_order_id,
+    supplierId: h.supplier_id as string,
+    supplier: h.supplier as string,
+    purchaseOrderId: h.purchase_order_id as string,
     totalMinor: mapped.reduce((sum, l) => sum + l.lineTotalMinor, 0),
     taxMinor: tax.taxMinor,
     grossMinor: tax.grossMinor,

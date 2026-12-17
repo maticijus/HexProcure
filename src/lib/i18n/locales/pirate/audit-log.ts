@@ -27,4 +27,7 @@ export const auditLog: Messages = {
   "auditAction.USER_INVITED": "Sailor invited",
   "auditAction.INVITATION_ACCEPTED": "Invitation accepted",
   "auditAction.PASSWORD_RESET_COMPLETED": "Secret word reset",
+  "auditAction.PAYMENT_TERMS_SET": "Terms of settling set",
+  "auditAction.PAYMENT_RECORDED": "Payment recorded",
+  "auditAction.PAYMENT_REVERTED": "Payment undone",
 };
