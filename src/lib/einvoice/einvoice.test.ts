@@ -30,6 +30,7 @@ describe("bytes to draft", () => {
         { description: "Desk lamp", quantity: 4, unitPriceMinor: 1250, netMinor: 5000, taxRateBps: 1900 },
         {
           description: "Fitting hours - On site (qty 2.5 HUR at 76.00)",
+          name: "Fitting hours",
           quantity: 1,
           unitPriceMinor: 19000,
           netMinor: 19000,
