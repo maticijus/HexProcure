@@ -206,7 +206,7 @@ export async function listPurchaseOrders(q: ListQuery) {
   }));
 }
 
-/** Columns invoiced_qty and invoiced_amount of one order line, net of committed credit notes. Needs
+/** Columns invoiced_qty and invoiced_amount of one order line, net of APPROVED credit notes. Needs
  *  po_lines as pl in scope. The amount is for service lines, billed as everywhere else; 0 on goods. */
 export const INVOICED_PER_PO_LINE = sql`
   COALESCE((SELECT SUM(${CREDIT_SIGN} * il.quantity) FROM invoice_lines il

@@ -416,7 +416,10 @@ type BilledLine = Awaited<ReturnType<typeof loadNetLines>>[number];
 type QtyByPoLine = Record<string, number>;
 
 /** The TypeScript side of CREDIT_SIGN, for rows that are already committed. */
-const signed = (kind: "INVOICE" | "CREDIT_NOTE", value: number) => (kind === "CREDIT_NOTE" ? -value : value);
+function signed({ kind, status }: Pick<Invoice, "kind" | "status">, value: number) {
+  if (kind !== "CREDIT_NOTE") return value;
+  return status === "APPROVED" ? -value : 0;
+}
 
 async function loadPoLinesForInvoice(
   tx: Tx,
@@ -468,7 +471,7 @@ async function loadPriorInvoicedQty(
   const byPoLine: QtyByPoLine = {};
   if (poLineRows.length === 0) return byPoLine;
   const rows = await tx
-    .select({ poLineId: invoiceLines.poLineId, qty: invoiceLines.quantity, invoiceId: invoiceLines.invoiceId, kind: invoices.kind })
+    .select({ poLineId: invoiceLines.poLineId, qty: invoiceLines.quantity, invoiceId: invoiceLines.invoiceId, kind: invoices.kind, status: invoices.status })
     .from(invoiceLines)
     .innerJoin(invoices, eq(invoiceLines.invoiceId, invoices.id))
     .where(
@@ -480,7 +483,7 @@ async function loadPriorInvoicedQty(
     );
   for (const l of rows) {
     if (l.poLineId && l.invoiceId !== invoice.id) {
-      byPoLine[l.poLineId] = (byPoLine[l.poLineId] ?? 0) + signed(l.kind, l.qty);
+      byPoLine[l.poLineId] = (byPoLine[l.poLineId] ?? 0) + signed(l, l.qty);
     }
   }
   return byPoLine;
@@ -502,6 +505,7 @@ async function loadPriorInvoicedAmount(
       qty: invoiceLines.quantity,
       unit: invoiceLines.unitPriceMinor,
       kind: invoices.kind,
+      status: invoices.status,
     })
     .from(invoiceLines)
     .innerJoin(invoices, eq(invoiceLines.invoiceId, invoices.id))
@@ -514,7 +518,7 @@ async function loadPriorInvoicedAmount(
     );
   for (const row of rows) {
     if (!row.poLineId || row.invoiceId === invoice.id) continue;
-    byPoLine[row.poLineId] = (byPoLine[row.poLineId] ?? 0) + signed(row.kind, row.amountMinor ?? row.qty * row.unit);
+    byPoLine[row.poLineId] = (byPoLine[row.poLineId] ?? 0) + signed(row, row.amountMinor ?? row.qty * row.unit);
   }
   return byPoLine;
 }

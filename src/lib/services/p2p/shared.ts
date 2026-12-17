@@ -37,10 +37,11 @@ export const BILLING_NET = sql`CASE WHEN pl.kind = 'SERVICE'
   THEN COALESCE(il.amount_minor::bigint, il.quantity::bigint * il.unit_price_minor)
   ELSE il.quantity::bigint * il.unit_price_minor END`;
 
-/** The sign of one invoice in every sum over invoices (invoices as i): a committed credit note takes
- *  away, an uncommitted one counts for nothing. Stored amounts are positive on both kinds. */
+/** The sign of one invoice in every sum over invoices (invoices as i): an APPROVED credit note takes
+ *  away, any other one counts for nothing, so an unapproved document never frees order capacity.
+ *  Stored amounts are positive on both kinds. */
 export const CREDIT_SIGN = sql`CASE WHEN i.kind <> 'CREDIT_NOTE' THEN 1
-  WHEN i.status IN ('MATCHED', 'APPROVED') THEN -1 ELSE 0 END`;
+  WHEN i.status = 'APPROVED' THEN -1 ELSE 0 END`;
 
 /** Roles allowed to turn an approved requisition into a purchase order. */
 export const ORDER_ROLES: ReadonlySet<string> = new Set(["MANAGER", "FINANCE", "ADMIN"]);
