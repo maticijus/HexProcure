@@ -1,11 +1,17 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { login, dbQuery } from "./helpers";
+import { login, dbQuery, apiPost, createApprovedOrder } from "./helpers";
 
 const NUMBER = `EIN-${Date.now()}`;
 const fixture = (name: string) =>
   readFileSync(path.join(__dirname, "../../src/lib/einvoice/__fixtures__", name), "utf8");
+
+async function masterData(page: Page) {
+  const options = await page.request.get("/api/v1/meta/options").then((r) => r.json());
+  const byName = (rows: { id: string; name: string }[], name: string) => rows.find((r) => r.name === name)!.id;
+  return { supplierId: byName(options.suppliers, "Acme Office GmbH"), costCenterId: byName(options.costCenters, "IT") };
+}
 
 async function importFile(page: Page, name: string, xml: string) {
   await page.goto("/invoices/new");
@@ -58,4 +64,81 @@ test("a file whose lines are all left out shows an empty line that cannot be sav
   await expect(description).toHaveValue("");
   await page.getByRole("button", { name: "Save invoice" }).click();
   await expect(page).toHaveURL(/\/invoices\/new$/);
+});
+
+test("a file that names an order fills the order form and saves its dates", async ({ page, browser }) => {
+  await login(page, "fiona@hexprocure.dev");
+  const { supplierId, costCenterId } = await masterData(page);
+  const { purchaseOrderId } = await createApprovedOrder(browser, supplierId, costCenterId);
+  const xml = fixture("ubl-invoice.xml")
+    .replace("FX-2026-001", `${NUMBER}-PO`)
+    .replace("11111111-2222-4333-8444-555555555555", purchaseOrderId)
+    .replace("Desk lamp", "E2E widgets");
+  await importFile(page, "order.xml", xml);
+
+  await expect(page.getByLabel("Purchase order")).toHaveValue(purchaseOrderId);
+  const line = page.getByRole("group", { name: "E2E widgets" });
+  await expect(line.getByLabel("Quantity")).toHaveValue("4");
+  await expect(line.getByLabel("Unit price")).toHaveValue("12.50");
+  await expect(page.getByText("were not added: 1")).toBeVisible();
+  await expect(page.getByText("The file names another supplier than the purchase order.")).toBeVisible();
+  await page.getByRole("button", { name: "Save invoice" }).click();
+
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/);
+  const saved = await dbQuery(
+    "SELECT purchase_order_id, issue_date::text, due_date::text FROM invoices WHERE number = $1",
+    [`${NUMBER}-PO`],
+  );
+  expect(saved.rows).toEqual([{ purchase_order_id: purchaseOrderId, issue_date: "2026-11-02", due_date: "2026-11-30" }]);
+});
+
+test("a credit note file lands on the invoice it names and saves against it", async ({ page }) => {
+  await login(page, "fiona@hexprocure.dev");
+  const { supplierId, costCenterId } = await masterData(page);
+  const created = await apiPost(page, "/api/v1/invoices", {
+    supplierId,
+    currency: "EUR",
+    // Today: the approval reserves budget in the month of this date.
+    issueDate: new Date().toISOString().slice(0, 10),
+    number: `${NUMBER}-BILL`,
+    lines: [{ description: "Desk lamp", quantity: 4, unitPriceMinor: 15_000, costCenterId }],
+  });
+  const billed = (await created.json()).id as string;
+  const approved = await apiPost(page, `/api/v1/invoices/${billed}/approve`);
+  expect(approved.ok()).toBe(true);
+  const xml = fixture("ubl-credit-note.xml")
+    .replace("FX-CN-007", `${NUMBER}-CN`)
+    .replace("FX-2026-001", `${NUMBER}-BILL`)
+    .replace("Lantern Works Ltd", "Acme Office GmbH");
+  await importFile(page, "credit.xml", xml);
+
+  await expect(page.getByLabel("Invoice to credit")).toHaveValue(billed);
+  await expect(page.getByLabel("Credit note number")).toHaveValue(`${NUMBER}-CN`);
+  await expect(page.getByLabel("Quantity")).toHaveValue("1");
+  await expect(page.getByLabel("Unit price")).toHaveValue("150.00");
+  await page.getByRole("button", { name: "Save credit note" }).click();
+
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/);
+  const saved = await dbQuery("SELECT kind::text, credited_invoice_id FROM invoices WHERE number = $1", [`${NUMBER}-CN`]);
+  expect(saved.rows).toEqual([{ kind: "CREDIT_NOTE", credited_invoice_id: billed }]);
+});
+
+test("a failed attach says the invoice was saved and nothing else", async ({ page }) => {
+  await login(page, "fiona@hexprocure.dev");
+  await page.route("**/api/v1/attachments", (route) =>
+    route.fulfill({ status: 500, json: { error: { code: "INTERNAL", message: "Internal server error" } } }),
+  );
+  const xml = fixture("ubl-invoice-no-order.xml")
+    .replace("FX-2026-002", `${NUMBER}-NOFILE`)
+    .replace("Lantern Works Ltd", "Acme Office GmbH");
+  await importFile(page, "unattached.xml", xml);
+  for (const name of ["Line 1", "Line 2"]) {
+    await page.getByRole("group", { name }).getByLabel("Cost center").selectOption({ label: "IT" });
+  }
+  await page.getByRole("button", { name: "Save invoice" }).click();
+
+  await expect(page.getByText("The invoice was saved, but the original file was not attached.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open the invoice" })).toHaveAttribute("href", /\/invoices\/[0-9a-f-]{36}$/);
+  await expect(page.getByText("Nothing is saved yet")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Save/ })).toHaveCount(0);
 });

@@ -85,8 +85,10 @@ describe("POST /api/v1/invoices/import", () => {
 
   it("import refuses a file over the cap when Content-Length understates it", async () => {
     const { auth } = await finance();
-    const res = await POST(await upload(auth, new Uint8Array(MAX_EINVOICE_BYTES + 1), { length: "100" }));
-    expect(res.status).toBe(413);
+    const over = new Uint8Array(MAX_EINVOICE_BYTES + 1);
+    expect((await POST(await upload(auth, over, { length: "100" }))).status).toBe(413);
+    // The size is checked before the type.
+    expect((await POST(await upload(auth, over, { name: "a.pdf", type: "application/pdf", length: "100" }))).status).toBe(413);
   });
 
   it("refuses a file that is not XML by type or name, and a request without a file", async () => {
