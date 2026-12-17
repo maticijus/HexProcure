@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   budgetReservations,
@@ -442,6 +442,16 @@ async function notifyInvoiceException(
   });
 }
 
+/** Conditional on the status: an approve that committed while this match waited for a lock stays. */
+async function writeMatchResult(tx: Tx, invoiceId: string, status: "MATCHED" | "EXCEPTION", exceptions: MatchException[]) {
+  const written = await tx
+    .update(invoices)
+    .set({ status, exceptions })
+    .where(and(eq(invoices.id, invoiceId), ne(invoices.status, "APPROVED")))
+    .returning({ id: invoices.id });
+  if (written.length === 0) throw new DomainError("INVALID_STATE", "Approved invoice cannot be re-matched");
+}
+
 export async function matchInvoiceById(invoiceId: string, actorUserId: string) {
   return db.transaction(async (tx) => {
     const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
@@ -485,7 +495,7 @@ export async function matchInvoiceById(invoiceId: string, actorUserId: string) {
     );
 
     const status = result.status === "MATCHED" ? "MATCHED" : "EXCEPTION";
-    await tx.update(invoices).set({ status, exceptions: result.exceptions }).where(eq(invoices.id, invoiceId));
+    await writeMatchResult(tx, invoiceId, status, result.exceptions);
     await audit(tx, "invoice", invoiceId, status, actorUserId, { exceptions: result.exceptions });
     if (status === "EXCEPTION") await notifyInvoiceException(tx, invoice, result.exceptions);
     return { status, exceptions: result.exceptions as MatchException[] };
