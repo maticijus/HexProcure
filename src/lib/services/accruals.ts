@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { DomainError } from "@/lib/services/p2p";
 import { COMMITTED_INVOICE_STATUSES } from "@/lib/services/p2p/invoices";
 import { toSafeMinor } from "@/lib/services/analytics";
+import { BILLING_NET } from "@/lib/services/reads";
 import { summarizeAccruals, type AccrualLine, type AccrualSummary } from "@/domain/accruals";
 import { isValidIsoDate } from "@/domain/dates";
 import { appTimeZone, todayIso } from "@/lib/timezone";
@@ -53,7 +54,7 @@ export async function accrualsReport(opts: { groupBy: AccrualsGroupBy; asOf?: st
       ) r ON true
       LEFT JOIN LATERAL (
         SELECT SUM(il.quantity) AS qty,
-               SUM(COALESCE(il.amount_minor, il.quantity::bigint * il.unit_price_minor)) AS amount
+               SUM(${BILLING_NET}) AS amount
         FROM invoice_lines il JOIN invoices inv ON inv.id = il.invoice_id
         WHERE il.po_line_id = pl.id AND inv.status IN (${statuses})
           AND (inv.created_at AT TIME ZONE ${zone})::date <= ${asOf}::date

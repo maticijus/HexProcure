@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, lte, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invoices, users } from "@/lib/db/schema";
 import { isValidIsoDate, resolvePaymentTerms } from "@/domain/dates";
@@ -11,7 +11,7 @@ export interface InvoiceTermsInput {
   paymentTermsDays?: number | null;
 }
 
-async function assertFinanceOrAdmin(tx: Tx, actorUserId: string) {
+export async function assertFinanceOrAdmin(tx: Tx, actorUserId: string) {
   const [actor] = await tx.select({ role: users.role }).from(users).where(eq(users.id, actorUserId));
   if (!actor || (actor.role !== "FINANCE" && actor.role !== "ADMIN")) {
     throw new DomainError("FORBIDDEN", "Requires FINANCE or ADMIN role");
@@ -27,9 +27,12 @@ const paymentFields = {
   paidOn: invoices.paidOn,
 };
 
-async function missOrState(tx: Tx, invoiceId: string, message: string): Promise<never> {
-  const [exists] = await tx.select({ id: invoices.id }).from(invoices).where(eq(invoices.id, invoiceId));
-  if (!exists) throw new DomainError("NOT_FOUND", "Invoice not found");
+async function missOrState(tx: Tx, invoiceId: string, message: string, paidOn?: string): Promise<never> {
+  const [row] = await tx.select({ status: invoices.status, paymentStatus: invoices.paymentStatus, issueDate: invoices.issueDate }).from(invoices).where(eq(invoices.id, invoiceId));
+  if (!row) throw new DomainError("NOT_FOUND", "Invoice not found");
+  if (paidOn && row.status === "APPROVED" && row.paymentStatus === "UNPAID" && row.issueDate && paidOn < row.issueDate) {
+    throw new DomainError("VALIDATION", "paidOn must not be before the invoice issue date");
+  }
   throw new DomainError("INVALID_STATE", message);
 }
 
@@ -66,9 +69,9 @@ export async function recordInvoicePayment(invoiceId: string, paidOn: string, ac
     const [paid] = await tx
       .update(invoices)
       .set({ paymentStatus: "PAID", paidOn })
-      .where(and(eq(invoices.id, invoiceId), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "UNPAID")))
+      .where(and(eq(invoices.id, invoiceId), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "UNPAID"), or(isNull(invoices.issueDate), lte(invoices.issueDate, paidOn))))
       .returning(paymentFields);
-    if (!paid) return missOrState(tx, invoiceId, "Only APPROVED, unpaid invoices can be marked paid");
+    if (!paid) return missOrState(tx, invoiceId, "Only APPROVED, unpaid invoices can be marked paid", paidOn);
     await audit(tx, "invoice", invoiceId, "PAYMENT_RECORDED", actorUserId, { paidOn });
     return paid;
   });

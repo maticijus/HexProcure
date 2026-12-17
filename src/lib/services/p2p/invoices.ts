@@ -14,6 +14,8 @@ import { matchInvoice, type MatchException } from "@/domain/matching";
 import { invoiceTaxSummary } from "@/domain/invoice-tax";
 import { MAX_MINOR_AMOUNT } from "@/domain/money";
 import { resolvePaymentTerms, type PaymentTerms } from "@/domain/dates";
+import { currentTokenAttribution } from "@/lib/services/actor-context";
+import { assertFinanceOrAdmin } from "./invoice-payment";
 import { audit, DomainError, pgErrorCode, type Tx } from "./shared";
 
 export interface CreateInvoiceInput {
@@ -152,7 +154,13 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
   );
   if (!terms.ok) throw new DomainError("VALIDATION", terms.message);
 
+  const setsTerms = input.issueDate != null || input.dueDate != null || input.paymentTermsDays != null;
+  if (setsTerms && currentTokenAttribution()) {
+    throw new DomainError("FORBIDDEN", "Payment terms can only be set in a FINANCE or ADMIN session");
+  }
+
   return db.transaction(async (tx) => {
+    if (setsTerms) await assertFinanceOrAdmin(tx, actorUserId);
     const [po] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, input.purchaseOrderId));
     if (!po) throw new DomainError("NOT_FOUND", "PO not found");
     if (po.supplierId !== input.supplierId) {

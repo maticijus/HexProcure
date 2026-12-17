@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { DomainError } from "@/lib/services/p2p";
+import { BILLING_NET } from "@/lib/services/reads";
 import { UNCATEGORISED_KEY } from "@/domain/categories";
 
 export type AnalyticsGroupBy = "supplier" | "costCenter" | "month" | "category";
@@ -60,13 +61,15 @@ function buildQuery(groupBy: Exclude<AnalyticsGroupBy, "category">, from?: strin
     JOIN purchase_orders po ON po.id = i.purchase_order_id
     LEFT JOIN cost_centers cc ON cc.id = po.cost_center_id
     LEFT JOIN invoice_lines il ON il.invoice_id = i.id
+    LEFT JOIN po_lines pl ON pl.id = il.po_line_id
     WHERE i.status = 'APPROVED' ${fromCond} ${toCond}
     GROUP BY ${expr}, po.currency
     ORDER BY total_minor DESC
   `;
 }
 
-const AMOUNT = sql`COALESCE(SUM(COALESCE(il.amount_minor, il.quantity::bigint * il.unit_price_minor)), 0)::bigint`;
+/** Billing net (amount_minor counts on SERVICE lines only): the same rule as reads and the approve payload. Needs il and pl in scope. */
+const AMOUNT = sql`COALESCE(SUM(${BILLING_NET}), 0)::bigint`;
 
 /** bigint sums arrive as strings; never round a total that Number cannot hold. */
 export function toSafeMinor(value: string | number): number {
@@ -150,6 +153,7 @@ export async function analyticsSummary(): Promise<AnalyticsSummary> {
       FROM invoices i
       JOIN purchase_orders po ON po.id = i.purchase_order_id
       LEFT JOIN invoice_lines il ON il.invoice_id = i.id
+      LEFT JOIN po_lines pl ON pl.id = il.po_line_id
       WHERE i.status = 'APPROVED'
       GROUP BY po.currency
       ORDER BY po.currency
