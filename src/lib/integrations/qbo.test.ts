@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { poEventToQboPurchaseOrder, invoiceEventToQboBill } from "./qbo";
+import { createQboConnector } from "./qbo-connector";
 
 describe("QBO mappers", () => {
   const poEvent = {
@@ -96,5 +97,34 @@ describe("QBO bill with tax in the payload", () => {
     );
     expect(bill.TotalAmt).toBe(100);
     expect(JSON.stringify(bill)).not.toMatch(/119|Tax/);
+  });
+});
+
+describe("QBO and credit notes", () => {
+  const event = {
+    id: "e10",
+    type: "CREDIT_NOTE_APPROVED" as const,
+    payload: { creditNoteId: "cn-1", supplier: "Acme GmbH", currency: "EUR", totalMinor: 3998 },
+  };
+
+  it("the QBO connector does not handle CREDIT_NOTE_APPROVED and the bill mapper rejects it", () => {
+    expect(createQboConnector().handles).toEqual(["PO_CREATED", "INVOICE_APPROVED"]);
+    expect(() => invoiceEventToQboBill(event, "V42")).toThrow("Expected INVOICE_APPROVED event, got CREDIT_NOTE_APPROVED");
+  });
+
+  it("the purchase order mapper rejects CREDIT_NOTE_APPROVED too", () => {
+    expect(() => poEventToQboPurchaseOrder(event, "V42")).toThrow();
+  });
+
+  it("a bill for an invoice without a purchase order links no purchase order", () => {
+    const bill = invoiceEventToQboBill(
+      {
+        id: "e11",
+        type: "INVOICE_APPROVED",
+        payload: { invoiceId: "inv-11", supplier: "Acme GmbH", currency: "EUR", totalMinor: 100, purchaseOrderId: null },
+      },
+      "V42",
+    );
+    expect(JSON.stringify(bill)).not.toContain("PurchaseOrderId");
   });
 });
