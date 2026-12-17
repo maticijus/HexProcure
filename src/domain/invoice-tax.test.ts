@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatBps, invoiceTaxSummary, parsePercentToBps } from "./invoice-tax";
+import { billingNetMinor, formatBps, invoiceTaxSummary, parsePercentToBps } from "./invoice-tax";
 
 const line = (quantity: number, unitPriceMinor: number, taxRateBps: number | null, amountMinor: number | null = null) => ({
   quantity,
@@ -90,5 +90,15 @@ describe("formatBps", () => {
     expect(formatBps(5)).toBe("0.05%");
     expect(formatBps(0)).toBe("0%");
     expect(formatBps(10000)).toBe("100%");
+  });
+});
+
+describe("billingNetMinor", () => {
+  it("bills amountMinor on SERVICE lines only, else quantity times unit price", () => {
+    const line = { quantity: 3, unitPriceMinor: 100, amountMinor: 5 };
+    expect(billingNetMinor({ ...line, kind: "SERVICE" })).toBe(5);
+    expect(billingNetMinor({ ...line, kind: "SERVICE", amountMinor: null })).toBe(300);
+    expect(billingNetMinor({ ...line, kind: "GOODS" })).toBe(300);
+    expect(billingNetMinor({ ...line, kind: null })).toBe(300);
   });
 });

@@ -25,12 +25,14 @@ async function load(id: string) {
   });
   if (!invoice) return null;
   const exceptions = invoice.exceptions as MatchException[];
-  const [po] = (await db.execute(sql`SELECT created_at FROM purchase_orders WHERE id = ${invoice.purchaseOrderId}`)).rows as unknown as { created_at: string }[];
+  const [po] = invoice.purchaseOrderId
+    ? ((await db.execute(sql`SELECT created_at FROM purchase_orders WHERE id = ${invoice.purchaseOrderId}`)).rows as unknown as { created_at: string }[])
+    : [];
   const poLineIds = exceptions.flatMap((x) => (x.poLineId ? [x.poLineId] : []));
   const described = poLineIds.length
     ? ((await db.execute(sql`SELECT id, description FROM po_lines WHERE id IN (${sql.join(poLineIds.map((i) => sql`${i}::uuid`), sql`, `)})`)).rows as unknown as { id: string; description: string }[])
     : [];
-  return { invoice, exceptions, poCreatedAt: po.created_at, poLineNames: new Map(described.map((r) => [r.id, r.description])) };
+  return { invoice, exceptions, poCreatedAt: po?.created_at ?? null, poLineNames: new Map(described.map((r) => [r.id, r.description])) };
 }
 
 export default async function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -46,6 +48,10 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const paid = invoice.paymentStatus === "PAID";
   const day = (iso: string | null) => (iso === null ? t("invoices.not_set") : formatDate(iso));
   const orNotGiven = (n: number | null) => (n === null ? t("invoices.tax_not_given") : money(n));
+  const orderId = invoice.purchaseOrderId;
+  // An invoice with an order is approved by FINANCE or ADMIN, one without by the role of its next step.
+  const nextRole = invoice.approvalSteps.find((s) => s.decidedAt === null)?.role;
+  const mayApprove = orderId ? finance : nextRole !== undefined && (user.role === nextRole || user.role === "ADMIN");
 
   return (
     <div>
@@ -56,8 +62,14 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       <Card>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-5">
           <Fact label={t("common.supplier")}><Link href={`/suppliers/${invoice.supplierId}`} className="text-[var(--brand)] hover:underline">{invoice.supplier}</Link></Fact>
-          <Fact label={t("invoices.purchase_order")}><Link href={`/purchase-orders/${invoice.purchaseOrderId}`} className="text-[var(--brand)] hover:underline">{t("invoices.po_for_supplier", { supplier: invoice.supplier, date: formatDateValue(poCreatedAt) })}</Link>
-            <div className="font-mono text-xs text-gray-400">{invoice.purchaseOrderId.slice(0, 8)}</div></Fact>
+          <Fact label={t("invoices.purchase_order")}>
+            {orderId && poCreatedAt ? (
+              <>
+                <Link href={`/purchase-orders/${orderId}`} className="text-[var(--brand)] hover:underline">{t("invoices.po_for_supplier", { supplier: invoice.supplier, date: formatDateValue(poCreatedAt) })}</Link>
+                <div className="font-mono text-xs text-gray-400">{orderId.slice(0, 8)}</div>
+              </>
+            ) : t("invoices.no_purchase_order")}
+          </Fact>
           <Fact label={t("invoices.net_total")}><span data-testid="net-total">{money(invoice.totalMinor)}</span></Fact>
           <Fact label={t("invoices.tax_total")}><span data-testid="tax-total">{orNotGiven(invoice.taxMinor)}</span></Fact>
           <Fact label={t("invoices.gross_total")}><span data-testid="gross-total">{orNotGiven(invoice.grossMinor)}</span></Fact>
@@ -92,7 +104,9 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       <Card title={t("common.lines")}>
         <table className="w-full text-[13px]">
           <thead><tr className={TABLE_HEAD}>
-            <th className="px-5 py-3">{t("common.description")}</th><th className="px-5 py-3">{t("common.qty")}</th>
+            <th className="px-5 py-3">{t("common.description")}</th>
+            {!orderId && <th className="px-5 py-3">{t("common.cost_center")}</th>}
+            <th className="px-5 py-3">{t("common.qty")}</th>
             <th className="px-5 py-3">{t("common.unit_price")}</th><th className="px-5 py-3">{t("common.line_total")}</th>
             <th className="px-5 py-3">{t("invoices.tax_rate")}</th><th className="px-5 py-3">{t("invoices.tax")}</th>
           </tr></thead>
@@ -100,6 +114,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             {lines.map((l, i) => (
               <tr key={i} className="border-t border-gray-100">
                 <td className="px-5 py-3">{l.description ?? t("invoices.unmatched_line")}</td>
+                {!orderId && <td className="px-5 py-3">{l.costCenter}</td>}
                 <td className="px-5 py-3">{l.quantity}</td>
                 <td className="px-5 py-3">{money(l.unitPriceMinor)}</td>
                 <td className="px-5 py-3">{money(l.lineTotalMinor)}</td>
@@ -110,6 +125,26 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           </tbody>
         </table>
       </Card>
+      {invoice.approvalSteps.length > 0 && (
+        <Card title={t("invoices.approval_steps")}>
+          <table className="w-full text-[13px]">
+            <thead><tr className={TABLE_HEAD}>
+              <th className="px-5 py-3">{t("invoices.step")}</th><th className="px-5 py-3">{t("invoices.approver_role")}</th>
+              <th className="px-5 py-3">{t("invoices.decided_by")}</th><th className="px-5 py-3">{t("invoices.decided_on")}</th>
+            </tr></thead>
+            <tbody>
+              {invoice.approvalSteps.map((s) => (
+                <tr key={s.sequence} className="border-t border-gray-100">
+                  <td className="px-5 py-3">{s.sequence + 1}</td>
+                  <td className="px-5 py-3">{enumLabel("role", s.role)}</td>
+                  <td className="px-5 py-3">{s.decidedBy ?? t("invoices.waiting")}</td>
+                  <td className="px-5 py-3">{s.decidedAt ? formatDateValue(s.decidedAt) : "-"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
       {exceptions.length > 0 && (
         <Card title={t("invoices.match_exceptions")}>
           <table className="w-full text-[13px]">
@@ -133,7 +168,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       <InvoiceActions
         invoiceId={id}
         canMatch={invoice.status === "PENDING" || invoice.status === "EXCEPTION"}
-        canApprove={invoice.status === "MATCHED" && finance}
+        canApprove={invoice.status === "MATCHED" && mayApprove}
       />
     </div>
   );

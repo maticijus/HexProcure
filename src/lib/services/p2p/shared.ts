@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import type { db } from "@/lib/db";
 import { MAX_TOTAL_MINOR, totalWithinLimit } from "@/domain/sourcing";
 import { auditEvents } from "@/lib/db/schema";
@@ -21,6 +22,18 @@ export class DomainError extends Error {
     super(message);
   }
 }
+
+/** Payment terms, payments and invoice approval are a human sign-off: no API token, not even legacy:full, passes. */
+export function assertSession(message: string) {
+  if (currentTokenAttribution()) throw new DomainError("FORBIDDEN", message);
+}
+
+/** Billing net of one invoice line in SQL: amount_minor counts on SERVICE lines only, everything else
+ *  bills at quantity times unit price. Needs invoice_lines as il and po_lines as pl in scope.
+ *  The TypeScript side of the same rule is billingNetMinor. */
+export const BILLING_NET = sql`CASE WHEN pl.kind = 'SERVICE'
+  THEN COALESCE(il.amount_minor::bigint, il.quantity::bigint * il.unit_price_minor)
+  ELSE il.quantity::bigint * il.unit_price_minor END`;
 
 /** Roles allowed to turn an approved requisition into a purchase order. */
 export const ORDER_ROLES: ReadonlySet<string> = new Set(["MANAGER", "FINANCE", "ADMIN"]);

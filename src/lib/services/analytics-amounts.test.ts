@@ -20,7 +20,7 @@ async function invoiceWith(lines: Line[], categoryId: string | null = null) {
   const [po] = await db.insert(purchaseOrders).values({ supplierId: s.supplier.id, costCenterId: s.cc.id }).returning();
   const [inv] = await db
     .insert(invoices)
-    .values({ supplierId: s.supplier.id, purchaseOrderId: po.id, number: `N-${crypto.randomUUID()}`, status: "APPROVED" })
+    .values({ supplierId: s.supplier.id, purchaseOrderId: po.id, currency: "EUR", number: `N-${crypto.randomUUID()}`, status: "APPROVED" })
     .returning();
   for (const l of lines) {
     const [pl] = await db

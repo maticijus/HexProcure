@@ -90,7 +90,7 @@ describe("service invoice matching end-to-end", () => {
     const mkInvoice = async (number: string, amountMinor: number) => {
       const [inv] = await db
         .insert(invoices)
-        .values({ supplierId: s.supplier.id, purchaseOrderId: poId, number })
+        .values({ supplierId: s.supplier.id, purchaseOrderId: poId, currency: "EUR", number })
         .returning();
       const { invoiceLines } = await import("@/lib/db/schema");
       await db.insert(invoiceLines).values({

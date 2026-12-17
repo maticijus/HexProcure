@@ -1,10 +1,12 @@
 import { sql } from "drizzle-orm";
-import { InvoiceForm, type PoOption } from "@/components/InvoiceForm";
+import { type PoOption } from "@/components/InvoiceForm";
+import { NewInvoice } from "./NewInvoice";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import type { PoLineOption } from "@/lib/invoice-draft";
 import { t } from "@/lib/i18n";
 import { PageHeader } from "@/components/ui";
+import type { Option } from "./NoOrderForm";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,16 @@ interface Row {
 export default async function NewInvoicePage() {
   const user = await getCurrentUser();
   if (!user) return null;
+  if (user.role !== "FINANCE" && user.role !== "ADMIN") {
+    return (
+      <div>
+        <PageHeader title={t("invoices.new_invoice")} />
+        <p className="max-w-3xl rounded-xl bg-white p-6 text-[13px] shadow-sm border border-gray-100">{t("invoices.create_needs_finance")}</p>
+      </div>
+    );
+  }
+  const suppliers = (await db.execute(sql`SELECT id, name FROM suppliers WHERE archived_at IS NULL ORDER BY name`)).rows as unknown as Option[];
+  const costCenters = (await db.execute(sql`SELECT id, name FROM cost_centers WHERE archived_at IS NULL ORDER BY name`)).rows as unknown as Option[];
   const rows = (await db.execute(sql`
     SELECT po.id, po.currency, po.supplier_id, s.name AS supplier,
       (SELECT json_agg(json_build_object(
@@ -35,7 +47,7 @@ export default async function NewInvoicePage() {
   return (
     <div>
       <PageHeader title={t("invoices.new_invoice")} />
-      <div className="max-w-3xl"><InvoiceForm pos={pos} /></div>
+      <div className="max-w-3xl"><NewInvoice pos={pos} suppliers={suppliers} costCenters={costCenters} /></div>
     </div>
   );
 }

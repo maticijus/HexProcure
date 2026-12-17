@@ -90,6 +90,8 @@ export const budgetReservations = pgTable("budget_reservations", {
     .notNull()
     .references(() => budgets.id),
   purchaseOrderId: uuid("purchase_order_id"),
+  /** Set when the last approval step of an invoice without a purchase order consumed the budget. */
+  invoiceId: uuid("invoice_id").references(() => invoices.id),
   amountMinor: integer("amount_minor").notNull(),
 });
 
@@ -216,9 +218,9 @@ export const invoices = pgTable(
     supplierId: uuid("supplier_id")
       .notNull()
       .references(() => suppliers.id),
-    purchaseOrderId: uuid("purchase_order_id")
-      .notNull()
-      .references(() => purchaseOrders.id),
+    /** null: an invoice without a purchase order. */
+    purchaseOrderId: uuid("purchase_order_id").references(() => purchaseOrders.id),
+    currency: text("currency").notNull(),
     number: text("number").notNull(),
     status: invoiceStatus("status").notNull().default("PENDING"),
     exceptions: jsonb("exceptions").$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
@@ -251,6 +253,9 @@ export const invoiceLines = pgTable(
       .notNull()
       .references(() => invoices.id, { onDelete: "cascade" }),
     poLineId: uuid("po_line_id").references(() => poLines.id),
+    description: text("description"),
+    /** Only on invoices without a purchase order; with one, the order carries the cost center. */
+    costCenterId: uuid("cost_center_id").references(() => costCenters.id),
     quantity: integer("quantity").notNull(),
     unitPriceMinor: integer("unit_price_minor").notNull(),
     /** Authoritative billed amount for SERVICE lines. */
@@ -260,6 +265,19 @@ export const invoiceLines = pgTable(
   },
   (t) => [check("invoice_lines_tax_rate_bps_check", sql`${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000`)],
 );
+
+/** Approval steps of an invoice without a purchase order; an order invoice is approved in one step. */
+export const invoiceApprovals = pgTable("invoice_approvals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  invoiceId: uuid("invoice_id")
+    .notNull()
+    .references(() => invoices.id, { onDelete: "cascade" }),
+  ruleId: uuid("rule_id").references(() => approvalRules.id),
+  approverRole: text("approver_role").notNull(),
+  sequence: integer("sequence").notNull(),
+  decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+});
 
 export const apiTokens = pgTable("api_tokens", {
   id: uuid("id").primaryKey().defaultRandom(),

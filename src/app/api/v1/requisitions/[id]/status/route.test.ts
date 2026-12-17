@@ -83,7 +83,7 @@ describe("GET /requisitions/:id/status", () => {
 
     const inv = await createInvoice(
       { supplierId: s.supplier.id, purchaseOrderId: poId, number: "INV-1", lines: [{ poLineId: line.id, quantity: 2, unitPriceMinor: 9_999 }] },
-      s.manager.id,
+      s.finance.id,
     );
     await matchInvoiceById(inv.id, s.manager.id);
     body = await (await status(plaintext, r.id)).json();

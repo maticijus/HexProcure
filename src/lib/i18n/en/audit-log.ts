@@ -54,6 +54,8 @@ export const auditLog = {
   "auditAction.SESSIONS_REVOKED": "Sessions revoked",
   "auditAction.REQUISITION_AUTO_APPROVED": "Auto-approved for an agent",
   "auditKey.total": "Total",
+  "auditKey.sequence": "Step",
+  "auditKey.approverRole": "Approver role",
   "auditKey.supplier": "Supplier",
   "auditKey.validUntil": "Valid until",
   "auditKey.quote": "Quote",
@@ -76,4 +78,5 @@ export const auditLog = {
   "auditAction.PAYMENT_TERMS_SET": "Payment terms set",
   "auditAction.PAYMENT_RECORDED": "Payment recorded",
   "auditAction.PAYMENT_REVERTED": "Payment undone",
+  "auditAction.APPROVAL_STEP_APPROVED": "Approval step approved",
 } as const;

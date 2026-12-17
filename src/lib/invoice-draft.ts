@@ -71,8 +71,8 @@ export function unmatchedNote(lines: DraftLine[], proposed: ProposedInvoiceLine[
   return count === 0 ? null : t(count === 1 ? "invoices.lines_not_found_one" : "invoices.lines_not_found_other", { count });
 }
 
-const invoiced = (l: DraftLine) => Number(l.quantity) > 0;
-const typedRate = (l: DraftLine) => (l.taxRate ?? "").trim();
+const invoiced = (l: Pick<DraftLine, "quantity">) => Number(l.quantity) > 0;
+const typedRate = (l: Pick<DraftLine, "taxRate">) => (l.taxRate ?? "").trim();
 
 export function toInvoicePayload(lines: DraftLine[], currency: string): InvoicePayloadLine[] {
   return lines.filter(invoiced).map((l) => {
@@ -97,11 +97,38 @@ export function statedTaxToMinor(input: string, currency: string): number | null
 }
 
 /** First problem in the typed tax fields, as text for the user, or null. */
-export function taxInputProblem(lines: DraftLine[], statedTax: string, currency: string): string | null {
+export function taxInputProblem(lines: Pick<DraftLine, "quantity" | "taxRate">[], statedTax: string, currency: string): string | null {
   const badRate = lines.some((l) => invoiced(l) && typedRate(l) !== "" && !parsePercentToBps(typedRate(l)).ok);
   if (badRate) return t("invoices.tax_rate_problem");
   if (statedTax.trim() !== "" && !parseMajorAmount(statedTax, currency, { allowZero: true }).ok) {
     return t("invoices.stated_tax_problem");
   }
   return null;
+}
+
+export interface NoOrderDraftLine {
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  taxRate: string;
+  costCenterId: string;
+}
+
+/** Request lines of an invoice without a purchase order, or null when an entry cannot be read. */
+export function toNoOrderPayload(lines: NoOrderDraftLine[], currency: string) {
+  if (!/^[A-Za-z]{3}$/.test(currency)) return null;
+  const payload = [];
+  for (const l of lines) {
+    const price = parseMajorAmount(l.unitPrice, currency, { allowZero: true });
+    if (!price.ok || !/^[1-9]\d*$/.test(l.quantity.trim())) return null;
+    const rate = parsePercentToBps(typedRate(l));
+    payload.push({
+      description: l.description.trim(),
+      quantity: Number(l.quantity),
+      unitPriceMinor: price.minor,
+      ...(rate.ok ? { taxRateBps: rate.bps } : {}),
+      costCenterId: l.costCenterId,
+    });
+  }
+  return payload;
 }

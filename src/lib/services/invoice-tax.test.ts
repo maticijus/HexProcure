@@ -226,7 +226,7 @@ describe("invoice reads with tax", () => {
 
   it("an invoice row inserted without the new columns reads back with a null rate", async () => {
     const { s, poId, poLine } = await receivedPo();
-    const [inv] = await db.insert(invoices).values({ supplierId: s.supplier.id, purchaseOrderId: poId, number: "O-1" }).returning();
+    const [inv] = await db.insert(invoices).values({ supplierId: s.supplier.id, purchaseOrderId: poId, currency: "EUR", number: "O-1" }).returning();
     await db.insert(invoiceLines).values({ invoiceId: inv.id, poLineId: poLine.id, quantity: 1, unitPriceMinor: 700 });
     const d = await getInvoice(inv.id);
     expect(d.lines[0].taxRateBps).toBeNull();

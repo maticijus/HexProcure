@@ -154,6 +154,7 @@ describe("P2P happy path", () => {
       .values({
         supplierId: s.supplier.id,
         purchaseOrderId: po.purchaseOrderId,
+        currency: "EUR",
         number: "INV-001",
         status: "PENDING",
       })
@@ -242,6 +243,7 @@ describe("authorization and state guards", () => {
       .values({
         supplierId: s.supplier.id,
         purchaseOrderId: poResult.purchaseOrderId,
+        currency: "EUR",
         number: "INV-BAD",
       })
       .returning();
@@ -404,7 +406,7 @@ describe("notification event emission", () => {
 
     const [invoice] = await db
       .insert(invoices)
-      .values({ supplierId: s.supplier.id, purchaseOrderId: poResult.purchaseOrderId, number: "INV-X" })
+      .values({ supplierId: s.supplier.id, purchaseOrderId: poResult.purchaseOrderId, currency: "EUR", number: "INV-X" })
       .returning();
     const { invoiceLines } = await import("@/lib/db/schema");
     await db.insert(invoiceLines).values({

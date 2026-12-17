@@ -263,7 +263,7 @@ describe("payment date and terms at create", () => {
     await failsWith(createInvoice({ ...base, number: "CT-1", paymentTermsDays: 30, lines }, s.requester.id), "FORBIDDEN");
     await failsWith(createInvoice({ ...base, number: "CT-1", issueDate: "2026-12-01", lines }, s.manager.id), "FORBIDDEN");
     expect(await db.select().from(invoices)).toHaveLength(0);
-    const plain = await createInvoice({ ...base, number: "CT-2", lines }, s.requester.id);
+    const plain = await createInvoice({ ...base, number: "CT-2", lines }, s.finance.id);
     expect((await row(plain.id)).paymentTermsDays).toBeNull();
     const withTerms = await createInvoice({ ...base, number: "CT-3", issueDate: "2026-12-01", paymentTermsDays: 30, lines }, s.finance.id);
     expect(await row(withTerms.id)).toMatchObject({ dueDate: "2026-12-31" });

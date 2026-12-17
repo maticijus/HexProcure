@@ -41,6 +41,7 @@ export async function seedReadFixture() {
     .values({
       supplierId: org.supplier.id,
       purchaseOrderId: po.id,
+      currency: "EUR",
       number: "INV-1",
       status: "EXCEPTION",
       exceptions: [{ type: "QUANTITY_MISMATCH", invoiceLineIndex: 0, poLineId: line.id, detail: "3 > 2" }],

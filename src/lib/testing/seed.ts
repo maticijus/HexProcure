@@ -25,6 +25,7 @@ export const TRUNCATE_TABLES = [
   "api_tokens",
   "sessions",
   "invoice_lines",
+  "invoice_approvals",
   "invoices",
   "receipt_lines",
   "receipts",
