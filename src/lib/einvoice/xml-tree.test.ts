@@ -121,6 +121,13 @@ describe("readEInvoiceXml", () => {
     expect(shapeRule(`<a x="<!"><!-- <! --><![CDATA[<!]]></a>`)).toBeNull();
   });
 
+  it("refuses more than 20000 entity references", () => {
+    const references = (n: number) => doc(`<ID>${"&amp;".repeat(n)}</ID>`);
+    expect(readEInvoiceXml(Buffer.from(references(20_000))).tree.ID).toHaveLength(20_000);
+    const error = refusal(references(20_001));
+    expect([error.rule, error.message]).toEqual(["NOT_WELL_FORMED", "The XML is not well formed."]);
+  });
+
   it("refuses more than 5 MiB", () => {
     expect(rule(Buffer.alloc(MAX_EINVOICE_BYTES + 1, 32))).toBe("TOO_LARGE");
     expect(rule("")).toBe("EMPTY");

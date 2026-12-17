@@ -177,12 +177,50 @@ describe("mapEInvoice", () => {
 
   it("leaves the credited invoice number empty when the document names more than one", () => {
     const ref = (ID: string) => ({ InvoiceDocumentReference: { ID } });
-    const two = mapEInvoice(ubl({ BillingReference: [ref("A"), ref("B")] }));
+    const note = (refs: unknown[]): EInvoiceSource => ({
+      ...ubl({ BillingReference: refs, CreditNoteLine: [line()] }),
+      root: "CreditNote",
+    });
+    const two = mapEInvoice(note([ref("A"), ref("B")]));
     expect(two.creditedInvoiceNumber).toBeNull();
     expect(two.warnings).toContainEqual({ code: "MULTIPLE_CREDITED_INVOICES" });
-    expect(mapEInvoice(ubl({ BillingReference: [ref("A")] })).creditedInvoiceNumber).toBe("A");
+    expect(mapEInvoice(note([ref("A")])).creditedInvoiceNumber).toBe("A");
     const ciiTwo = cii("381", { InvoiceReferencedDocument: [{ IssuerAssignedID: "A" }, { IssuerAssignedID: "B" }] });
     expect(mapEInvoice(ciiTwo).creditedInvoiceNumber).toBeNull();
+  });
+
+  it("names a credited invoice only on a credit note", () => {
+    const ref = (ID: string) => ({ InvoiceDocumentReference: { ID } });
+    for (const refs of [[ref("A")], [ref("A"), ref("B")]]) {
+      const draft = mapEInvoice(ubl({ BillingReference: refs }));
+      expect([draft.creditedInvoiceNumber, draft.warnings]).toEqual([null, []]);
+    }
+    const invoice = cii("380", { InvoiceReferencedDocument: [{ IssuerAssignedID: "A" }] });
+    expect(mapEInvoice(invoice).creditedInvoiceNumber).toBeNull();
+  });
+
+  it("reads a charge indicator of 1 as a charge and 0 as an allowance", () => {
+    expect(codes(ubl({ AllowanceCharge: [{ ChargeIndicator: "1" }] }))).toEqual(["CHARGE_LEFT_OUT"]);
+    expect(codes(ubl({ AllowanceCharge: [{ ChargeIndicator: "0" }] }))).toEqual(["ALLOWANCE_LEFT_OUT"]);
+  });
+
+  it("falls back when the first element is present but empty", () => {
+    for (const empty of ["", " \u200b "]) {
+      const draft = mapEInvoice(
+        ubl({
+          DueDate: empty,
+          PaymentMeans: [{ PaymentDueDate: "2026-12-01" }],
+          AccountingSupplierParty: { Party: { PartyLegalEntity: { RegistrationName: empty }, PartyName: { Name: "Lantern" } } },
+        }),
+      );
+      expect([draft.supplierName, draft.dueDate]).toEqual(["Lantern", "2026-12-01"]);
+    }
+  });
+
+  it("replaces invisible and direction control characters", () => {
+    const codePoints = [0x200b, 0x200f, 0x2028, 0x202e, 0x2066, 0x2069, 0xfeff];
+    const draft = mapEInvoice(ubl({ ID: `A${codePoints.map((c) => String.fromCharCode(c)).join("B")}C` }));
+    expect(draft.number).toBe("A B B B B B B C");
   });
 
   it("drops a due date before the issue date with a warning", () => {
