@@ -32,23 +32,39 @@ const REPEATING = new Set([
 const SKIPPED = [
   ["<!--", "-->"],
   ["<![CDATA[", "]]>"],
-  ["<?", "?>"],
-  ["</", ">"],
 ] as const;
 
-/** The parser reads a processing instruction quote-aware. With a quote left open at the first "?>" it
- *  would end somewhere else than this scan does, and the scan would miss what lies between. */
-function hasOpenQuote(text: string, from: number, to: number): boolean {
-  let quote = "";
-  for (let i = from; i < to; i++) {
-    const char = text[i];
-    if (quote) {
-      if (char === quote) quote = "";
-    } else if (char === '"' || char === "'") {
-      quote = char;
-    }
+const MAX_DECLARATION = 256;
+// No "?", "<" or ">" in a value, so the declaration cannot end anywhere else for the parser.
+const DECLARATION = /^<\?xml(?=\s)(?:\s+[a-z]+\s*=\s*(?:"[^"<>?]*"|'[^'<>?]*'))*\s*\?>/;
+
+// All sticky, so each character of a tag is read a bounded number of times.
+const TAG_NAME = /<[^\s<>"'/=]+/y;
+const ATTRIBUTE = /\s+[^\s<>"'/=]+(\s*=\s*(?:"[^"]*"|'[^']*'))?/y;
+const TAG_END = /\s*\/?>/y;
+const CLOSING_TAG = /<\/[^\s<>"'/=]+\s*>/y;
+
+/** Index after a match that starts at `from`. Anything else is not XML the parser may see. */
+function after(pattern: RegExp, text: string, from: number): number {
+  pattern.lastIndex = from;
+  if (!pattern.test(text)) throw new EInvoiceRefusal("NOT_WELL_FORMED");
+  return pattern.lastIndex;
+}
+
+/** The package splits whatever stands in a tag into attributes, quoted or not. So a tag passes only
+ *  in its strict form, where the package and this scan end it at the same place. */
+function startTagEnd(text: string, from: number): number {
+  let i = after(TAG_NAME, text, from);
+  let attributes = 0;
+  let bare = false;
+  ATTRIBUTE.lastIndex = i;
+  for (let match = ATTRIBUTE.exec(text); match; match = ATTRIBUTE.exec(text)) {
+    if (++attributes > MAX_ATTRIBUTES) throw new EInvoiceRefusal("TOO_MANY_ATTRIBUTES");
+    bare ||= match[1] === undefined;
+    i = ATTRIBUTE.lastIndex;
   }
-  return quote !== "";
+  if (bare) throw new EInvoiceRefusal("NOT_WELL_FORMED");
+  return after(TAG_END, text, i);
 }
 
 /** One linear pass that bounds depth, attributes and elements before the parser sees the text.
@@ -61,35 +77,27 @@ export function assertXmlShape(text: string): string | null {
     const skipped = SKIPPED.find(([open]) => text.startsWith(open, i));
     if (skipped) {
       const [open, close] = skipped;
-      // As the parser does: the "?" that opens an instruction can also close it ("<?>").
-      const end = text.indexOf(close, i + (open === "<?" ? 1 : open.length));
+      const end = text.indexOf(close, i + open.length);
       if (end === -1) break;
-      if (open === "<?" && hasOpenQuote(text, i + open.length, end)) throw new EInvoiceRefusal("NOT_WELL_FORMED");
-      if (open === "</") depth = Math.max(0, depth - 1);
       i = end + close.length;
-      continue;
+    } else if (text[i + 1] === "?") {
+      // The package reads attributes out of every instruction, so only a short declaration passes.
+      const declaration = i === 0 ? DECLARATION.exec(text.slice(0, MAX_DECLARATION)) : null;
+      if (!declaration) throw new EInvoiceRefusal("PROCESSING_INSTRUCTION");
+      i = declaration[0].length;
+    } else if (text[i + 1] === "/") {
+      i = after(CLOSING_TAG, text, i);
+      depth = Math.max(0, depth - 1);
+    } else {
+      // Also every "<!" left over: a DOCTYPE is already refused, so nothing legitimate is left.
+      if (text[i + 1] === "!") throw new EInvoiceRefusal("NOT_WELL_FORMED");
+      if (++elements > MAX_ELEMENTS) throw new EInvoiceRefusal("TOO_MANY_ELEMENTS");
+      const end = startTagEnd(text, i);
+      if (depth + 1 > MAX_DEPTH) throw new EInvoiceRefusal("TOO_DEEP");
+      if (text[end - 2] !== "/") depth++;
+      root ??= text.slice(i, end);
+      i = end;
     }
-    // Any other "<!" is a tag to the parser. A DOCTYPE is already refused, so nothing legitimate is left.
-    if (text[i + 1] === "!") throw new EInvoiceRefusal("NOT_WELL_FORMED");
-    if (++elements > MAX_ELEMENTS) throw new EInvoiceRefusal("TOO_MANY_ELEMENTS");
-    const start = i;
-    let quote = "";
-    let attributes = 0;
-    for (i++; i < text.length; i++) {
-      const char = text[i];
-      if (quote) {
-        if (char === quote) quote = "";
-      } else if (char === '"' || char === "'") {
-        quote = char;
-      } else if (char === "=") {
-        if (++attributes > MAX_ATTRIBUTES) throw new EInvoiceRefusal("TOO_MANY_ATTRIBUTES");
-      } else if (char === ">") {
-        break;
-      }
-    }
-    if (depth + 1 > MAX_DEPTH) throw new EInvoiceRefusal("TOO_DEEP");
-    if (text[i - 1] !== "/") depth++;
-    root ??= text.slice(start, i + 1);
   }
   return root;
 }

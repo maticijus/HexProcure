@@ -13,6 +13,7 @@ const REFUSALS = {
   TOO_DEEP: "The XML is nested too deeply.",
   TOO_MANY_ATTRIBUTES: "An XML element has too many attributes.",
   TOO_MANY_ELEMENTS: "The XML has too many elements.",
+  PROCESSING_INSTRUCTION: "Processing instructions are not accepted, only a short XML declaration at the start.",
   UNSUPPORTED_ROOT: "The file is not a UBL invoice, a UBL credit note or a CII invoice.",
   NOT_WELL_FORMED: "The XML is not well formed.",
   UNSUPPORTED_TYPE_CODE: "The document type code is not supported.",
