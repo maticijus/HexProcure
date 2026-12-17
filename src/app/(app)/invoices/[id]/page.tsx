@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { Card, Fact, StatusPill, TABLE_HEAD, PageHeader } from "@/components/ui";
 import type { MatchException } from "@/domain/matching";
+import { formatBps, invoiceTaxSummary } from "@/domain/invoice-tax";
 import { InvoiceActions } from "@/components/InvoiceActions";
 import { db } from "@/lib/db";
 import { formatDateValue, formatMoney } from "@/lib/format";
@@ -17,21 +18,22 @@ export const dynamic = "force-dynamic";
 interface Header {
   number: string; status: string; exceptions: MatchException[]; currency: string;
   supplier: string; supplier_id: string; purchase_order_id: string; po_created_at: string;
+  stated_tax_minor: number | null;
 }
 interface Line {
-  description: string | null; kind: string | null; quantity: number; unit_price_minor: number; amount_minor: number | null;
+  description: string | null; kind: string | null; quantity: number; unit_price_minor: number; amount_minor: number | null; tax_rate_bps: number | null;
 }
 
 async function load(id: string) {
   const [header] = (await db.execute(sql`
-    SELECT i.number, i.status, i.exceptions, i.purchase_order_id, i.supplier_id, po.currency, po.created_at AS po_created_at, s.name AS supplier
+    SELECT i.number, i.status, i.exceptions, i.purchase_order_id, i.supplier_id, i.stated_tax_minor, po.currency, po.created_at AS po_created_at, s.name AS supplier
     FROM invoices i
     JOIN purchase_orders po ON po.id = i.purchase_order_id
     JOIN suppliers s ON s.id = i.supplier_id
     WHERE i.id = ${id}`)).rows as unknown as Header[];
   if (!header) return null;
   const lines = (await db.execute(sql`
-    SELECT pl.description, pl.kind, il.quantity, il.unit_price_minor, il.amount_minor
+    SELECT pl.description, pl.kind, il.quantity, il.unit_price_minor, il.amount_minor, il.tax_rate_bps
     FROM invoice_lines il LEFT JOIN po_lines pl ON pl.id = il.po_line_id
     WHERE il.invoice_id = ${id} ORDER BY pl.description`)).rows as unknown as Line[];
   const poLineIds = header.exceptions.flatMap((x) => (x.poLineId ? [x.poLineId] : []));
@@ -53,6 +55,12 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const money = (n: number) => formatMoney(n, header.currency);
   const finance = user.role === "FINANCE" || user.role === "ADMIN";
   const total = sumLinesMinor(lines.map((l) => ({ quantity: 1, unitPriceMinor: lineTotal(l) })));
+  const tax = invoiceTaxSummary(
+    lines.map((l) => ({ quantity: l.quantity, unitPriceMinor: l.unit_price_minor, amountMinor: l.amount_minor, taxRateBps: l.tax_rate_bps })),
+    header.currency,
+    header.stated_tax_minor,
+  );
+  const orNotGiven = (n: number | null) => (n === null ? t("invoices.tax_not_given") : money(n));
 
   return (
     <div>
@@ -65,7 +73,11 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           <Fact label={t("common.supplier")}><Link href={`/suppliers/${header.supplier_id}`} className="text-[var(--brand)] hover:underline">{header.supplier}</Link></Fact>
           <Fact label={t("invoices.purchase_order")}><Link href={`/purchase-orders/${header.purchase_order_id}`} className="text-[var(--brand)] hover:underline">{t("invoices.po_for_supplier", { supplier: header.supplier, date: formatDateValue(header.po_created_at) })}</Link>
             <div className="font-mono text-xs text-gray-400">{header.purchase_order_id.slice(0, 8)}</div></Fact>
-          <Fact label={t("common.total")}>{money(total)}</Fact>
+          <Fact label={t("invoices.net_total")}><span data-testid="net-total">{money(total)}</span></Fact>
+          <Fact label={t("invoices.tax_total")}><span data-testid="tax-total">{orNotGiven(tax.taxMinor)}</span></Fact>
+          <Fact label={t("invoices.gross_total")}><span data-testid="gross-total">{orNotGiven(tax.grossMinor)}</span></Fact>
+          <Fact label={t("invoices.stated_tax_total")}><span data-testid="stated-tax">{orNotGiven(header.stated_tax_minor)}</span></Fact>
+          <Fact label={t("invoices.tax_difference")}><span data-testid="tax-difference">{orNotGiven(tax.differenceMinor)}</span></Fact>
         </div>
       </Card>
       <Card title={t("common.lines")}>
@@ -73,6 +85,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           <thead><tr className={TABLE_HEAD}>
             <th className="px-5 py-3">{t("common.description")}</th><th className="px-5 py-3">{t("common.qty")}</th>
             <th className="px-5 py-3">{t("common.unit_price")}</th><th className="px-5 py-3">{t("common.line_total")}</th>
+            <th className="px-5 py-3">{t("invoices.tax_rate")}</th><th className="px-5 py-3">{t("invoices.tax")}</th>
           </tr></thead>
           <tbody>
             {lines.map((l, i) => (
@@ -81,6 +94,8 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
                 <td className="px-5 py-3">{l.quantity}</td>
                 <td className="px-5 py-3">{money(l.unit_price_minor)}</td>
                 <td className="px-5 py-3">{money(lineTotal(l))}</td>
+                <td className="px-5 py-3">{l.tax_rate_bps === null ? t("invoices.tax_not_given") : formatBps(l.tax_rate_bps)}</td>
+                <td className="px-5 py-3">{orNotGiven(tax.lineTaxMinor[i])}</td>
               </tr>
             ))}
           </tbody>
