@@ -367,8 +367,32 @@ describe("what the other readers see", () => {
     // A note that is not matched yet takes nothing off.
     expect((await getPurchaseOrder(orderId)).lines[0].quantityInvoiced).toBe(12);
     await matchInvoiceById(note.id, s.finance.id);
+    // Matched is not enough: only an approved note gives order capacity back.
+    expect((await getPurchaseOrder(orderId)).lines[0].quantityInvoiced).toBe(12);
+    await approveInvoice(note.id, s.finance.id);
     expect((await getPurchaseOrder(orderId)).lines[0].quantityInvoiced).toBe(10);
     expect((await matchInvoiceById(early.id, s.finance.id)).status).toBe("MATCHED");
+  });
+
+  it("a matched credit note that is never approved frees nothing, so the same goods cannot be billed twice", async () => {
+    for (const service of [false, true]) {
+      await truncateAll();
+      const { s, orderId, poLineId, invoice } = await orderInvoice(null, service);
+      const everything: Line = service
+        ? { poLineId, quantity: 1, unitPriceMinor: 19_990, amountMinor: 19_990 }
+        : goods(poLineId, 10);
+      const note = await credit(s, invoice.id, [everything]);
+      expect((await matchInvoiceById(note.id, s.finance.id)).status).toBe("MATCHED");
+
+      const again = await createInvoice(
+        { supplierId: s.supplier.id, purchaseOrderId: orderId, number: "INV-2", lines: [everything] },
+        s.finance.id,
+      );
+      const result = await matchInvoiceById(again.id, s.finance.id);
+      expect(result.status).toBe("EXCEPTION");
+      expect(result.exceptions.map((e) => e.type)).toContain(service ? "OVER_INVOICED_AMOUNT" : "OVER_INVOICED");
+      await expect(approveInvoice(again.id, s.finance.id)).rejects.toMatchObject({ code: "INVALID_STATE" });
+    }
   });
 
   it("the order line shows invoiced quantity and amount net of credit notes, never raised by one", async () => {
