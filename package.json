@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.135.0",
+    "@aws-sdk/client-s3": "3.1189.0",
     "@react-pdf/renderer": "^4.8.1",
     "@redis/client": "6.4.0",
     "next": "16.4.5",
