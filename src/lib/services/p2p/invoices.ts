@@ -2,7 +2,6 @@ import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   budgetReservations,
-  budgets,
   costCenters,
   integrationEvents,
   invoiceApprovals,
@@ -16,7 +15,7 @@ import {
 } from "@/lib/db/schema";
 import { matchInvoice, type MatchException } from "@/domain/matching";
 import { checkCreditNote, type CreditLine, type CreditNoteContext } from "@/domain/credit-note";
-import { billingNetMinor, invoiceTaxSummary } from "@/domain/invoice-tax";
+import { invoiceTaxSummary } from "@/domain/invoice-tax";
 import { guard as budgetGuard } from "@/domain/budget";
 import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
 import { resolvePaymentTerms, type PaymentTerms } from "@/domain/dates";
@@ -316,8 +315,9 @@ async function createWithoutOrder(
   return invoice;
 }
 
-/** A credit note line must point at something the credited invoice billed. */
-function assertCreditLines(lines: InvoiceInputLine[], billed: CreditLine[], hasOrder: boolean) {
+/** A credit note line must point at something the credited invoice billed. A goods line also keeps the
+ *  billed unit price: quantity comes off the order, so it must never come off without its amount. */
+function assertCreditLines(lines: InvoiceInputLine[], billed: BilledLine[], hasOrder: boolean) {
   const poLineIds = new Set(billed.map((l) => l.poLineId));
   const costCenterIds = new Set(billed.map((l) => l.costCenterId));
   let netMinor = 0;
@@ -328,6 +328,10 @@ function assertCreditLines(lines: InvoiceInputLine[], billed: CreditLine[], hasO
     if (hasOrder) {
       if (!line.poLineId || !poLineIds.has(line.poLineId)) refuse("poLineId must be a line the credited invoice bills");
       if (line.costCenterId != null) refuse("costCenterId is only allowed when the credited invoice has no order");
+      const sameLine = billed.filter((b) => b.poLineId === line.poLineId);
+      if (sameLine[0].poKind === "GOODS" && !sameLine.some((b) => b.unitPriceMinor === line.unitPriceMinor)) {
+        refuse("a goods line must be credited at the unit price the invoice billed");
+      }
     } else {
       if (line.poLineId != null || line.amountMinor != null) refuse("poLineId and amountMinor need a purchase order");
       if (!line.description) refuse("description is required");
@@ -407,6 +411,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
 // PENDING and EXCEPTION invoices are not yet committed spend.
 export const COMMITTED_INVOICE_STATUSES: ("MATCHED" | "APPROVED")[] = ["MATCHED", "APPROVED"];
 
+type BilledLine = Awaited<ReturnType<typeof loadNetLines>>[number];
 type QtyByPoLine = Record<string, number>;
 
 /** The TypeScript side of CREDIT_SIGN, for rows that are already committed. */
