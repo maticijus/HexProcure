@@ -29,8 +29,8 @@ export function invoiceFileProblemText(problem: InvoiceFileProblem): string {
 /** An e-invoice is told by its type or its name: browsers often leave the type of an .xml file empty. */
 export function einvoiceFileProblem(file: { size: number; type: string; name: string }): InvoiceFileProblem | null {
   const xml = file.type === "application/xml" || file.type === "text/xml" || file.name.toLowerCase().endsWith(".xml");
-  if (!xml) return { code: "INVALID_FILE_TYPE", message: "The file must be an XML e-invoice" };
   if (file.size > MAX_EINVOICE_BYTES) return { code: "FILE_TOO_LARGE", message: "The file is larger than 5 MiB." };
+  if (!xml) return { code: "INVALID_FILE_TYPE", message: "The file must be an XML e-invoice" };
   return null;
 }
 

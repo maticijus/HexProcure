@@ -102,7 +102,7 @@ export function NewInvoice({ pos, suppliers, costCenters, creditable }: Props) {
         {choice(true, t("invoices.with_po"))}
         {choice(false, t("invoices.without_po"))}
       </div>
-      {imported && <ImportSummary draft={imported.draft} proposals={imported.proposals} />}
+      {imported && !unattached && <ImportSummary draft={imported.draft} proposals={imported.proposals} />}
       {unattached ? (
         <p role="alert" className="rounded-lg bg-amber-50 text-amber-800 text-[13px] px-3 py-2">
           {t("invoices.einvoice_not_attached")}{" "}
