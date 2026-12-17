@@ -78,6 +78,10 @@ describe("readEInvoiceXml", () => {
     expect(shapeRule('<?xml-stylesheet href="a\'b"?><a/>')).toBeNull();
   });
 
+  it("ends a processing instruction where the parser does, so <?> hides nothing", () => {
+    expect(shapeRule(`<a><?>${"<a>".repeat(40)}<?x?></a>`)).toBe("TOO_DEEP");
+  });
+
   it("refuses more than 5 MiB", () => {
     expect(rule(Buffer.alloc(MAX_EINVOICE_BYTES + 1, 32))).toBe("TOO_LARGE");
     expect(rule("")).toBe("EMPTY");
