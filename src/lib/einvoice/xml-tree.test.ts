@@ -82,6 +82,11 @@ describe("readEInvoiceXml", () => {
     expect(shapeRule(`<a><?>${"<a>".repeat(40)}<?x?></a>`)).toBe("TOO_DEEP");
   });
 
+  it("refuses <! that opens neither a comment nor CDATA, which the parser reads as a tag", () => {
+    for (const text of ["<a><!x></a>", "<a><![x]></a>", "<a><!></a>"]) expect(shapeRule(text)).toBe("NOT_WELL_FORMED");
+    expect(shapeRule(`<a x="<!"><!-- <! --><![CDATA[<!]]></a>`)).toBeNull();
+  });
+
   it("refuses more than 5 MiB", () => {
     expect(rule(Buffer.alloc(MAX_EINVOICE_BYTES + 1, 32))).toBe("TOO_LARGE");
     expect(rule("")).toBe("EMPTY");
