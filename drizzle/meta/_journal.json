@@ -169,6 +169,13 @@
       "when": 1797494810202,
       "tag": "0023_invoice_tax",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797494870202,
+      "tag": "0024_auth_tokens",
+      "breakpoints": true
     }
   ]
 }
