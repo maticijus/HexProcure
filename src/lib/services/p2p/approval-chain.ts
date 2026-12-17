@@ -14,16 +14,10 @@ export async function loadApprovalChain(tx: Tx, currency: string, totalMinor: nu
   if (rules.length === 0) {
     throw new DomainError("INVALID_STATE", "No approval rules configured");
   }
-  const mapped = rules.map((r) => ({
+  return resolveApprovalChain(Money.of(totalMinor, currency), rules.map((r) => ({
     id: r.id,
     minAmount: Money.of(r.minMinor, r.currency),
     maxAmount: r.maxMinor === null ? undefined : Money.of(r.maxMinor, r.currency),
     approverRole: r.approverRole,
-  }));
-  try {
-    return resolveApprovalChain(Money.of(totalMinor, currency), mapped);
-  } catch (error) {
-    // The domain throws plain errors for "no rule matches" and for a broken rule set.
-    throw new DomainError("INVALID_STATE", (error as Error).message);
-  }
+  })));
 }

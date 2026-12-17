@@ -258,7 +258,10 @@ async function createWithoutOrder(
   const [supplier] = await tx.select({ id: suppliers.id }).from(suppliers).where(eq(suppliers.id, input.supplierId));
   if (!supplier) throw new DomainError("NOT_FOUND", "Supplier not found");
   await assertActiveCostCenters(tx, input.lines);
-  const chain = await loadApprovalChain(tx, currency, netMinor);
+  const chain = await loadApprovalChain(tx, currency, netMinor).catch((error: Error) => {
+    // The domain throws plain errors for "no rule matches" and for a broken rule set.
+    throw error instanceof DomainError ? error : new DomainError("INVALID_STATE", error.message);
+  });
   const invoice = await insertInvoiceWithLines(
     tx,
     {

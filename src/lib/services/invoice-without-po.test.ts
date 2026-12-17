@@ -11,6 +11,10 @@ import {
   invoiceApprovals,
   invoiceLines,
   invoices,
+  poLines,
+  purchaseOrders,
+  receiptLines,
+  receipts,
   users,
 } from "@/lib/db/schema";
 import { seedOrg, truncateAll } from "@/lib/testing/seed";
@@ -250,9 +254,10 @@ describe("approving an invoice without a purchase order", () => {
   it("two concurrent final approvals consume the budget once", async () => {
     const s = await seedOrg();
     const inv = await createInvoice(noOrder(s), s.finance.id);
+    const second = await admin();
     const results = await Promise.allSettled([
       approveInvoice(inv.id, s.finance.id),
-      approveInvoice(inv.id, (await admin()).id),
+      approveInvoice(inv.id, second.id),
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const lost = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
@@ -327,7 +332,15 @@ describe("reading an invoice without a purchase order", () => {
 
   it("an invoice without a purchase order leaves the accruals report unchanged", async () => {
     const s = await seedOrg();
+    const [po] = await db.insert(purchaseOrders).values({ supplierId: s.supplier.id, costCenterId: s.cc.id }).returning();
+    const [poLine] = await db
+      .insert(poLines)
+      .values({ purchaseOrderId: po.id, description: "Open order", quantityOrdered: 2, unitPriceMinor: 500 })
+      .returning();
+    const [receipt] = await db.insert(receipts).values({ purchaseOrderId: po.id }).returning();
+    await db.insert(receiptLines).values({ receiptId: receipt.id, poLineId: poLine.id, quantityReceived: 1 });
     const before = await accrualsReport({ groupBy: "costCenter" });
+    expect(before.rows).toHaveLength(1);
     await approved(s);
     expect(await accrualsReport({ groupBy: "costCenter" })).toEqual(before);
   });
