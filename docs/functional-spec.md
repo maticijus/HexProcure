@@ -12,9 +12,9 @@ invoice, export to the accounting system.
 
 | Role | Can do |
 |---|---|
-| REQUESTER | create and submit requisitions, order approved requisitions, send POs, record receipts, create and match invoices, upload attachments |
+| REQUESTER | create and submit requisitions, order approved requisitions, send POs, record receipts, match invoices, upload attachments |
 | MANAGER | everything above, plus approve or reject approval steps routed to MANAGER, cancel POs |
-| FINANCE | everything above, plus approve invoices, approve steps routed to FINANCE, analytics (including the accruals report), dispatch outbox, run recurring templates |
+| FINANCE | everything above, plus enter invoices and credit notes, approve order invoices and credit notes, approve steps routed to FINANCE, analytics (including the accruals report), dispatch outbox, run recurring templates |
 | ADMIN | everything, plus API tokens, QBO connect/disconnect, licence view, user administration (list, create, change role or name, deactivate, reactivate; revoking a user's sessions), any approval step |
 
 Auth: email + password (scrypt), HMAC-SHA256 signed session cookie (7 days,
@@ -39,7 +39,7 @@ stateDiagram-v2
     state Invoice {
         PENDING --> MATCHED: no exceptions
         PENDING --> EXCEPTION: UNMATCHED_LINE / QUANTITY_MISMATCH / OVER_INVOICED / PRICE_MISMATCH
-        MATCHED --> APPROVED_INV: finance approves
+        MATCHED --> APPROVED_INV: approved (see 2.4)
     }
     APPROVED --> OPEN: order (budget guard, reservation)
     OPEN --> PENDING: invoice against PO
@@ -62,11 +62,13 @@ stateDiagram-v2
 - PO auto-closes when every GOODS line is fully received and every SERVICE line has at least one acceptance.
 
 ### 2.4 Invoice and matching
-- Invoice `{supplierId, purchaseOrderId, number, lines[{poLineId?, quantity, unitPriceMinor, amountMinor?}]}`. Invoice number is unique per supplier.
+- Entry needs FINANCE or ADMIN. Invoice `{supplierId, purchaseOrderId, number, lines[{poLineId?, quantity, unitPriceMinor, amountMinor?}]}`. Invoice number is unique per supplier.
 - Matching (`src/domain/matching.ts`) checks each line: `UNMATCHED_LINE` (no or unknown PO line), `QUANTITY_MISMATCH` (cumulative invoiced > received), `OVER_INVOICED` (cumulative invoiced across invoices > ordered), `PRICE_MISMATCH` (deviation > max(2 %, 0.5 minor units)). `QUANTITY_MISMATCH` and `OVER_INVOICED` use the cumulative invoiced quantity including prior invoices. SERVICE lines compare cumulative `amountMinor` against the PO line amount (`OVER_INVOICED_AMOUNT`) and the accepted amount (`SERVICE_NOT_ACCEPTED`).
 - Terms and tax. `POST /invoices` also takes `issueDate`, `dueDate`, `paymentTermsDays` (0 to 365), a `taxRateBps` per line and `statedTaxMinor`. Tax of one line is net x rate / 10000, rounded half away from zero to the minor unit (`Money.taxAt`); the rate is in basis points, and `NULL` means unknown, never 0. Rates exist on invoice lines only. `totalMinor` stays net; reads add `taxMinor`, `grossMinor`, `statedTaxMinor` and `taxDifferenceMinor` (stated minus computed, null when a rate is unknown). A tax difference is shown on the invoice page and does not block approval. Budgets, approval bands, matching, analytics, accruals and the QuickBooks bill stay net. Requisitions and purchase orders are net.
 - Payment. `payment_status` is `UNPAID` or `PAID` and is `PAID` if and only if `paid_on` is set. FINANCE and ADMIN record and undo payment, on `APPROVED` invoices only, by session only. The due date defaults to issue date plus terms; an explicit due date wins. `overdue` is derived (`APPROVED`, `UNPAID`, due date before today in `HEXPROCURE_TIMEZONE`) and never stored. There is no payment file export and no aging report.
-- Clean result → `MATCHED`; otherwise `EXCEPTION` with a structured exception list stored on the invoice. Only `MATCHED` invoices can be approved (FINANCE/ADMIN). Approval emits `INVOICE_APPROVED` to the outbox.
+- Clean result → `MATCHED`; otherwise `EXCEPTION` with a structured exception list stored on the invoice. Only `MATCHED` invoices can be approved, in a signed-in session (no API token). Order invoices need FINANCE or ADMIN. Approval emits `INVOICE_APPROVED` to the outbox.
+- Without a purchase order. Fields: `currency`, `issueDate`, and per line `description` and `costCenterId`; no `poLineId` or `amountMinor`. Path: `MATCHED` at creation, one approve call per step of the amount band (step role or ADMIN), then `APPROVED`. The last step reserves the net per cost center in the budget of the issue month; a missing, too small or other-currency budget refuses it. No reject step, and no rule that the approver differs from the person who entered it.
+- Credit note (`kind` `CREDIT_NOTE`, `creditedInvoiceId`). Credits one `APPROVED` invoice of the same supplier with positive amounts. Path: `PENDING`, `MATCHED` or `EXCEPTION` (`OVER_CREDITED`), `APPROVED` by FINANCE or ADMIN in one step. A goods line keeps a unit price the invoice billed and is capped by the quantity billed at that price; service lines and no-order cost centers are capped by amount; the total is capped by the invoice net. `MATCHED` and `APPROVED` credit notes count toward these caps; only `APPROVED` ones free order quantity or amount and lower spend. A credit note cannot be paid, has no payment terms and is not sent to QuickBooks.
 
 ### 2.5 AI-assisted invoice intake
 - `POST /invoices/extract` (multipart PDF/image) → PaddleOCR sidecar (`services/ocr`, FastAPI, self-hosted) returns text + per-line confidence → deterministic regex parser (`invoice-parser.ts`) extracts invoice number, issue date, grand total (EU decimal-comma aware, minor units), VAT ID, and a HIGH/LOW confidence flag. The parsed currency is always EUR.
@@ -119,16 +121,16 @@ flowchart LR
     PARSER --> UI
 ```
 
-- Transactional outbox: events `PO_CREATED`, `PO_CANCELLED`, `INVOICE_APPROVED`, `APPROVAL_REQUESTED`, `REQUISITION_DECIDED`, `INVOICE_EXCEPTION` are inserted in the same transaction as the business change.
+- Transactional outbox: events `PO_CREATED`, `PO_CANCELLED`, `INVOICE_APPROVED`, `CREDIT_NOTE_APPROVED`, `APPROVAL_REQUESTED`, `REQUISITION_DECIDED`, `INVOICE_EXCEPTION` are inserted in the same transaction as the business change.
 - Dispatch runs through `POST /integrations/dispatch` (FINANCE/ADMIN, batch of 100) and, when `INTEGRATION_DISPATCH_INTERVAL_MS` is a positive integer, on an in-process timer (`compose.yaml` sets 60000). Both the route and the timer rebuild the connector registry from the environment (`registerConfiguredConnectors`, called from `src/instrumentation.ts` for the timer), so the timer delivers in a fresh process without a prior route call. The timer is safe in every app process: each run takes a Postgres advisory lock and a node that finds it taken skips the run (`busy: true`). Events without a registered connector stay PENDING. Each connector declares which events it handles; delivery returns ok / retryable / non-retryable. Failed events stay PENDING with `attempts` and `lastError`.
 - Connectors: CSV (RFC-4180, header + line rows), generic webhook (HMAC-SHA256 `X-HexProcure-Signature`, 4xx non-retryable, 5xx/429/network retryable), email (nodemailer, log-only without `SMTP_URL`), QuickBooks Online (payload mappers; OAuth connect/callback/disconnect/status routes exist, tokens AES-encrypted with `INTEGRATION_ENC_KEY`; vendor and item references are kept in `qbo_sync_map`; not yet run against a live Intuit sandbox).
-- Routing: the registry keeps a list of connectors per event type and every connector that handles an event receives it. Registration order is CSV (when `INTEGRATION_CSV_DIR` is set), email, QBO (when `QBO_CLIENT_ID` and `QBO_CLIENT_SECRET` are set), webhook (when `INTEGRATION_WEBHOOK_URL` is set; it handles `PO_CREATED`, `PO_CANCELLED` and `INVOICE_APPROVED`). Delivery is tracked per connector in `delivered_connectors`; an event is DELIVERED when all of its connectors succeeded, and only a failed connector is retried.
+- Routing: the registry keeps a list of connectors per event type and every connector that handles an event receives it. Registration order is CSV (when `INTEGRATION_CSV_DIR` is set), email, QBO (when `QBO_CLIENT_ID` and `QBO_CLIENT_SECRET` are set), webhook (when `INTEGRATION_WEBHOOK_URL` is set; it handles `PO_CREATED`, `PO_CANCELLED`, `INVOICE_APPROVED` and `CREDIT_NOTE_APPROVED`). Delivery is tracked per connector in `delivered_connectors`; an event is DELIVERED when all of its connectors succeeded, and only a failed connector is retried.
 - The CSV connector appends rows to one file per UTC day and event type in `INTEGRATION_CSV_DIR` (`src/lib/integrations/csv.ts`); there is no download route. With more than one app node the directory must be shared or dispatch must run on one node.
 
 ## 4. Analytics
 - `GET /analytics/summary`: approved-invoice totals per currency and top supplier per currency. FINANCE/ADMIN only.
 - `GET /analytics/accruals?groupBy=supplier|costCenter&asOf=YYYY-MM-DD`: received not invoiced and open commitment, per currency, never summed across currencies. FINANCE/ADMIN only. Section 4.2.
-- `GET /analytics/spend?groupBy=supplier|costCenter|category|month&level=top|leaf&from&to`: totals and document counts from approved invoices. FINANCE/ADMIN only (`groupBy` defaults to `supplier`). `category` uses the category of each billed PO line, rolls subcategories into their parent with `level=top` and reports lines without a category as "Uncategorised" (section 4.1).
+- `GET /analytics/spend?groupBy=supplier|costCenter|category|month&level=top|leaf&from&to`: totals and document counts from approved invoices, minus approved credit notes (not counted as documents). FINANCE/ADMIN only (`groupBy` defaults to `supplier`). `category` uses the category of each billed PO line, rolls subcategories into their parent with `level=top` and reports lines without a category as "Uncategorised" (section 4.1).
 
 ### 4.1 Categories
 - A small tree for spend analysis: top-level categories with at most one level of subcategories, each with an optional short code and owner (a user), plus a supplier list per category where suppliers can be marked preferred. Archive replaces delete; a parent with active subcategories cannot be archived; names are unique per parent among active categories.
@@ -140,7 +142,7 @@ flowchart LR
 
 ### 4.2 Accruals (received not invoiced, open commitment)
 Read-only report in `src/lib/services/accruals.ts` and `src/domain/accruals.ts`; no table and no state change.
-- Goods line: received not invoiced is `max(0, received - invoiced) * unit price`; open commitment is `max(0, ordered - received) * unit price`, for OPEN purchase orders. Service line: accepted amount minus invoiced amount, and the unaccepted remainder as open commitment. Invoices count as invoiced when MATCHED or APPROVED. Cancelled purchase orders count for nothing.
+- Goods line: received not invoiced is `max(0, received - invoiced) * unit price`; open commitment is `max(0, ordered - received) * unit price`, for OPEN purchase orders. Service line: accepted amount minus invoiced amount, and the unaccepted remainder as open commitment. Invoices count as invoiced when MATCHED or APPROVED, credit notes only when APPROVED. Cancelled purchase orders count for nothing.
 - `asOf` (default today in `HEXPROCURE_TIMEZONE`) filters receipts, invoices and purchase orders by creation time. Statuses are the current ones, not the status on `asOf`, because status history is not stored. Amounts carry no VAT. Rows with both figures zero are left out.
 - Shown on the Analytics page as the Accruals tab (`?by=accruals`). Details: `docs/api-contract.md`.
 
@@ -171,12 +173,12 @@ Dashboard, Requisitions (list, new, detail), Sourcing (RFQ list, new, detail wit
 Errors: `{ error: { code, message } }`; domain errors mapped centrally in `lib/api/helpers.ts` (400 validation, 401/403 auth, 404, 409 state, 422 domain rule).
 
 ## 7. Data model (Postgres, Drizzle)
-`users` (with `deactivated_at`, migration 0022), `sessions`, `suppliers`, `cost_centers`, `categories`, `category_suppliers`, `approval_rules`, `budgets`, `budget_reservations`, `requisitions`, `requisition_lines`, `approvals`, `purchase_orders`, `po_lines`, `receipts`, `receipt_lines`, `invoices`, `invoice_lines`, `auth_tokens`, `api_tokens`, `order_templates`, `order_template_lines`, `integrations_connections`, `qbo_sync_map`, `attachments`, `contracts`, `audit_events`, `integration_events`, `llm_usage`, `rfqs`, `rfq_lines`, `rfq_suppliers`, `quotes`, `quote_lines`. All money columns are `*_minor` integers with a `currency` text column.
+`users` (with `deactivated_at`, migration 0022), `sessions`, `suppliers`, `cost_centers`, `categories`, `category_suppliers`, `approval_rules`, `budgets`, `budget_reservations`, `requisitions`, `requisition_lines`, `approvals`, `purchase_orders`, `po_lines`, `receipts`, `receipt_lines`, `invoices`, `invoice_lines`, `invoice_approvals`, `auth_tokens`, `api_tokens`, `order_templates`, `order_template_lines`, `integrations_connections`, `qbo_sync_map`, `attachments`, `contracts`, `audit_events`, `integration_events`, `llm_usage`, `rfqs`, `rfq_lines`, `rfq_suppliers`, `quotes`, `quote_lines`. All money columns are `*_minor` integers with a `currency` text column.
 
 ## 8. Quality and operations
-- Vitest: 139 test files, 1456 tests against Postgres 16, run with `TEST_REDIS_URL` and `TEST_S3_ENDPOINT` set (the real-Redis and S3-mock tests skip without them). Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
-- Playwright: 35 E2E tests in 17 files (`playwright test --list`), run with `.env.e2e` (default port 3100).
-- Migrations: `drizzle/0000` to `0025`, applied by `scripts/migrate.mjs` (the `migrate` service in `compose.yaml`).
+- Vitest: 145 test files, 1516 tests against Postgres 16, run with `TEST_REDIS_URL` and `TEST_S3_ENDPOINT` set (the real-Redis and S3-mock tests skip without them). Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
+- Playwright: 37 E2E tests in 19 files (`playwright test --list`), run with `.env.e2e` (default port 3100).
+- Migrations: `drizzle/0000` to `0027`, applied by `scripts/migrate.mjs` (the `migrate` service in `compose.yaml`).
 - Deploy: multi-stage Dockerfile (standalone Next), `compose.yaml` with app, Postgres 16, OCR sidecar, one-shot migrate service. CI runs typecheck, lint, migrate, unit tests with coverage (with a Redis service and `TEST_REDIS_URL`), build, Playwright and a docker job that builds the image, runs it against Redis and asserts the 429 from the shared limiter; `claude-fix` workflow opens a fix PR on label.
 
 ## 9. Known gaps
@@ -184,6 +186,6 @@ Errors: `{ error: { code, message } }`; domain errors mapped centrally in `lib/a
 - The Intuit live sandbox smoke test (`npm run test:qbo-live`, `docs/qbo-live-runbook.md`) has not been run, and production OAuth needs a public HTTPS redirect URI.
 - The indexes `requisitions_auto_approved_idx`, `idempotency_keys_created_at_idx` and `requisition_client_reference_idx` are declared in `src/lib/db/schema.ts` now, but `drizzle-kit push` is still not supported on this database. A dry run still lists statements that drop `_migrations`, the sequences `rfq_number_seq` and `contract_number_seq`, several CHECK constraints, and rename or recreate foreign keys and other indexes. Apply schema changes only with `scripts/migrate.mjs`.
 - The CSV connector writes files but exposes no download route.
-- API tokens created before migration 0014 (`legacy:full`) still pass the null-scope routes that do not refuse tokens in code, including invoice approve and revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms and payment refuse every token.
-- Invoice creation has no role check for session users: any signed-in user can create an invoice. A match that runs at the same moment as an approve could leave a PAID invoice in a status other than APPROVED (inferred, not reproduced). Requisition and purchase order read queries still multiply quantity by price in `int4`. The billing net rule is written twice in SQL and twice in TypeScript, pinned equal by a test.
-- Deferred procurement gaps (payment file export, aging, tax rates on requisition and order lines, invoices without a purchase order, credit notes, e-invoice formats, approval delegation and others) are listed with evidence in `ai-roadmap.md`, section "Procurement gaps outside the AI lanes".
+- API tokens created before migration 0014 (`legacy:full`) still pass the null-scope routes that do not refuse tokens in code, including revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms, payments and invoice approval refuse every token.
+- Invoices without an order have no reject step and there is no second-approver rule. Credit notes are not sent to QuickBooks, and a price-only rebate on order goods cannot be entered. Returns to supplier are not built. An event type with no registered connector stays `PENDING`. Requisition and purchase order read queries still multiply quantity by price in `int4`. Matching and the prior-invoiced sum still compute the billing net rule inline.
+- Deferred procurement gaps (payment file export, aging, tax rates on requisition and order lines, returns to supplier, e-invoice formats, approval delegation and others) are listed with evidence in `ai-roadmap.md`, section "Procurement gaps outside the AI lanes".

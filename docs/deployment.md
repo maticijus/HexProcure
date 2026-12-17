@@ -77,7 +77,7 @@ npm run build
 | `S3_FORCE_PATH_STYLE` | optional | `true` for services that need path-style addressing (MinIO-like). |
 | `S3_PREFIX` | optional | Plain string put in front of every object key; include the trailing slash (`attachments/`). |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | optional | Set both or neither. Neither = the AWS SDK default credential chain. |
-| `INTEGRATION_CSV_DIR` | optional | Directory the CSV connector appends to: one file per UTC day and event type (`PO_CREATED-2026-10-21.csv`), header written once. Unset = CSV connector off. Compose sets it to the `csvexports` volume. Columns, in order: `event_id`, `record_type`, `reference`, `line_number`, `description`, `quantity`, `unit_price_minor`, `supplier`, `cost_center`, `currency`, `total_minor`, `issued_on`, `invoice_number`, `purchase_order`, `tax_minor`, `gross_minor`. `tax_minor` and `gross_minor` are filled on `INVOICE_HEADER` rows only and are empty when a line rate is unknown. A file started before the upgrade keeps its old header (without the last two columns) until the next UTC day. Every row carries the outbox `event_id`, so an importer can dedupe a replayed file. Delivery is tracked per connector, so a retry after another connector failed does not append the rows again. |
+| `INTEGRATION_CSV_DIR` | optional | Directory the CSV connector appends to: one file per UTC day and event type (`PO_CREATED-2026-10-21.csv`), header written once. Unset = CSV connector off. Compose sets it to the `csvexports` volume. Columns, in order: `event_id`, `record_type`, `reference`, `line_number`, `description`, `quantity`, `unit_price_minor`, `supplier`, `cost_center`, `currency`, `total_minor`, `issued_on`, `invoice_number`, `purchase_order`, `tax_minor`, `gross_minor`, `credited_invoice`. `tax_minor` and `gross_minor` are filled on `INVOICE_HEADER` and `CREDIT_NOTE_HEADER` rows only and are empty when a line rate is unknown. A file started before the upgrade keeps its old header until the next UTC day, while new rows already carry every column above. `credited_invoice` is filled on `CREDIT_NOTE_HEADER` rows, whose amounts are positive. Every row carries the outbox `event_id`, so an importer can dedupe a replayed file. Delivery is tracked per connector, so a retry after another connector failed does not append the rows again. |
 | `INTEGRATION_WEBHOOK_URL` | optional | Push events to an external endpoint |
 | `INTEGRATION_WEBHOOK_SECRET` | optional | HMAC key receivers verify (`X-HexProcure-Signature`) |
 | `REDIS_URL` | optional | `redis://` or `rediss://` URL. Unset = rate limits are held in memory, per app process. Set = one rate-limit budget shared by every app node. If Redis is unreachable each node falls back to its own in-memory limits and retries every 30 seconds. See §6 and "Running more than one app instance". |
@@ -100,13 +100,18 @@ public password.
 
 Migration `0014_api_token_scopes` takes a short exclusive lock on `api_tokens` and `requisitions` (new columns, constraints and one index). Run it in a quiet window. It backfills every existing API token to the `legacy:full` scope, so existing tokens keep exactly the access they had.
 
-QuickBooks keeps receiving net totals: the bill carries the net `TotalAmt` and the tax is not sent. The CSV export and the `INVOICE_APPROVED` event payload carry tax in addition (`tax_minor`, `gross_minor`, `taxMinor`, `grossMinor`).
+QuickBooks keeps receiving net totals: the bill carries the net `TotalAmt` and the tax is not sent. The CSV export and the `INVOICE_APPROVED` event payload carry tax in addition (`tax_minor`, `gross_minor`, `taxMinor`, `grossMinor`). Credit notes are not sent to QuickBooks.
 
 Migrations 0023 to 0025 each set `lock_timeout` to 5 seconds, which bounds only the wait for a lock, not the work done once it is held. Run them in a quiet window on a large `invoices` table:
 
 - `0023_invoice_tax` adds two nullable columns and two CHECK constraints, each in its own `ALTER TABLE` (`invoice_lines`, `invoices`). Each CHECK scans its table while holding `ACCESS EXCLUSIVE`.
 - `0024_auth_tokens` creates the `auth_tokens` table. Its two foreign keys take `SHARE ROW EXCLUSIVE` on `users` for a moment, which blocks writes to `users` while each statement runs; the new table is empty.
 - `0025_invoice_payment` adds five columns to `invoices` (a constant default, so no table rewrite) and two CHECK constraints, each in its own `ALTER TABLE`. Each CHECK scans `invoices` while holding `ACCESS EXCLUSIVE`.
+
+Migrations 0026 and 0027 also set `lock_timeout` to 5 seconds. The migration script sends each file as one query, so a lock taken by a statement is held to the end of its file:
+
+- `0026_invoice_without_po` takes `ACCESS EXCLUSIVE` on `invoices`, `invoice_lines` and `budget_reservations`, fills `invoices.currency` with one `UPDATE` over every invoice row and adds foreign keys that also lock `users`, `approval_rules` and `cost_centers` against writes. An older build cannot create invoices afterwards. Run it in a quiet window, in this order: stop the app, migrate, start the new build.
+- `0027_invoice_credit_notes` takes `ACCESS EXCLUSIVE` on `invoices` for two new columns (no table rewrite), a foreign key, two CHECK scans and one small index build. Run it in a quiet window.
 
 ### 3.3 First login & first admin
 
@@ -174,8 +179,10 @@ Assigned via `users.role`. Rows marked "any user" are not role-checked by the AP
 | Create/submit requisitions | ✓ | ✓ | ✓ | ✓ (any user) |
 | Approve/reject items whose rule names your role | – | ✓ | ✓ | ✓ (any step) |
 | Receive goods / accept services | ✓ | ✓ | ✓ | ✓ (any user) |
+| Enter invoices and credit notes | – | – | ✓ | ✓ |
 | Match invoices | ✓ | ✓ | ✓ | ✓ (any user) |
-| Approve invoices | – | – | ✓ | ✓ |
+| Approve order invoices and credit notes | – | – | ✓ | ✓ |
+| Approve a step of an invoice without an order | – | steps naming MANAGER | steps naming FINANCE | any step |
 | Send PO to supplier | – | – | ✓* | ✓ (*UI shows the action to FINANCE and ADMIN only; the API accepts any authenticated user; SMTP must be configured) |
 | Dispatch integrations | – | – | ✓ | ✓ |
 | Run recurring-order generation | – | – | ✓ | ✓ |
@@ -342,10 +349,11 @@ Also set `TRUST_PROXY=true` on every node and give each HexProcure deployment it
 ```bash
 cd /opt/hexprocure/app
 sudo -u hexprocure git pull
+systemctl stop hexprocure
 sudo -u hexprocure npm ci
 sudo -u hexprocure node --env-file=.env scripts/migrate.mjs
 sudo -u hexprocure npm run build
-systemctl restart hexprocure
+systemctl start hexprocure
 ```
 
 **Rollback:** `git checkout <previous-tag-or-sha>`, rebuild, restart.
@@ -401,7 +409,7 @@ scheduler delivers events without any cron call. The dispatch cron line from
 
 ```bash
 docker compose logs -f app     # troubleshoot
-git pull && docker compose up -d --build   # update
+git pull && docker compose build && docker compose stop app && docker compose up -d   # update
 docker compose down            # keeps volumes; add -v to wipe everything
 ```
 

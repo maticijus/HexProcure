@@ -101,13 +101,16 @@ What a small procurement team still lacks, checked against the code on the Decem
 - Payment stage on invoices: issue date, due date, terms, paid date and `UNPAID` or `PAID` status set by FINANCE or ADMIN (migration `0025_invoice_payment`, code in `src/lib/services/p2p/invoice-payment.ts`); overdue is derived.
 - A received-not-invoiced and open-commitment report: `GET /api/v1/analytics/accruals` and the Accruals tab on the Analytics page. Read-only, no migration.
 
+- Invoices without a purchase order, with cost center coding per line, approval steps and budget consumption (migration `0026_invoice_without_po`, code in `src/lib/services/p2p/invoices.ts`).
+- Credit notes against an approved invoice (migration `0027_invoice_credit_notes`, caps in `src/domain/credit-note.ts`).
+
 ### Deferred
 
 | # | Gap | Evidence | Reason deferred |
 |---|---|---|---|
 | 1 | Password reset by email and invitation links | built, see "Shipped in December 2026"; evidence `src/app/api/v1/auth/password-reset/route.ts`, `src/lib/services/auth-tokens.ts`, `drizzle/0024_auth_tokens.sql` | Nothing left in this row. Known: the `USER_INVITED` audit row is written after the mail send, outside the issuing transaction |
 | 2 | Requisition withdraw, edit and resubmit after rejection, cancel | routes under `src/app/api/v1/requisitions/` are only `submit`, `order`, `status` and the collection routes | Changes the requisition state machine and approval rows; wants its own review, not a side lane |
-| 3 | Invoices without a purchase order (rent, utilities, subscriptions) | `invoices.purchase_order_id` is NOT NULL (`src/lib/db/schema.ts:208`) | New approval route and cost-center coding for invoices; large |
+| 3 | Invoices without a purchase order (rent, utilities, subscriptions) | Built: `createWithoutOrder` and `approveStep` in `src/lib/services/p2p/invoices.ts`, table `invoice_approvals`, `drizzle/0026_invoice_without_po.sql`. Left: no reject step, no second-approver rule, and no API token can create one | Reject and second-approver rules need a founder decision |
 | 4 | Payment stage: payment file export, aging | Built: due date, terms, paid date, `UNPAID` or `PAID` (`src/lib/services/p2p/invoice-payment.ts`, `drizzle/0025_invoice_payment.sql`). Left: no export route and no aging report | The payment file export needs a format decision by the founder; aging reads `due_date`, which now exists. A third status such as `SCHEDULED` is not built: nothing would set it |
 | 5 | Tax on requisition and order lines | Built on invoice lines only: `invoice_lines.tax_rate_bps`, `invoices.stated_tax_minor`, `Money.taxAt`. Left: `requisition_lines`, `po_lines`, order-template lines and quote lines have no rate; the PO PDF, budgets and approval bands are net; QuickBooks receives net totals | Rates on order lines add forms, the PO PDF, the MCP tools and the template copy; wait for a later run |
 | 6 | Structured e-invoice intake (EN 16931 formats such as UBL, XRechnung, ZUGFeRD) | intake is OCR, regex and optional LLM only; no code parses those formats | Parser work plus legal claims about mandates that need a Lev check before any copy |
@@ -115,7 +118,7 @@ What a small procurement team still lacks, checked against the code on the Decem
 | 8 | Approval delegation, out-of-office substitute, reminders, escalation | `approval_rules` has `approver_role` only; no reminder job for approvals | Needs reminder-job semantics; the dispatch and recurring runs are now lock-guarded, a reminder job would need the same |
 | 9 | Approval routing by cost center, category or named approver | rules are amount bands by role (`approval_rules`) | Rule model redesign and migration |
 | 10 | Purchase order changes after issue (amend, revision number, partial cancel) | PO lines are written once in `src/lib/services/p2p/purchase-orders.ts` | Interacts with budget reservations and matching; large |
-| 11 | Returns to supplier and credit notes | receipts and invoices are positive only; no credit note code | Needs negative documents through matching and budgets |
+| 11 | Returns to supplier and credit notes | Credit notes built: `src/domain/credit-note.ts`, `createCreditNote` in `src/lib/services/p2p/invoices.ts`, `drizzle/0027_invoice_credit_notes.sql`. Left: no returns to supplier, no QuickBooks vendor credit (`src/lib/integrations/qbo-connector.ts`), no price-only rebate on order goods, no reject or void | Returns need their own documents on the receipt side |
 | 12 | Delivery details: ship-to address, needed-by date, late-delivery alert | no such column on requisitions or purchase orders | Migration, forms and PO PDF; medium, no blocker, lost on priority |
 | 13 | Item catalog and supplier price lists | no catalog table | Depends on categories and contracts settling first |
 | 14 | Contract to PO link and spend against contract value | purchase orders carry no contract reference | Medium; follows the catalog decision |
@@ -132,12 +135,12 @@ What a small procurement team still lacks, checked against the code on the Decem
 | 25 | A `hexprocure` gate in `~/bin/ship` (`mac-ci`) | `~/bin/ship` has no case for this repo | Founder tooling outside the repo; only needed if the founder picks `mac-ci` as the gate |
 | 26 | Stock and inventory | none | Outside procure-to-pay; no plan |
 | 27 | Supplier portal, e-signature, auctions | stated out of scope in the functional spec | Unchanged |
-| 28 | Role check on invoice creation | `POST /api/v1/invoices` runs `getActor` only; a REQUESTER session can create an invoice (`src/lib/services/p2p/invoices.ts`). Pre-existing | Decide whether entry is FINANCE and ADMIN only; separate task |
-| 29 | Match versus approve race | `matchInvoiceById` reads the invoice without a row lock and updates on `id` only, so a match in flight during an approve could leave a PAID invoice in a non-APPROVED status. Inferred from the code, not reproduced | Needs a row lock or a conditional update; separate fix |
+| 28 | Role check on invoice creation | Built: `createInvoice` requires FINANCE or ADMIN (`src/lib/services/p2p/invoices.ts`) | Nothing left in this row |
+| 29 | Match versus approve race | Fixed: `writeMatchResult` updates only an invoice that is not `APPROVED` (`src/lib/services/p2p/invoices.ts`) | Nothing left in this row |
 | 30 | int4 products in read queries | requisition and purchase order read queries multiply quantity by price in `int4` (`src/lib/services/reads.ts`); the invoice reads use a bigint cast | Overflow needs a very large line; depends on the create guards |
-| 31 | One definition of the billing net rule | the rule (`amount_minor` counts on SERVICE lines only) is written twice in SQL and twice in TypeScript; a test pins them equal | Refactor when the next change touches it |
+| 31 | One definition of the billing net rule | Built: `BILLING_NET` (`src/lib/services/p2p/shared.ts`) and `billingNetMinor` (`src/domain/invoice-tax.ts`). Left: `src/domain/matching.ts` and the prior-invoiced sum in `invoices.ts` still compute it inline | Refactor when the next change touches it |
 | 32 | IPv6 rate-limit key without Redis | without `REDIS_URL` the per-client limit keys on the raw address, so an IPv6 client can rotate addresses inside one /64 (login behaves the same) | Set `REDIS_URL`; the reset mail cap per user does not depend on it |
-| 33 | `legacy:full` API tokens | tokens created before migration 0014 pass the null-scope routes that do not refuse tokens in code (`tokenAllows` in `src/domain/scopes.ts` returns true for `legacy:full` first), including invoice approve and revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms and payment refuse every token | Revoke and re-issue old tokens with explicit scopes; a code change is a separate task |
+| 33 | `legacy:full` API tokens | tokens created before migration 0014 pass the null-scope routes that do not refuse tokens in code (`tokenAllows` in `src/domain/scopes.ts` returns true for `legacy:full` first), including revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms, payments and invoice approval refuse every token | Revoke and re-issue old tokens with explicit scopes; a code change is a separate task |
 
 ## Provider and model
 

@@ -7,6 +7,9 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 ### Added
 
+- **Invoices without a purchase order**: `POST /api/v1/invoices` without `purchaseOrderId` takes `currency`, `issueDate` and, per line, `description` and `costCenterId`. The invoice goes through the approval bands of its currency; the last step consumes the cost center budget of the issue month. Invoices now carry their own `currency`. Migration `0026_invoice_without_po`: stop the app, migrate, start the new build (see `docs/deployment.md`).
+- **Credit notes**: `kind: "CREDIT_NOTE"` with `creditedInvoiceId` on `POST /api/v1/invoices`, matched with the new `OVER_CREDITED` exception and approved in one step. Invoice reads add `kind`, `creditedInvoiceId`, `creditedInvoiceNumber`, and the detail adds `creditedMinor` and `openMinor`. New event `CREDIT_NOTE_APPROVED` (CSV and webhook; not QuickBooks). Migration `0027_invoice_credit_notes`.
+- The CSV export gains a last column, `credited_invoice`, and a record type `CREDIT_NOTE_HEADER` with positive amounts. A `PO_CREATED` or `INVOICE_APPROVED` file started before the deploy keeps the old header for that day, while new rows carry one more cell.
 - **User administration**: `GET/POST /api/v1/users`, `PATCH /api/v1/users/:id` and an ADMIN page at `/admin/users` to add a user, change a role or name, and deactivate or reactivate. A role change or a deactivation revokes the user's sessions; a deactivated user cannot sign in and their API tokens stop working. The last active ADMIN cannot be demoted or deactivated. Migration `0022_user_deactivated_at`.
 - **Accruals report**: received not invoiced and open commitment per supplier or cost center and currency, as `GET /api/v1/analytics/accruals` and an Accruals tab on the Analytics page (FINANCE and ADMIN). Read-only, no migration.
 - **Redis rate limiting**: set `REDIS_URL` and every app node shares one budget for login, API read and API write limits. Without it nothing changes. If Redis is unreachable each node falls back to its own memory limits. Design in `docs/rate-limiting.md`; operator notes in `docs/deployment.md`, "Running more than one app instance".
@@ -20,12 +23,19 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 ### Changed
 
+- Creating an invoice needs the FINANCE or ADMIN role. This affects REQUESTER and MANAGER sessions, and tokens owned by such users.
+- Approving an invoice refuses every API token, `legacy:full` included.
+- Purchase order line `amountInvoicedMinor` in the API and MCP reads is now net of approved credit notes: 0 on goods lines, the billing net on service lines. `quantityInvoiced` is net of approved credit notes too.
+- A credit note frees order quantity only when it is `APPROVED`.
+- `GET /api/v1/invoices` also lists credit notes, with a positive `totalMinor`; their `paymentStatus` is null. `purchaseOrderId` can be null there and in the `INVOICE_APPROVED` payload.
 - The request guard (session check, CSRF origin, rate limit) moved from `src/middleware.ts` to `src/proxy.ts`, the Next.js 16 name. It runs on the Node runtime and awaits the limiter.
 - Docs: the dispatch timer does register connectors and the CSV connector writes files; older text said otherwise.
 - CI job `docker` now runs the built image against a Redis service and asserts the 429 from the shared limiter (`scripts/ci-redis-smoke.sh`). Before, it built the app image without running it.
 
 ### Fixed
 
+- A match that runs at the same moment as an approve can no longer overwrite the `APPROVED` status.
+- Test suite: the demo-seed teardown waits for its database connections to close before it drops the scratch database.
 - Dispatching the integration outbox and generating recurring requisitions are safe on several app nodes: each takes a Postgres advisory lock, so two nodes no longer drain the outbox at the same moment, and an overlapping recurring run creates no second draft for the same due template. `DispatchResult` gains `busy`. Delivery stays at least once per connector. Set `idle_in_transaction_session_timeout` above the longest dispatch run; see `docs/deployment.md`.
 - List, detail, approve payload, spend analytics and accruals now use one net basis for invoice totals (`amount_minor` counts on SERVICE lines only).
 - Recurring order generation skips a template whose requester is deactivated and lists it in `skipped`; it no longer creates drafts for that user. The template stays active with its run date unchanged. After the requester is reactivated, each run creates one draft and advances the date one cadence step until the date passes today, so one draft per missed period. Creating a template for a deactivated requester is refused.
