@@ -9,6 +9,9 @@ interface CreateInvoiceBody {
   purchaseOrderId?: string;
   number?: string;
   statedTaxMinor?: number | null;
+  issueDate?: string | null;
+  dueDate?: string | null;
+  paymentTermsDays?: number | null;
   lines?: {
     poLineId?: string;
     quantity?: number;
@@ -41,6 +44,9 @@ export async function POST(request: Request) {
           purchaseOrderId: body.purchaseOrderId,
           number: body.number,
           statedTaxMinor: body.statedTaxMinor,
+          issueDate: body.issueDate,
+          dueDate: body.dueDate,
+          paymentTermsDays: body.paymentTermsDays,
           lines: body.lines.map((l) => ({
             poLineId: l?.poLineId,
             quantity: l?.quantity,

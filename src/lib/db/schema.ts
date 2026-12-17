@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { categories } from "./schema/categories";
 
@@ -30,6 +30,8 @@ export const invoiceStatus = pgEnum("invoice_status", [
   "EXCEPTION",
   "APPROVED",
 ]);
+
+export const invoicePaymentStatus = pgEnum("invoice_payment_status", ["UNPAID", "PAID"]);
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -222,6 +224,13 @@ export const invoices = pgTable(
     exceptions: jsonb("exceptions").$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
     /** Tax total as printed on the supplier invoice. null: not stated. */
     statedTaxMinor: integer("stated_tax_minor"),
+    /** Dates are ISO calendar dates, not timestamps. All null until someone sets them. */
+    issueDate: date("issue_date", { mode: "string" }),
+    dueDate: date("due_date", { mode: "string" }),
+    paymentTermsDays: integer("payment_terms_days"),
+    /** A second column beside status: status is the matching state machine. Overdue is derived, never stored. */
+    paymentStatus: invoicePaymentStatus("payment_status").notNull().default("UNPAID"),
+    paidOn: date("paid_on", { mode: "string" }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -229,6 +238,8 @@ export const invoices = pgTable(
   (t) => [
     uniqueIndex("invoice_supplier_number_uq").on(t.supplierId, t.number),
     check("invoices_stated_tax_minor_check", sql`${t.statedTaxMinor} >= 0`),
+    check("invoices_payment_terms_days_check", sql`${t.paymentTermsDays} >= 0 AND ${t.paymentTermsDays} <= 365`),
+    check("invoices_paid_on_check", sql`(${t.paymentStatus} = 'PAID') = (${t.paidOn} IS NOT NULL)`),
   ],
 );
 
@@ -442,3 +453,4 @@ export const llmUsage = pgTable("llm_usage", {
 
 export * from "./schema/sourcing";
 export * from "./schema/contracts";
+export * from "./schema/auth-tokens";

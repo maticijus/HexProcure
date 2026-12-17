@@ -52,6 +52,9 @@ describe("requiredScope", () => {
   it.each([
     ["POST", "/approvals/abc/decide"],
     ["POST", "/invoices/abc/approve"],
+    ["PATCH", "/invoices/abc"],
+    ["POST", "/invoices/abc/payment"],
+    ["DELETE", "/invoices/abc/payment"],
     ["POST", "/purchase-orders/abc/cancel"],
     ["PATCH", "/approval-rules/abc"],
     ["POST", "/budgets"],
@@ -162,5 +165,8 @@ describe("tokenAllows", () => {
   it("denies unmapped paths for scoped tokens", () => {
     expect(tokenAllows([...SCOPES], "POST", "/approvals/x/decide")).toBe(false);
     expect(tokenAllows([...SCOPES], "POST", "/invoices/x/approve")).toBe(false);
+    expect(tokenAllows([...SCOPES], "PATCH", "/invoices/x")).toBe(false);
+    expect(tokenAllows([...SCOPES], "POST", "/invoices/x/payment")).toBe(false);
+    expect(tokenAllows([...SCOPES], "DELETE", "/invoices/x/payment")).toBe(false);
   });
 });

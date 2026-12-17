@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { invoiceStatus, poStatus, requisitionStatus, rfqStatus } from "@/lib/db/schema";
 import { isUuid } from "@/lib/ids";
 import { invoiceTaxSummary } from "@/domain/invoice-tax";
+import { isInvoiceOverdue } from "@/domain/dates";
+import { todayIso } from "@/lib/timezone";
 import { DomainError } from "./p2p/shared";
 
 export const DEFAULT_LIMIT = 50;
@@ -251,16 +253,37 @@ export async function getPurchaseOrder(id: string) {
   };
 }
 
-export async function listInvoices(q: ListQuery) {
+/** Billing net of one invoice line (aliases il, pl): amount_minor counts on SERVICE lines only, as in the approve payload. */
+export const BILLING_NET = sql`CASE WHEN pl.kind = 'SERVICE'
+  THEN COALESCE(il.amount_minor::bigint, il.quantity::bigint * il.unit_price_minor)
+  ELSE il.quantity::bigint * il.unit_price_minor END`;
+
+const PAYMENT_COLUMNS = sql`i.issue_date::text AS issue_date, i.due_date::text AS due_date,
+             i.payment_terms_days, i.payment_status::text AS payment_status, i.paid_on::text AS paid_on`;
+
+function paymentFields(r: Row, today: string) {
+  const dueDate = (r.due_date as string | null) ?? null;
+  return {
+    issueDate: (r.issue_date as string | null) ?? null,
+    dueDate,
+    paymentTermsDays: r.payment_terms_days === null ? null : num(r.payment_terms_days),
+    paymentStatus: r.payment_status as string,
+    paidOn: (r.paid_on as string | null) ?? null,
+    overdue: isInvoiceOverdue({ status: r.status as string, paymentStatus: r.payment_status as string, dueDate }, today),
+  };
+}
+
+export async function listInvoices(q: ListQuery, today: string = todayIso()) {
   const rows = (
     await db.execute(sql`
       SELECT i.id, i.number, i.status, i.created_at, i.supplier_id, i.purchase_order_id, po.currency,
-             i.stated_tax_minor, s.name AS supplier,
-             COALESCE(SUM(COALESCE(il.amount_minor::bigint, il.quantity::bigint * il.unit_price_minor)), 0) AS total_minor
+             i.stated_tax_minor, s.name AS supplier, ${PAYMENT_COLUMNS},
+             COALESCE(SUM(${BILLING_NET}), 0) AS total_minor
       FROM invoices i
       JOIN purchase_orders po ON po.id = i.purchase_order_id
       LEFT JOIN suppliers s ON s.id = i.supplier_id
       LEFT JOIN invoice_lines il ON il.invoice_id = i.id
+      LEFT JOIN po_lines pl ON pl.id = il.po_line_id
       WHERE TRUE${eq("i.status::text", q.status)}
       GROUP BY i.id, s.name, po.currency
       ORDER BY i.created_at DESC, i.id
@@ -270,8 +293,9 @@ export async function listInvoices(q: ListQuery) {
   const taxLines = rows.length
     ? ((
         await db.execute(sql`
-          SELECT invoice_id, quantity, unit_price_minor, amount_minor, tax_rate_bps
-          FROM invoice_lines WHERE invoice_id IN (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)})`)
+          SELECT il.invoice_id, il.quantity, il.unit_price_minor, il.amount_minor, il.tax_rate_bps, pl.kind
+          FROM invoice_lines il LEFT JOIN po_lines pl ON pl.id = il.po_line_id
+          WHERE il.invoice_id IN (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)})`)
       ).rows as Row[])
     : [];
   return rows.map((r) => {
@@ -295,6 +319,7 @@ export async function listInvoices(q: ListQuery) {
       grossMinor: tax.grossMinor,
       statedTaxMinor: stated,
       taxDifferenceMinor: tax.differenceMinor,
+      ...paymentFields(r, today),
     };
   });
 }
@@ -302,15 +327,15 @@ export async function listInvoices(q: ListQuery) {
 const taxableLine = (l: Row) => ({
   quantity: num(l.quantity),
   unitPriceMinor: num(l.unit_price_minor),
-  amountMinor: l.amount_minor === null ? null : num(l.amount_minor),
+  amountMinor: l.kind !== "SERVICE" || l.amount_minor === null ? null : num(l.amount_minor),
   taxRateBps: l.tax_rate_bps === null ? null : num(l.tax_rate_bps),
 });
 
-export async function getInvoice(id: string) {
+export async function getInvoice(id: string, today: string = todayIso()) {
   const [h] = (
     await db.execute(sql`
       SELECT i.id, i.number, i.status, i.exceptions, i.created_at, i.purchase_order_id, i.supplier_id,
-             i.stated_tax_minor, po.currency, s.name AS supplier
+             i.stated_tax_minor, po.currency, s.name AS supplier, ${PAYMENT_COLUMNS}
       FROM invoices i
       JOIN purchase_orders po ON po.id = i.purchase_order_id
       JOIN suppliers s ON s.id = i.supplier_id
@@ -326,34 +351,35 @@ export async function getInvoice(id: string) {
   const stated = h.stated_tax_minor === null ? null : num(h.stated_tax_minor);
   const tax = invoiceTaxSummary(lines.map(taxableLine), h.currency as string, stated);
   const mapped = lines.map((l, i) => {
-    const { quantity, unitPriceMinor, amountMinor, taxRateBps } = taxableLine(l);
+    const { quantity, unitPriceMinor, amountMinor: billedAmountMinor, taxRateBps } = taxableLine(l);
     return {
-      id: l.id,
-      poLineId: l.po_line_id,
-      description: l.description,
-      kind: l.kind,
+      id: l.id as string,
+      poLineId: l.po_line_id as string | null,
+      description: l.description as string | null,
+      kind: l.kind as string | null,
       quantity,
       unitPriceMinor,
-      amountMinor,
-      lineTotalMinor: amountMinor ?? quantity * unitPriceMinor,
+      amountMinor: l.amount_minor === null ? null : num(l.amount_minor),
+      lineTotalMinor: billedAmountMinor ?? quantity * unitPriceMinor,
       taxRateBps: taxRateBps ?? null,
       lineTaxMinor: tax.lineTaxMinor[i],
     };
   });
   return {
-    id: h.id,
-    number: h.number,
-    status: h.status,
-    currency: h.currency,
+    id: h.id as string,
+    number: h.number as string,
+    status: h.status as string,
+    currency: h.currency as string,
     createdAt: h.created_at,
-    supplierId: h.supplier_id,
-    supplier: h.supplier,
-    purchaseOrderId: h.purchase_order_id,
+    supplierId: h.supplier_id as string,
+    supplier: h.supplier as string,
+    purchaseOrderId: h.purchase_order_id as string,
     totalMinor: mapped.reduce((sum, l) => sum + l.lineTotalMinor, 0),
     taxMinor: tax.taxMinor,
     grossMinor: tax.grossMinor,
     statedTaxMinor: stated,
     taxDifferenceMinor: tax.differenceMinor,
+    ...paymentFields(h, today),
     exceptions: h.exceptions,
     lines: mapped,
   };

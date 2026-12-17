@@ -8,3 +8,9 @@ export {
   approveInvoice,
   type CreateInvoiceInput,
 } from "./p2p/invoices";
+export {
+  setInvoiceTerms,
+  recordInvoicePayment,
+  revertInvoicePayment,
+  type InvoiceTermsInput,
+} from "./p2p/invoice-payment";

@@ -73,4 +73,7 @@ export const auditLog = {
   "auditEntity.rfq": "RFQ",
   "auditEntity.supplier": "Supplier",
   "auditEntity.user": "User",
+  "auditAction.PAYMENT_TERMS_SET": "Payment terms set",
+  "auditAction.PAYMENT_RECORDED": "Payment recorded",
+  "auditAction.PAYMENT_REVERTED": "Payment undone",
 } as const;

@@ -103,4 +103,6 @@ export const enums: Messages = {
   "auditEntity.rfq": "Call fer quotes",
   "auditEntity.supplier": "Merchant",
   "auditEntity.user": "Crewmate",
+  "status.UNPAID": "Unpaid",
+  "status.PAID": "Paid",
 };
