@@ -37,6 +37,14 @@ test("fiona approves an invoice, sets terms, marks it paid and reads the status 
   await fiona.getByRole("button", { name: "Save terms" }).click();
   await expect(fiona.getByTestId("due-date")).toHaveText("31 Dec 2026");
 
+  await fiona.getByLabel("Due date").fill("2027-01-15");
+  await fiona.getByRole("button", { name: "Save terms" }).click();
+  await expect(fiona.getByTestId("due-date")).toHaveText("15 Jan 2027");
+  await fiona.getByRole("button", { name: "Save terms" }).click();
+  await fiona.reload();
+  await expect(fiona.getByTestId("due-date")).toHaveText("15 Jan 2027");
+  await expect(fiona.getByTestId("terms-days")).toHaveText("30");
+
   await fiona.getByRole("button", { name: "Mark paid" }).click();
   await expect(fiona.getByTestId("payment-status")).toHaveText("PAID");
   await expect(fiona.getByTestId("paid-on")).not.toHaveText("Not set");
@@ -45,8 +53,8 @@ test("fiona approves an invoice, sets terms, marks it paid and reads the status 
   await fiona.goto("/invoices");
   await expect(fiona.getByRole("columnheader", { name: "Payment status" })).toBeVisible();
   const row = fiona.locator("tr", { hasText: NUMBER });
-  await expect(row.getByTestId("payment-status")).toContainText("PAID");
-  await expect(row.getByTestId("due-date")).toHaveText("31 Dec 2026");
+  await expect(row.getByTestId("payment-status")).toHaveText("PAID");
+  await expect(row.getByTestId("due-date")).toHaveText("15 Jan 2027");
 
   await fiona.goto(`/invoices/${invoiceId}`);
   await fiona.getByRole("button", { name: "Undo payment" }).click();
