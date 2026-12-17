@@ -17,13 +17,15 @@ interface Props {
   supplier: string;
   currency: string;
   prefill: CreditDraftLine[];
+  initial?: { number: string; issueDate: string; statedTax: string };
+  onSaved?: (id: string) => void;
 }
 
-export function CreditNoteForm({ creditedInvoiceId, creditedNumber, supplierId, supplier, currency, prefill }: Props) {
+export function CreditNoteForm({ creditedInvoiceId, creditedNumber, supplierId, supplier, currency, prefill, initial, onSaved }: Props) {
   const router = useRouter();
-  const [number, setNumber] = useState("");
-  const [issueDate, setIssueDate] = useState("");
-  const [statedTax, setStatedTax] = useState("");
+  const [number, setNumber] = useState(initial?.number ?? "");
+  const [issueDate, setIssueDate] = useState(initial?.issueDate ?? "");
+  const [statedTax, setStatedTax] = useState(initial?.statedTax ?? "");
   const [lines, setLines] = useState(prefill);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,6 +54,7 @@ export function CreditNoteForm({ creditedInvoiceId, creditedNumber, supplierId, 
       setError(result.message);
       return setBusy(false);
     }
+    if (onSaved) return onSaved(result.body.id);
     router.push(`/invoices/${result.body.id}`);
   }
 

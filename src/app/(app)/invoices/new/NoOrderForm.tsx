@@ -13,14 +13,35 @@ export interface Option { id: string; name: string }
 const LABEL = "block text-xs font-medium text-gray-700";
 const EMPTY_LINE: NoOrderDraftLine = { description: "", quantity: "1", unitPrice: "", taxRate: "", costCenterId: "" };
 
-export function NoOrderForm({ suppliers, costCenters }: { suppliers: Option[]; costCenters: Option[] }) {
+/** The values an imported e-invoice starts the form with. Cost centers are always left to the user. */
+export interface InitialNoOrder {
+  supplierId: string;
+  currency: string;
+  issueDate: string;
+  dueDate: string | null;
+  number: string;
+  statedTax: string;
+  lines: NoOrderDraftLine[];
+}
+
+interface Props {
+  suppliers: Option[];
+  costCenters: Option[];
+  initial?: InitialNoOrder;
+  onSaved?: (id: string) => void;
+}
+
+export function NoOrderForm({ suppliers, costCenters, initial, onSaved }: Props) {
   const router = useRouter();
-  const [supplierId, setSupplierId] = useState("");
-  const [currency, setCurrency] = useState("EUR");
-  const [issueDate, setIssueDate] = useState("");
-  const [number, setNumber] = useState("");
-  const [statedTax, setStatedTax] = useState("");
-  const [lines, setLines] = useState<(NoOrderDraftLine & { key: number })[]>([{ ...EMPTY_LINE, key: 0 }]);
+  const [supplierId, setSupplierId] = useState(initial?.supplierId ?? "");
+  const [currency, setCurrency] = useState(initial?.currency ?? "EUR");
+  const [issueDate, setIssueDate] = useState(initial?.issueDate ?? "");
+  const [number, setNumber] = useState(initial?.number ?? "");
+  const [statedTax, setStatedTax] = useState(initial?.statedTax ?? "");
+  const [lines, setLines] = useState<(NoOrderDraftLine & { key: number })[]>(() =>
+    // A draft without lines still starts with one empty line, which the required fields refuse to save.
+    (initial?.lines.length ? initial.lines : [EMPTY_LINE]).map((line, key) => ({ ...line, key })),
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -44,11 +65,14 @@ export function NoOrderForm({ suppliers, costCenters }: { suppliers: Option[]; c
       number,
       statedTaxMinor: statedTaxToMinor(statedTax, currency),
       lines: payload,
+      // The create refuses a due date before the issue date, and this form has no due date field.
+      ...(initial?.dueDate && initial.dueDate >= issueDate ? { dueDate: initial.dueDate } : {}),
     });
     if (!result.ok) {
       setError(result.message);
       return setBusy(false);
     }
+    if (onSaved) return onSaved(result.body.id);
     router.push(`/invoices/${result.body.id}`);
   }
 
