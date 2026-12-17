@@ -1,10 +1,12 @@
 import { getAuthSecret } from "@/lib/auth-secret";
 import { getRedisUrl } from "@/lib/api/redis-url";
 import { appTimeZone } from "@/lib/timezone";
+import { readS3Config } from "@/lib/storage/create-file-store";
 
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   getAuthSecret();
+  readS3Config(process.env);
   if (getRedisUrl() && process.env.TRUST_PROXY !== "true") {
     console.warn(
       "[rate-limit] REDIS_URL is set but TRUST_PROXY is not true: every client shares one rate-limit bucket across all nodes",

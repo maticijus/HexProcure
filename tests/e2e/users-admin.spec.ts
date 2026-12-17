@@ -28,3 +28,20 @@ test("admin creates a manager, the manager signs in, admin deactivates, the mana
   await expect(managerPage).toHaveURL(/\/login/);
   await managerContext.close();
 });
+
+test("a user without a password shows as invitation pending, and an invitation without mail setup says so", async ({ page }) => {
+  const email = `e2e-invited-${Date.now()}@hexprocure.dev`;
+  await login(page, "admin@hexprocure.dev");
+  await page.goto("/admin/users");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Name", { exact: true }).fill("E2E Invited");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Send invitation").check();
+  await page.getByRole("button", { name: "Create user" }).click();
+  await expect(page.getByText("the invitation was not sent: Mail is not configured")).toBeVisible();
+
+  const row = page.getByRole("row", { name: new RegExp(email) });
+  await expect(row).toContainText("Invitation pending");
+  await row.getByRole("button", { name: "Resend invitation" }).click();
+  await expect(row.getByText("Mail is not configured")).toBeVisible();
+});

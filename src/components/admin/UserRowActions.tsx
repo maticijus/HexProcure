@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { INPUT } from "@/components/ui";
-import { sendJson } from "@/lib/client-api";
+import { postJson, sendJson } from "@/lib/client-api";
 import { enumLabel, t } from "@/lib/i18n";
 import { USER_ROLES } from "./user-roles";
 
 interface Props {
-  user: { id: string; name: string; role: string; deactivated: boolean };
+  user: { id: string; name: string; role: string; deactivated: boolean; hasPassword: boolean };
   isSelf: boolean;
 }
 
@@ -16,6 +16,7 @@ interface Props {
 export function UserRowActions({ user, isSelf }: Props) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function patch(payload: Record<string, unknown>) {
     setError(null);
@@ -24,6 +25,15 @@ export function UserRowActions({ user, isSelf }: Props) {
     router.refresh();
   }
 
+  async function resend() {
+    setError(null);
+    setNotice(null);
+    const result = await postJson(`/api/v1/users/${user.id}/invitation`);
+    if (!result.ok) return setError(result.message);
+    setNotice(t("admin.users_invitation_sent"));
+  }
+
+  const pending = !user.hasPassword && !user.deactivated;
   return (
     <>
       <td className="px-5 py-3">
@@ -39,8 +49,15 @@ export function UserRowActions({ user, isSelf }: Props) {
           ))}
         </select>
       </td>
-      <td className="px-5 py-3">{user.deactivated ? t("admin.users_deactivated") : t("admin.users_active")}</td>
       <td className="px-5 py-3">
+        {user.deactivated ? t("admin.users_deactivated") : pending ? t("admin.users_invitation_pending") : t("admin.users_active")}
+      </td>
+      <td className="px-5 py-3">
+        {pending && (
+          <button type="button" onClick={resend} className="mr-3 text-[13px] font-semibold text-[var(--brand)] hover:underline">
+            {t("admin.users_resend_invitation")}
+          </button>
+        )}
         {!isSelf && (
           <button
             type="button"
@@ -50,6 +67,7 @@ export function UserRowActions({ user, isSelf }: Props) {
             {user.deactivated ? t("admin.users_reactivate") : t("admin.users_deactivate")}
           </button>
         )}
+        {notice && <span className="ml-2 text-xs text-green-700">{notice}</span>}
         {error && <span className="ml-2 text-xs text-red-600">{error}</span>}
       </td>
     </>

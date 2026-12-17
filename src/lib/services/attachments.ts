@@ -4,7 +4,8 @@ import { attachments, contracts, invoices, purchaseOrders, requisitions, users }
 import { CONTRACT_FULL_ROLES, canSeeContractTerms } from "@/domain/contracts";
 import { DomainError } from "./p2p";
 import { audit, type DbOrTx } from "./p2p/shared";
-import { LocalFileStore, type FileStore } from "@/lib/storage/file-store";
+import type { FileStore } from "@/lib/storage/file-store";
+import { createFileStoreFromEnv } from "@/lib/storage/create-file-store";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
@@ -21,10 +22,7 @@ export type AttachmentEntityType = "requisition" | "purchase_order" | "invoice" 
 let defaultStore: FileStore | null = null;
 
 function getDefaultStore(): FileStore {
-  if (!defaultStore) {
-    const dataDir = process.env.DATA_DIR ?? ".data/uploads";
-    defaultStore = new LocalFileStore(dataDir);
-  }
+  defaultStore ??= createFileStoreFromEnv();
   return defaultStore;
 }
 
@@ -217,5 +215,5 @@ export async function removeEntityAttachments(tx: DbOrTx, entityType: Attachment
 }
 
 export async function purgeStoredFiles(keys: string[], store: FileStore = getDefaultStore()): Promise<void> {
-  await Promise.all(keys.map((key) => store.delete(key).catch((e) => console.error("Stored file not removed", key, e))));
+  await Promise.all(keys.map((key) => store.delete(key).catch((e) => console.error("Stored file not removed", key, e instanceof Error ? e.name : "Error"))));
 }

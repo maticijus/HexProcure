@@ -13,16 +13,30 @@ export function UserCreateForm() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("REQUESTER");
   const [password, setPassword] = useState("");
+  const [invite, setInvite] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const result = await postJson("/api/v1/users", { name, email, role, password });
-    if (!result.ok) return setError(result.message);
+    const created = await postJson<{ id: string }>("/api/v1/users", {
+      name,
+      email,
+      role,
+      ...(invite || !password ? {} : { password }),
+    });
+    if (!created.ok) return setError(created.message);
+    if (invite) {
+      const sent = await postJson(`/api/v1/users/${created.body.id}/invitation`);
+      if (!sent.ok) {
+        router.refresh();
+        return setError(t("admin.users_invite_failed", { reason: sent.message }));
+      }
+    }
     setName("");
     setEmail("");
     setPassword("");
+    setInvite(false);
     router.refresh();
   }
 
@@ -48,9 +62,22 @@ export function UserCreateForm() {
         </label>
         <label className="block text-xs font-medium text-gray-700">
           {t("admin.users_password")}
-          <input required type="password" minLength={8} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
+          <input
+            type="password"
+            minLength={8}
+            maxLength={200}
+            autoComplete="new-password"
+            disabled={invite}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className={INPUT}
+          />
         </label>
       </div>
+      <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+        <input type="checkbox" checked={invite} onChange={(e) => setInvite(e.target.checked)} />
+        {t("admin.users_send_invitation")}
+      </label>
       <p className="text-xs text-gray-500">{t("admin.users_password_hint")}</p>
       {error && <ErrorNote message={error} />}
       <button type="submit" className={BTN_PRIMARY}>{t("admin.users_create")}</button>

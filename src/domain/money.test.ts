@@ -127,3 +127,38 @@ describe("parseMajorAmount", () => {
     bad("99999999999999999999", "EUR", "range");
   });
 });
+
+describe("Money.taxAt", () => {
+  const tax = (amount: number, bps: number) => Money.of(amount, "EUR").taxAt(bps).amount;
+
+  it("tax of 19 percent on 9999 is 1900", () => {
+    expect(tax(9999, 1900)).toBe(1900);
+  });
+
+  it("rounds a half away from zero", () => {
+    expect(tax(5, 1000)).toBe(1);
+    expect(tax(-5, 1000)).toBe(-1);
+    expect(tax(4, 1000)).toBe(0);
+    expect(tax(15, 1000)).toBe(2);
+  });
+
+  it("keeps the currency and gives 0 for a zero rate or zero net", () => {
+    expect(Money.of(1000, "czk").taxAt(0)).toEqual(Money.of(0, "CZK"));
+    expect(tax(0, 2100)).toBe(0);
+    expect(Object.is(tax(-4, 1000), 0)).toBe(true);
+  });
+
+  it("accepts the rate bounds 0 and 10000", () => {
+    expect(tax(1234, 10000)).toBe(1234);
+  });
+
+  it("rejects a rate that is not an integer from 0 to 10000", () => {
+    for (const bad of [-1, 10001, 19.5, NaN, Infinity]) {
+      expect(() => Money.of(100, "EUR").taxAt(bad)).toThrow(/rate/i);
+    }
+  });
+
+  it("rejects an amount whose product leaves the safe integer range", () => {
+    expect(() => Money.of(Number.MAX_SAFE_INTEGER, "EUR").taxAt(10000)).toThrow(/range/i);
+  });
+});

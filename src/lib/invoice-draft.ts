@@ -1,4 +1,6 @@
 import type { ProposedInvoiceLine } from "@/domain/invoice-lines";
+import { parsePercentToBps } from "@/domain/invoice-tax";
+import { parseMajorAmount } from "@/domain/money";
 import { t } from "@/lib/i18n";
 
 export interface PoLineOption {
@@ -15,6 +17,8 @@ export interface DraftLine {
   kind: "GOODS" | "SERVICE";
   quantity: string;
   unitPrice: string;
+  /** Tax rate as typed, in percent ("19", "7.5"). Blank or missing: unknown. */
+  taxRate?: string;
 }
 
 export interface InvoicePayloadLine {
@@ -22,6 +26,7 @@ export interface InvoicePayloadLine {
   quantity: number;
   unitPriceMinor: number;
   amountMinor?: number;
+  taxRateBps?: number;
 }
 
 function fractionDigits(currency: string): number {
@@ -66,14 +71,37 @@ export function unmatchedNote(lines: DraftLine[], proposed: ProposedInvoiceLine[
   return count === 0 ? null : t(count === 1 ? "invoices.lines_not_found_one" : "invoices.lines_not_found_other", { count });
 }
 
+const invoiced = (l: DraftLine) => Number(l.quantity) > 0;
+const typedRate = (l: DraftLine) => (l.taxRate ?? "").trim();
+
 export function toInvoicePayload(lines: DraftLine[], currency: string): InvoicePayloadLine[] {
-  return lines
-    .filter((l) => Number(l.quantity) > 0)
-    .map((l) => {
-      const unitPriceMinor = toMinor(l.unitPrice, currency);
-      const quantity = Number(l.quantity);
-      return l.kind === "SERVICE"
-        ? { poLineId: l.poLineId, quantity, unitPriceMinor, amountMinor: unitPriceMinor }
-        : { poLineId: l.poLineId, quantity, unitPriceMinor };
-    });
+  return lines.filter(invoiced).map((l) => {
+    const unitPriceMinor = toMinor(l.unitPrice, currency);
+    const quantity = Number(l.quantity);
+    const rate = parsePercentToBps(typedRate(l));
+    return {
+      poLineId: l.poLineId,
+      quantity,
+      unitPriceMinor,
+      ...(l.kind === "SERVICE" ? { amountMinor: unitPriceMinor } : {}),
+      ...(rate.ok ? { taxRateBps: rate.bps } : {}),
+    };
+  });
+}
+
+/** The stated tax total as typed to minor units; blank is unknown (null). Call taxInputProblem first. */
+export function statedTaxToMinor(input: string, currency: string): number | null {
+  if (input.trim() === "") return null;
+  const parsed = parseMajorAmount(input, currency, { allowZero: true });
+  return parsed.ok ? parsed.minor : null;
+}
+
+/** First problem in the typed tax fields, as text for the user, or null. */
+export function taxInputProblem(lines: DraftLine[], statedTax: string, currency: string): string | null {
+  const badRate = lines.some((l) => invoiced(l) && typedRate(l) !== "" && !parsePercentToBps(typedRate(l)).ok);
+  if (badRate) return t("invoices.tax_rate_problem");
+  if (statedTax.trim() !== "" && !parseMajorAmount(statedTax, currency, { allowZero: true }).ok) {
+    return t("invoices.stated_tax_problem");
+  }
+  return null;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { t } from "@/lib/i18n";
@@ -75,6 +76,9 @@ export default function LoginPage() {
           >
             {busy ? t("login.signing_in") : t("login.sign_in")}
           </button>
+          <p className="text-center">
+            <Link href="/forgot-password" className="text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("login.forgot_password")}</Link>
+          </p>
         </form>
       </div>
     </main>

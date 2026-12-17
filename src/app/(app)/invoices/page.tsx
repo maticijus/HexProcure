@@ -1,8 +1,11 @@
 import { sql } from "drizzle-orm";
 import Link from "next/link";
 import { StatusPill, BTN_SECONDARY, TABLE_HEAD, PageHeader } from "@/components/ui";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
+import { isInvoiceOverdue } from "@/domain/dates";
 import { db } from "@/lib/db";
+import { BILLING_NET } from "@/lib/services/reads";
+import { todayIso } from "@/lib/timezone";
 import { getCurrentUser } from "@/lib/session";
 import { t } from "@/lib/i18n";
 
@@ -14,14 +17,17 @@ export default async function InvoicesPage() {
   const rows = (
     await db.execute(sql`
       SELECT i.id, i.number, i.status, po.currency, s.name AS supplier, i.supplier_id,
-             COALESCE(SUM(il.quantity * il.unit_price_minor),0) AS total_minor
+             i.due_date::text AS due_date, i.payment_status::text AS payment_status,
+             COALESCE(SUM(${BILLING_NET}),0) AS total_minor
       FROM invoices i
       JOIN purchase_orders po ON po.id = i.purchase_order_id
       LEFT JOIN suppliers s ON s.id = i.supplier_id
       LEFT JOIN invoice_lines il ON il.invoice_id = i.id
+      LEFT JOIN po_lines pl ON pl.id = il.po_line_id
       GROUP BY i.id, s.name, po.currency ORDER BY i.created_at DESC
     `)
-  ).rows as { id: string; number: string; status: string; currency: string; supplier: string; supplier_id: string; total_minor: string }[];
+  ).rows as { id: string; number: string; status: string; currency: string; supplier: string; supplier_id: string; total_minor: string; due_date: string | null; payment_status: string }[];
+  const today = todayIso();
 
   return (
     <div>
@@ -41,6 +47,8 @@ export default async function InvoicesPage() {
               <th className="px-5 py-3">{t("common.supplier")}</th>
               <th className="px-5 py-3">{t("common.total")}</th>
               <th className="px-5 py-3">{t("common.status")}</th>
+              <th className="px-5 py-3">{t("invoices.due_date")}</th>
+              <th className="px-5 py-3">{t("invoices.payment_status")}</th>
             </tr>
           </thead>
           <tbody>
@@ -56,10 +64,17 @@ export default async function InvoicesPage() {
                 <td className="px-5 py-3">
                   <StatusPill status={r.status} />
                 </td>
+                <td className="px-5 py-3" data-testid="due-date">{r.due_date === null ? "-" : formatDate(r.due_date)}</td>
+                <td className="px-5 py-3" data-testid="payment-status">
+                  <StatusPill status={r.payment_status} />
+                  {isInvoiceOverdue({ status: r.status, paymentStatus: r.payment_status, dueDate: r.due_date }, today) && (
+                    <span className="ml-2 text-xs text-red-700">{t("invoices.overdue")}</span>
+                  )}
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (
-              <tr><td colSpan={4} className="px-5 py-8 text-center text-gray-400">{t("invoices.no_invoices_yet")}</td></tr>
+              <tr><td colSpan={6} className="px-5 py-8 text-center text-gray-400">{t("invoices.no_invoices_yet")}</td></tr>
             )}
           </tbody>
         </table>

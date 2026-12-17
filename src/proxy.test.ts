@@ -53,6 +53,28 @@ describe("middleware API rate limits", () => {
   });
 });
 
+describe("public password reset and invitation routes", () => {
+  const anon = (path: string, method = "POST") =>
+    proxy(new NextRequest(`https://procure.example.com${path}`, { method, headers: { host: "procure.example.com", origin: "https://procure.example.com", "x-real-ip": "3.3.3.3" } }));
+
+  it("the 11th auth request in a minute from one client gets 429", async () => {
+    for (let i = 0; i < 10; i++) expect((await anon("/api/v1/auth/password-reset")).status).toBe(200);
+    expect((await anon("/api/v1/auth/password-reset")).status).toBe(429);
+    // every public auth route draws on the same per-client auth budget
+    expect((await anon("/api/v1/auth/password-reset/confirm")).status).toBe(429);
+  });
+
+  it("lets a signed-out visitor reach the three pages and the two public API routes", async () => {
+    for (const path of ["/forgot-password", "/reset-password", "/accept-invite"]) expect((await anon(path, "GET")).status, path).toBe(200);
+    expect((await anon("/api/v1/auth/invitations/accept")).status).toBe(200);
+    expect((await anon("/api/v1/auth/password-reset/confirm")).status).toBe(200);
+  });
+
+  it("keeps the invitation sender behind a session", async () => {
+    expect((await anon("/api/v1/users/6b0e8c3e-1d5a-4a57-9a8a-3f5f1d2b7c11/invitation")).status).toBe(403);
+  });
+});
+
 describe("bearer tokens", () => {
   const bare = (path: string, authorization?: string) =>
     proxy(

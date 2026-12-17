@@ -17,6 +17,8 @@ const COLUMNS = [
   "issued_on",
   "invoice_number",
   "purchase_order",
+  "tax_minor",
+  "gross_minor",
 ] as const;
 
 function escapeCell(value: string | number | undefined | null): string {
@@ -26,7 +28,7 @@ function escapeCell(value: string | number | undefined | null): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-type Row = Partial<Record<(typeof COLUMNS)[number], string | number | undefined>>;
+type Row = Partial<Record<(typeof COLUMNS)[number], string | number | undefined | null>>;
 
 export function eventToCsvRows(event: IntegrationEvent): Row[] {
   return rowsFor(event).map((row) => ({ ...row, event_id: event.id }));
@@ -76,6 +78,8 @@ function invoiceRows(p: Record<string, unknown>): Row[] {
       currency: p.currency as string,
       total_minor: String(p.totalMinor),
       purchase_order: p.purchaseOrderId as string,
+      tax_minor: p.taxMinor as number | null | undefined,
+      gross_minor: p.grossMinor as number | null | undefined,
     },
   ];
 }

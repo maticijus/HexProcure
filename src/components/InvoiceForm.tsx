@@ -6,7 +6,7 @@ import { ErrorNote, BTN_PRIMARY } from "@/components/ui";
 import { INPUT } from "@/components/RequisitionLineFields";
 import { invoiceFileProblem, invoiceFileProblemText } from "@/lib/invoice-upload";
 import { postJson } from "@/lib/client-api";
-import { applyExtracted, prefillLines, toInvoicePayload, unmatchedNote, type DraftLine, type PoLineOption } from "@/lib/invoice-draft";
+import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, toInvoicePayload, unmatchedNote, type DraftLine, type PoLineOption } from "@/lib/invoice-draft";
 import type { ProposedInvoiceLine } from "@/domain/invoice-lines";
 import { t } from "@/lib/i18n";
 
@@ -35,6 +35,7 @@ export function InvoiceForm({ pos }: { pos: PoOption[] }) {
   const router = useRouter();
   const [po, setPo] = useState<PoOption | null>(null);
   const [number, setNumber] = useState("");
+  const [statedTax, setStatedTax] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -74,12 +75,15 @@ export function InvoiceForm({ pos }: { pos: PoOption[] }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!po) return;
+    const taxProblem = taxInputProblem(lines, statedTax, po.currency);
+    if (taxProblem) return setError(taxProblem);
     setBusy(true);
     setError(null);
     const result = await postJson<{ id: string }>("/api/v1/invoices", {
       supplierId: po.supplierId,
       purchaseOrderId: po.id,
       number,
+      statedTaxMinor: statedTaxToMinor(statedTax, po.currency),
       lines: toInvoicePayload(lines, po.currency),
     });
     if (!result.ok) {
@@ -106,6 +110,10 @@ export function InvoiceForm({ pos }: { pos: PoOption[] }) {
         <input required value={number} onChange={(e) => setNumber(e.target.value)} className={INPUT} />
       </label>
       <label className={LABEL}>
+        {t("invoices.stated_tax_total")}
+        <input inputMode="decimal" value={statedTax} onChange={(e) => setStatedTax(e.target.value)} className={INPUT} />
+      </label>
+      <label className={LABEL}>
         {t("invoices.invoice_file_optional_fills_the")}
         <input type="file" accept="application/pdf,image/*" onChange={(e) => onFile(e.target.files?.[0])} className={INPUT} />
       </label>
@@ -126,6 +134,10 @@ export function InvoiceForm({ pos }: { pos: PoOption[] }) {
           <label className={LABEL}>
             {l.kind === "SERVICE" ? t("invoices.amount") : t("invoices.unit_price")}
             <input type="number" step="0.01" min="0" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} className={INPUT} />
+          </label>
+          <label className={LABEL}>
+            {t("invoices.tax_rate_percent")}
+            <input inputMode="decimal" value={l.taxRate ?? ""} onChange={(e) => setLine(i, { taxRate: e.target.value })} className={INPUT} />
           </label>
         </fieldset>
       ))}

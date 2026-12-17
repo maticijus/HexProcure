@@ -24,6 +24,9 @@ export const auditLog = {
   "audit_log.unknown_user": "Unknown user",
   "auditAction.API_TOKEN_CREATED": "Agent token created",
   "auditAction.API_TOKEN_REVOKED": "Token revoked",
+  "auditAction.USER_INVITED": "User invited",
+  "auditAction.INVITATION_ACCEPTED": "Invitation accepted",
+  "auditAction.PASSWORD_RESET_COMPLETED": "Password reset",
   "auditAction.CREATED": "Created",
   "auditAction.UPDATED": "Updated",
   "auditAction.ARCHIVED": "Archived",
@@ -70,4 +73,7 @@ export const auditLog = {
   "auditEntity.rfq": "RFQ",
   "auditEntity.supplier": "Supplier",
   "auditEntity.user": "User",
+  "auditAction.PAYMENT_TERMS_SET": "Payment terms set",
+  "auditAction.PAYMENT_RECORDED": "Payment recorded",
+  "auditAction.PAYMENT_REVERTED": "Payment undone",
 } as const;

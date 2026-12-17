@@ -162,6 +162,27 @@
       "when": 1797374944124,
       "tag": "0022_user_deactivated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797494810202,
+      "tag": "0023_invoice_tax",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797494870202,
+      "tag": "0024_auth_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797498742470,
+      "tag": "0025_invoice_payment",
+      "breakpoints": true
     }
   ]
 }

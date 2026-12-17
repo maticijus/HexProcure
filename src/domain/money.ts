@@ -50,6 +50,18 @@ export class Money {
     return Money.of(this.amount * quantity, this.currency);
   }
 
+  /** Tax on this net amount: net times rate divided by 10000, rounded half away from zero to the minor
+   *  unit, in integer arithmetic. The rate is in basis points (1900 is 19 percent). */
+  taxAt(rateBps: number): Money {
+    if (!Number.isInteger(rateBps) || rateBps < 0 || rateBps > 10_000) {
+      throw new Error("Tax rate must be a whole number of basis points from 0 to 10000");
+    }
+    const scaled = Math.abs(this.amount) * rateBps + 5_000;
+    if (!Number.isSafeInteger(scaled)) throw new Error("Amount is out of range for a tax calculation");
+    const tax = Math.floor(scaled / 10_000);
+    return Money.of(this.amount < 0 && tax > 0 ? -tax : tax, this.currency);
+  }
+
   equals(other: Money): boolean {
     return this.amount === other.amount && this.currency === other.currency;
   }
