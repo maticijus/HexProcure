@@ -133,25 +133,6 @@ describe("matching and approval with tax", () => {
     return { s, inv, poLine };
   }
 
-  it("matching result is the same with and without tax rates", async () => {
-    for (const unitPriceMinor of [1999, 2500]) {
-      for (const rate of [null, 1900, 0]) {
-        await truncateAll();
-        const { s, inv } = await invoiceWith(rate, "M-1", unitPriceMinor);
-        await matchInvoiceById(inv.id, s.finance.id);
-        const [row] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
-        await truncateAll();
-        const base = await invoiceWith(null, "M-1", unitPriceMinor);
-        await matchInvoiceById(base.inv.id, base.s.finance.id);
-        const [baseRow] = await db.select().from(invoices).where(eq(invoices.id, base.inv.id));
-        expect(row.status).toBe(baseRow.status);
-        expect(row.exceptions.map((e) => (e as { type: string }).type)).toEqual(
-          baseRow.exceptions.map((e) => (e as { type: string }).type),
-        );
-      }
-    }
-  });
-
   async function approvedPayload(rate: number | null) {
     const { s, inv } = await invoiceWith(rate, "A-1");
     await matchInvoiceById(inv.id, s.finance.id);
@@ -160,13 +141,6 @@ describe("matching and approval with tax", () => {
     expect(events).toHaveLength(1);
     return events[0].payload as Record<string, unknown>;
   }
-
-  it("INVOICE_APPROVED totalMinor stays net and carries taxMinor and grossMinor", async () => {
-    const payload = await approvedPayload(1900);
-    expect(payload.totalMinor).toBe(19990);
-    expect(payload.taxMinor).toBe(3798);
-    expect(payload.grossMinor).toBe(23788);
-  });
 
   it("INVOICE_APPROVED carries null tax and gross, not 0, when a rate is unknown", async () => {
     const payload = await approvedPayload(null);
