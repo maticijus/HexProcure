@@ -1,9 +1,9 @@
 import { NoAccess, userWithRole } from "@/components/admin/AdminFrame";
+import { UserCreateForm } from "@/components/admin/UserCreateForm";
+import { UserRowActions } from "@/components/admin/UserRowActions";
 import { Card, TABLE_HEAD, PageHeader } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { listUsers } from "@/lib/services/users";
-import { UserCreateForm } from "./UserCreateForm";
-import { UserRowActions } from "./UserRowActions";
 
 export const dynamic = "force-dynamic";
 
