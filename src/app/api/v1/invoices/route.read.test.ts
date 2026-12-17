@@ -3,6 +3,8 @@ import { pool } from "@/lib/db";
 import { truncateAll } from "@/lib/testing/seed";
 import { seedReadFixture } from "@/lib/testing/read-fixture";
 import { legacyToken } from "@/lib/testing/tokens";
+import { SESSION_COOKIE } from "@/lib/auth";
+import { startSession } from "@/lib/services/sessions";
 import { GET as list, POST as create } from "./route";
 import { GET as detail } from "./[id]/route";
 
@@ -93,5 +95,31 @@ describe("tax fields on /api/v1/invoices", () => {
     expect((await post(f, { lines: [{ ...line, taxRateBps: 12.5 }] })).status).toBe(400);
     expect((await post(f, { statedTaxMinor: -1, lines: [line] })).status).toBe(400);
     expect((await post(f, { statedTaxMinor: 2147483648, lines: [line] })).status).toBe(400);
+  });
+});
+
+describe("POST /api/v1/invoices without a purchase order", () => {
+  it("passes currency, description and cost center through and answers MATCHED", async () => {
+    const f = await seedReadFixture();
+    const token = await legacyToken(f.finance.id);
+    const send = async (auth: Record<string, string>, body: Record<string, unknown>) =>
+      create(new Request("http://x/i", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) }));
+    const body = {
+      supplierId: f.supplier.id,
+      currency: "EUR",
+      issueDate: `${f.yearMonth}-10`,
+      number: "NP-API",
+      lines: [{ description: "Audit", quantity: 1, unitPriceMinor: 900, costCenterId: f.cc.id }],
+    };
+
+    // Create-time dates are session only, so no token can enter such an invoice.
+    expect((await send({ authorization: `Bearer ${token.plaintext}` }, body)).status).toBe(403);
+
+    const res = await send({ cookie: `${SESSION_COOKIE}=${await startSession(f.finance.id)}` }, body);
+    expect(res.status).toBe(201);
+    const created = await res.json();
+    expect(created).toMatchObject({ status: "MATCHED", number: "NP-API" });
+    const d = await (await detail(new Request("http://x", { headers: f.auth }), ctx(created.id))).json();
+    expect(d).toMatchObject({ purchaseOrderId: null, currency: "EUR", lines: [{ description: "Audit", costCenterId: f.cc.id }] });
   });
 });
