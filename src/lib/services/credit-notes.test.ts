@@ -50,7 +50,7 @@ async function approveFully(invoiceId: string) {
 }
 
 /** 10 received at 1999, invoiced, matched and approved. */
-async function orderInvoice(taxRateBps: number | null = null) {
+async function orderInvoice(taxRateBps: number | null = null, service = false) {
   const s = await seedOrg();
   const req = await createRequisitionWithLine(s.requester.id, s.supplier.id, s.cc.id, 10, 1999);
   await submitRequisition(req.id, s.requester.id);
@@ -58,13 +58,18 @@ async function orderInvoice(taxRateBps: number | null = null) {
   await decideApproval(approval.id, s.manager.id, "approve");
   const po = await createPurchaseOrder(req.id, s.manager.id);
   const [poLine] = (await db.execute(sql`SELECT id FROM po_lines WHERE purchase_order_id = ${po.purchaseOrderId}`)).rows as { id: string }[];
-  await addReceipt(po.purchaseOrderId, [{ poLineId: poLine.id, quantityReceived: 10 }], s.requester.id);
+  if (service) await db.execute(sql`UPDATE po_lines SET kind = 'SERVICE' WHERE id = ${poLine.id}`);
+  await addReceipt(po.purchaseOrderId, [service ? { poLineId: poLine.id, accepted: true, quantityReceived: 0 } : { poLineId: poLine.id, quantityReceived: 10 }], s.requester.id);
   const invoice = await createInvoice(
     {
       supplierId: s.supplier.id,
       purchaseOrderId: po.purchaseOrderId,
       number: "INV-1",
-      lines: [{ poLineId: poLine.id, quantity: 10, unitPriceMinor: 1999, taxRateBps }],
+      lines: [
+        service
+          ? { poLineId: poLine.id, quantity: 1, unitPriceMinor: 19_990, amountMinor: 19_990, taxRateBps }
+          : { poLineId: poLine.id, quantity: 10, unitPriceMinor: 1999, taxRateBps },
+      ],
     },
     s.finance.id,
   );
@@ -364,6 +369,25 @@ describe("what the other readers see", () => {
     await matchInvoiceById(note.id, s.finance.id);
     expect((await getPurchaseOrder(orderId)).lines[0].quantityInvoiced).toBe(10);
     expect((await matchInvoiceById(early.id, s.finance.id)).status).toBe("MATCHED");
+  });
+
+  it("the order line shows invoiced quantity and amount net of credit notes, never raised by one", async () => {
+    for (const service of [false, true]) {
+      await truncateAll();
+      const { s, orderId, poLineId, invoice } = await orderInvoice(null, service);
+      const invoiced = async () => {
+        const [line] = (await getPurchaseOrder(orderId)).lines;
+        return [line.quantityInvoiced, line.amountInvoicedMinor];
+      };
+      // A goods line shows its quantity, a service line its amount.
+      const shown = service ? 1 : 0;
+      expect((await invoiced())[shown]).toBe(service ? 19_990 : 10);
+      // Without amountMinor a service credit bills at quantity times unit price, as in every other reader.
+      const note = await credit(s, invoice.id, [{ poLineId, quantity: service ? 1 : 2, unitPriceMinor: service ? 5_000 : 1999 }]);
+      await matchInvoiceById(note.id, s.finance.id);
+      await approveInvoice(note.id, s.finance.id);
+      expect((await invoiced())[shown]).toBe(service ? 14_990 : 8);
+    }
   });
 
   it("an approved credit note lowers spend and raises received-not-invoiced", async () => {
