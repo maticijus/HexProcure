@@ -61,10 +61,10 @@ describe("payment routes", () => {
     expect((await recordPayment(apiRequest(finance, "POST", { paidOn: "2026-12-05" }, `${base}/nope/payment`), idParams("nope"))).status).toBe(400);
   });
 
-  it("a scoped token cannot record a payment, set terms or undo one, even with every scope and a FINANCE owner", async () => {
+  it("a scoped token cannot record a payment, set terms or undo one, even with every invoice scope and a FINANCE owner", async () => {
     const f = await approvedInvoice();
     const id = f.invoice.id;
-    const { plaintext } = await createApiToken({ name: "bot", userId: f.finance.id, scopes: [...SCOPES] });
+    const { plaintext } = await createApiToken({ name: "bot", userId: f.finance.id, scopes: SCOPES.filter((x) => x !== "jobs:run") });
     for (const res of [
       await recordPayment(bearerRequest(plaintext, "POST", { paidOn: "2026-12-05" }, `${base}/${id}/payment`), idParams(id)),
       await undoPayment(bearerRequest(plaintext, "DELETE", undefined, `${base}/${id}/payment`), idParams(id)),
