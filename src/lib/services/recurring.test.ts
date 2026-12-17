@@ -49,6 +49,19 @@ describe("createOrderTemplate", () => {
 });
 
 describe("generateDueRequisitions", () => {
+  it("two overlapping runs create one draft for a due template", async () => {
+    const { s: org, templateId } = await template();
+
+    await Promise.all([
+      generateDueRequisitions(TODAY, org.manager.id),
+      generateDueRequisitions(TODAY, org.manager.id),
+    ]);
+
+    expect(await db.select().from(requisitions)).toHaveLength(1);
+    const [t] = await db.select().from(orderTemplates).where(eq(orderTemplates.id, templateId));
+    expect(t.nextRunDate).toBe("2026-09-24");
+  });
+
   it("creates a DRAFT requisition with copied lines and advances next_run_date", async () => {
     const { s, templateId } = await template();
     const result = await generateDueRequisitions(TODAY, s.manager.id);

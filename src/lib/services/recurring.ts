@@ -71,6 +71,9 @@ export async function createOrderTemplate(input: CreateOrderTemplateInput) {
   });
 }
 
+/** Advisory lock key; differs from TREE_LOCK (7_210_017) and DISPATCH_LOCK (7_210_018). */
+const RECURRING_LOCK = 7_210_019;
+
 export interface GenerationResult {
   created: number;
   /** Due templates left untouched because their supplier or cost center is archived, or their requester is deactivated. */
@@ -78,13 +81,16 @@ export interface GenerationResult {
 }
 
 /** Generates DRAFT requisitions for all due active templates and advances their
- *  next_run_date by one cadence step. Row-level locks prevent double generation
- *  under concurrent dispatch. */
+ *  next_run_date by one cadence step. A transaction-scoped advisory lock taken
+ *  before the due select serializes overlapping runs (timer, route, other
+ *  nodes); the per-template row lock below only guards other writers. */
 export async function generateDueRequisitions(
   today: string,
   actorUserId: string,
 ): Promise<GenerationResult> {
   return db.transaction(async (tx) => {
+    // Waits for a running generation; the due select below then sees its advanced next_run_date.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${RECURRING_LOCK})`);
     const due = await tx
       .select()
       .from(orderTemplates)
