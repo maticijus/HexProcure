@@ -19,6 +19,8 @@ async function main() {
   const [it] = await db.insert(costCenters).values({ name: "IT" }).returning();
   const month = new Date().toISOString().slice(0, 7);
   await db.insert(budgets).values({ costCenterId: it.id, yearMonth: month, budgetedMinor: 10_000_000 });
+  const [marketing] = await db.insert(costCenters).values({ name: "Marketing" }).returning();
+  await db.insert(budgets).values({ costCenterId: marketing.id, yearMonth: month, budgetedMinor: 10_000_000 });
   await db.insert(approvalRules).values([
     { sequence: 1, minMinor: 0, maxMinor: 50_000, approverRole: "MANAGER" },
     { sequence: 2, minMinor: 50_000, maxMinor: null, approverRole: "FINANCE" },

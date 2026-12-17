@@ -181,7 +181,7 @@ async function lockApprovedRequisition(tx: Tx, requisitionId: string) {
   return req;
 }
 
-async function loadBudgetStateWithin(tx: Tx, costCenterId: string, yearMonth: string) {
+export async function loadBudgetStateWithin(tx: Tx, costCenterId: string, yearMonth: string) {
   const [budget] = await tx
     .select()
     .from(budgets)

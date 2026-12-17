@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { eq, sql } from "drizzle-orm";
+import pg from "pg";
 import { db, pool } from "@/lib/db";
 import {
   budgets,
@@ -154,6 +155,7 @@ describe("P2P happy path", () => {
       .values({
         supplierId: s.supplier.id,
         purchaseOrderId: po.purchaseOrderId,
+        currency: "EUR",
         number: "INV-001",
         status: "PENDING",
       })
@@ -242,6 +244,7 @@ describe("authorization and state guards", () => {
       .values({
         supplierId: s.supplier.id,
         purchaseOrderId: poResult.purchaseOrderId,
+        currency: "EUR",
         number: "INV-BAD",
       })
       .returning();
@@ -404,7 +407,7 @@ describe("notification event emission", () => {
 
     const [invoice] = await db
       .insert(invoices)
-      .values({ supplierId: s.supplier.id, purchaseOrderId: poResult.purchaseOrderId, number: "INV-X" })
+      .values({ supplierId: s.supplier.id, purchaseOrderId: poResult.purchaseOrderId, currency: "EUR", number: "INV-X" })
       .returning();
     const { invoiceLines } = await import("@/lib/db/schema");
     await db.insert(invoiceLines).values({
@@ -468,3 +471,62 @@ describe("invoice tax does not change matching or the approved payload", () => {
   });
 });
 
+
+describe("a match and an approve of one invoice", () => {
+  async function matchedInvoice() {
+    const s = await seedOrg();
+    const req = await createRequisitionWithLine(s.requester.id, s.supplier.id, s.cc.id, 10, 1999);
+    await submitRequisition(req.id, s.requester.id);
+    const [approval] = await db.select().from(approvals);
+    await decideApproval(approval.id, s.manager.id, "approve");
+    const po = await createPurchaseOrder(req.id, s.manager.id);
+    const [poLine] = (await db.execute(sql`SELECT id FROM po_lines WHERE purchase_order_id = ${po.purchaseOrderId}`)).rows as { id: string }[];
+    await addReceipt(po.purchaseOrderId, [{ poLineId: poLine.id, quantityReceived: 10 }], s.requester.id);
+    const invoice = await createInvoice(
+      {
+        supplierId: s.supplier.id,
+        purchaseOrderId: po.purchaseOrderId,
+        number: "RACE-1",
+        lines: [{ poLineId: poLine.id, quantity: 10, unitPriceMinor: 1999 }],
+      },
+      s.finance.id,
+    );
+    await matchInvoiceById(invoice.id, s.finance.id);
+    return { s, po, invoice };
+  }
+
+  const blockedLocks = async () =>
+    (
+      await db.execute(sql`
+        SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE NOT l.granted AND a.datname = current_database()`)
+    ).rows[0].n as number;
+
+  it("a match that overlaps an approve cannot move an APPROVED invoice", async () => {
+    const { s, po, invoice } = await matchedInvoice();
+    const holder = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM purchase_orders WHERE id = $1 FOR UPDATE", [po.purchaseOrderId]);
+      let settled = false;
+      const match = matchInvoiceById(invoice.id, s.finance.id).finally(() => {
+        settled = true;
+      });
+      const refused = expect(match).rejects.toMatchObject({
+        code: "INVALID_STATE",
+        message: "Approved invoice cannot be re-matched",
+      });
+      while (!settled && (await blockedLocks()) !== 1);
+      await approveInvoice(invoice.id, s.finance.id);
+      await holder.query("COMMIT");
+      await refused;
+    } finally {
+      await holder.end();
+    }
+    const [row] = await db.select().from(invoices).where(eq(invoices.id, invoice.id));
+    expect(row.status).toBe("APPROVED");
+    const approved = (await db.select().from(integrationEventsTable)).filter((e) => e.eventType === "INVOICE_APPROVED");
+    expect(approved).toHaveLength(1);
+  });
+});

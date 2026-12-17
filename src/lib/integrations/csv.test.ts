@@ -148,29 +148,76 @@ describe("invoice CSV tax columns", () => {
     payload: { invoiceId: "inv-3", invoiceNumber: "INV-3", supplier: "Acme", currency: "EUR", totalMinor: 10000, purchaseOrderId: "po-3", ...extra },
   });
 
-  it("CSV header ends with tax_minor and gross_minor", () => {
+  it("CSV header ends with tax_minor, gross_minor and credited_invoice", () => {
     const header = invoiceToCsv(event({})).split("\n")[0].split(",");
-    expect(header.slice(-2)).toEqual(["tax_minor", "gross_minor"]);
+    expect(header.slice(-3)).toEqual(["tax_minor", "gross_minor", "credited_invoice"]);
   });
 
   it("fills tax_minor and gross_minor on the invoice header row", () => {
     const row = invoiceToCsv(event({ taxMinor: 1900, grossMinor: 11900 })).split("\n")[1].split(",");
-    expect(row.slice(-2)).toEqual(["1900", "11900"]);
-    expect(row[row.length - 3]).toBe("po-3");
+    expect(row.slice(-3)).toEqual(["1900", "11900", ""]);
+    expect(row[row.length - 4]).toBe("po-3");
   });
 
   it("writes an empty cell, not the text null, when tax is unknown", () => {
     const csv = invoiceToCsv(event({ taxMinor: null, grossMinor: null }));
-    expect(csv.split("\n")[1].endsWith(",po-3,,")).toBe(true);
+    expect(csv.split("\n")[1].endsWith(",po-3,,,")).toBe(true);
     expect(csv).not.toContain("null");
   });
 
   it("leaves tax cells empty for a payload from before tax existed", () => {
-    expect(invoiceToCsv(event({})).split("\n")[1].endsWith(",po-3,,")).toBe(true);
+    expect(invoiceToCsv(event({})).split("\n")[1].endsWith(",po-3,,,")).toBe(true);
   });
 
   it("PO rows keep empty tax cells", () => {
     const po = poToCsv({ id: "p", type: "PO_CREATED", payload: { purchaseOrderId: "po", supplier: "S", costCenter: "C", currency: "EUR", issuedOn: "2026-01-01", totalMinor: 5, lines: [] } });
     expect(po.split("\n")[1].endsWith(",,")).toBe(true);
+  });
+});
+
+describe("credit note CSV row", () => {
+  const event = {
+    id: "e4",
+    type: "CREDIT_NOTE_APPROVED" as const,
+    payload: {
+      creditNoteId: "cn-1",
+      creditNoteNumber: "CN-1",
+      creditedInvoiceId: "inv-3",
+      creditedInvoiceNumber: "INV-3",
+      supplier: "Acme",
+      currency: "EUR",
+      totalMinor: 3998,
+      taxMinor: 760,
+      grossMinor: 4758,
+      purchaseOrderId: null,
+    },
+  };
+
+  it("the CSV row for a credit note is CREDIT_NOTE_HEADER with positive amounts", () => {
+    const [header, row] = invoiceToCsv(event).trim().split("\n").map((l) => l.split(","));
+    expect(Object.fromEntries(header.map((column, i) => [column, row[i]]))).toMatchObject({
+      record_type: "CREDIT_NOTE_HEADER",
+      reference: "cn-1",
+      invoice_number: "CN-1",
+      supplier: "Acme",
+      total_minor: "3998",
+      tax_minor: "760",
+      gross_minor: "4758",
+      purchase_order: "",
+      credited_invoice: "INV-3",
+    });
+  });
+
+  it("the CSV connector takes CREDIT_NOTE_APPROVED", () => {
+    expect(createCsvConnector({ dir: "." }).handles).toContain("CREDIT_NOTE_APPROVED");
+  });
+
+  it("an invoice without a purchase order leaves the purchase_order cell empty", () => {
+    const [header, row] = invoiceToCsv({
+      id: "e5",
+      type: "INVOICE_APPROVED",
+      payload: { invoiceId: "inv-5", invoiceNumber: "NP-1", supplier: "Acme", currency: "EUR", totalMinor: 1, purchaseOrderId: null },
+    }).split("\n").map((l) => l.split(","));
+    expect(row[header.indexOf("purchase_order")]).toBe("");
   });
 });

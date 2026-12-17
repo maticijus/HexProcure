@@ -71,8 +71,8 @@ export function unmatchedNote(lines: DraftLine[], proposed: ProposedInvoiceLine[
   return count === 0 ? null : t(count === 1 ? "invoices.lines_not_found_one" : "invoices.lines_not_found_other", { count });
 }
 
-const invoiced = (l: DraftLine) => Number(l.quantity) > 0;
-const typedRate = (l: DraftLine) => (l.taxRate ?? "").trim();
+const invoiced = (l: Pick<DraftLine, "quantity">) => Number(l.quantity) > 0;
+const typedRate = (l: Pick<DraftLine, "taxRate">) => (l.taxRate ?? "").trim();
 
 export function toInvoicePayload(lines: DraftLine[], currency: string): InvoicePayloadLine[] {
   return lines.filter(invoiced).map((l) => {
@@ -97,11 +97,86 @@ export function statedTaxToMinor(input: string, currency: string): number | null
 }
 
 /** First problem in the typed tax fields, as text for the user, or null. */
-export function taxInputProblem(lines: DraftLine[], statedTax: string, currency: string): string | null {
+export function taxInputProblem(lines: Pick<DraftLine, "quantity" | "taxRate">[], statedTax: string, currency: string): string | null {
   const badRate = lines.some((l) => invoiced(l) && typedRate(l) !== "" && !parsePercentToBps(typedRate(l)).ok);
   if (badRate) return t("invoices.tax_rate_problem");
   if (statedTax.trim() !== "" && !parseMajorAmount(statedTax, currency, { allowZero: true }).ok) {
     return t("invoices.stated_tax_problem");
   }
   return null;
+}
+
+export interface NoOrderDraftLine {
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  taxRate: string;
+  costCenterId: string;
+}
+
+/** Request lines of an invoice without a purchase order, or null when an entry cannot be read. */
+export function toNoOrderPayload(lines: NoOrderDraftLine[], currency: string) {
+  if (!/^[A-Za-z]{3}$/.test(currency)) return null;
+  const payload = [];
+  for (const l of lines) {
+    const price = parseMajorAmount(l.unitPrice, currency, { allowZero: true });
+    if (!price.ok || !/^[1-9]\d*$/.test(l.quantity.trim())) return null;
+    const rate = parsePercentToBps(typedRate(l));
+    payload.push({
+      description: l.description.trim(),
+      quantity: Number(l.quantity),
+      unitPriceMinor: price.minor,
+      ...(rate.ok ? { taxRateBps: rate.bps } : {}),
+      costCenterId: l.costCenterId,
+    });
+  }
+  return payload;
+}
+
+export interface CreditDraftLine extends Omit<NoOrderDraftLine, "costCenterId"> {
+  /** null on an invoice without a purchase order. */
+  poLineId: string | null;
+  costCenterId: string | null;
+  costCenter: string | null;
+  kind: "GOODS" | "SERVICE";
+}
+
+export interface CreditedLine {
+  poLineId: string | null;
+  costCenterId: string | null;
+  costCenter: string | null;
+  description: string | null;
+  kind: string | null;
+  quantity: number;
+  unitPriceMinor: number;
+  lineTotalMinor: number;
+  taxRateBps: number | null;
+}
+
+/** A credit note starts as everything the invoice billed; the user lowers it. */
+export function prefillCreditLines(lines: CreditedLine[], currency: string): CreditDraftLine[] {
+  return lines.map((l) => {
+    const service = l.kind === "SERVICE";
+    return {
+      poLineId: l.poLineId,
+      costCenterId: l.costCenterId,
+      costCenter: l.costCenter,
+      description: l.description ?? "",
+      kind: service ? "SERVICE" : "GOODS",
+      quantity: service ? "1" : String(l.quantity),
+      unitPrice: toMajor(service ? l.lineTotalMinor : l.unitPriceMinor, currency),
+      taxRate: l.taxRateBps === null ? "" : String(l.taxRateBps / 100),
+    };
+  });
+}
+
+/** Request lines of a credit note, or null when nothing is credited or an entry cannot be read.
+ *  A quantity of 0, or a service amount of 0, leaves the line out. */
+export function toCreditPayload(lines: CreditDraftLine[], currency: string) {
+  const credited = lines.filter((l) => invoiced(l) && !(l.kind === "SERVICE" && Number(l.unitPrice) === 0));
+  if (credited.length === 0) return null;
+  if (credited.every((l) => l.poLineId !== null)) {
+    return toInvoicePayload(credited.map((l) => ({ ...l, poLineId: l.poLineId! })), currency);
+  }
+  return toNoOrderPayload(credited.map((l) => ({ ...l, costCenterId: l.costCenterId! })), currency);
 }

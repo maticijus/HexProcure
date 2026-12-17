@@ -31,7 +31,8 @@ export type MatchExceptionType =
   | "OVER_INVOICED"
   | "OVER_INVOICED_AMOUNT"
   | "SERVICE_NOT_ACCEPTED"
-  | "PRICE_MISMATCH";
+  | "PRICE_MISMATCH"
+  | "OVER_CREDITED";
 
 export interface MatchException {
   type: MatchExceptionType;

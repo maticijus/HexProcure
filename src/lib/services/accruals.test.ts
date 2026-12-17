@@ -25,7 +25,7 @@ async function fixture() {
     status: "PENDING" | "MATCHED" | "EXCEPTION" | "APPROVED", at?: string, amountMinor?: number,
   ) => {
     const [i] = await db.insert(invoices).values({
-      supplierId: acme.id, purchaseOrderId: poId, number: `N-${Math.random()}`, status, ...(at ? { createdAt: new Date(at) } : {}),
+      supplierId: acme.id, purchaseOrderId: poId, currency: "EUR", number: `N-${Math.random()}`, status, ...(at ? { createdAt: new Date(at) } : {}),
     }).returning();
     await db.insert(invoiceLines).values({ invoiceId: i.id, poLineId, quantity: qty, unitPriceMinor: price, amountMinor });
   };

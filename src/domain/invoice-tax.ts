@@ -19,6 +19,16 @@ export interface InvoiceTaxSummary {
   differenceMinor: number | null;
 }
 
+/** What one invoice line bills: amountMinor counts on SERVICE lines only (matching checks it nowhere else). */
+export function billingNetMinor(line: {
+  kind: string | null;
+  quantity: number;
+  unitPriceMinor: number;
+  amountMinor: number | null;
+}): number {
+  return line.kind === "SERVICE" && line.amountMinor !== null ? line.amountMinor : line.quantity * line.unitPriceMinor;
+}
+
 export function invoiceTaxSummary(
   lines: TaxableLine[],
   currency: string,

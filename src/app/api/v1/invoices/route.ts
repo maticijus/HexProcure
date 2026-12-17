@@ -5,8 +5,11 @@ import { errorToResponse, getActor, readJson } from "@/lib/api/helpers";
 import { listInvoices, parseListQuery } from "@/lib/services/reads";
 
 interface CreateInvoiceBody {
+  kind?: "INVOICE" | "CREDIT_NOTE";
+  creditedInvoiceId?: string | null;
   supplierId?: string;
-  purchaseOrderId?: string;
+  purchaseOrderId?: string | null;
+  currency?: string | null;
   number?: string;
   statedTaxMinor?: number | null;
   issueDate?: string | null;
@@ -14,6 +17,8 @@ interface CreateInvoiceBody {
   paymentTermsDays?: number | null;
   lines?: {
     poLineId?: string;
+    description?: string;
+    costCenterId?: string;
     quantity?: number;
     unitPriceMinor?: number;
     amountMinor?: number;
@@ -26,9 +31,9 @@ export async function POST(request: Request) {
     const actor = await getActor(request);
     return await withIdempotency(request, actor, async () => {
       const body = await readJson<CreateInvoiceBody>(request);
-      if (!body.supplierId || !body.purchaseOrderId || !body.number?.trim()) {
+      if (!body.supplierId || !body.number?.trim()) {
         return NextResponse.json(
-          { error: { code: "VALIDATION", message: "supplierId, purchaseOrderId and number are required" } },
+          { error: { code: "VALIDATION", message: "supplierId and number are required" } },
           { status: 400 },
         );
       }
@@ -40,8 +45,11 @@ export async function POST(request: Request) {
       }
       const invoice = await createInvoice(
         {
+          kind: body.kind,
+          creditedInvoiceId: body.creditedInvoiceId,
           supplierId: body.supplierId,
           purchaseOrderId: body.purchaseOrderId,
+          currency: body.currency,
           number: body.number,
           statedTaxMinor: body.statedTaxMinor,
           issueDate: body.issueDate,
@@ -49,6 +57,8 @@ export async function POST(request: Request) {
           paymentTermsDays: body.paymentTermsDays,
           lines: body.lines.map((l) => ({
             poLineId: l?.poLineId,
+            description: l?.description,
+            costCenterId: l?.costCenterId,
             quantity: l?.quantity,
             unitPriceMinor: l?.unitPriceMinor,
             amountMinor: l?.amountMinor,

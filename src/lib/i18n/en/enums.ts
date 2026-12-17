@@ -43,6 +43,8 @@ export const enums = {
   "qboStatus.REVOKED": "Disconnected",
   "decision.APPROVE": "APPROVE",
   "decision.REJECT": "REJECT",
+  "kind.INVOICE": "Invoice",
+  "kind.CREDIT_NOTE": "Credit note",
   "status.UNPAID": "UNPAID",
   "status.PAID": "PAID",
 } as const;

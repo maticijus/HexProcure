@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { pool } from "@/lib/db";
+import { eq } from "drizzle-orm";
+import { db, pool } from "@/lib/db";
+import { invoices } from "@/lib/db/schema";
 import { truncateAll } from "@/lib/testing/seed";
 import { seedReadFixture } from "@/lib/testing/read-fixture";
+import { legacyToken } from "@/lib/testing/tokens";
+import { SESSION_COOKIE } from "@/lib/auth";
+import { startSession } from "@/lib/services/sessions";
 import { GET as list, POST as create } from "./route";
 import { GET as detail } from "./[id]/route";
 
@@ -64,11 +69,11 @@ describe("tax fields on /api/v1/invoices", () => {
     expect(d.lines[0]).toMatchObject({ taxRateBps: null, lineTaxMinor: null });
   });
 
-  const post = (f: Awaited<ReturnType<typeof seedReadFixture>>, body: Record<string, unknown>) =>
+  const post = async (f: Awaited<ReturnType<typeof seedReadFixture>>, body: Record<string, unknown>) =>
     create(
       new Request("http://x/i", {
         method: "POST",
-        headers: { ...f.auth, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${(await legacyToken(f.finance.id)).plaintext}`, "content-type": "application/json" },
         body: JSON.stringify({ supplierId: f.supplier.id, purchaseOrderId: f.po.id, number: "INV-T", ...body }),
       }),
     );
@@ -92,5 +97,56 @@ describe("tax fields on /api/v1/invoices", () => {
     expect((await post(f, { lines: [{ ...line, taxRateBps: 12.5 }] })).status).toBe(400);
     expect((await post(f, { statedTaxMinor: -1, lines: [line] })).status).toBe(400);
     expect((await post(f, { statedTaxMinor: 2147483648, lines: [line] })).status).toBe(400);
+  });
+});
+
+describe("POST /api/v1/invoices without a purchase order", () => {
+  it("passes currency, description and cost center through and answers MATCHED", async () => {
+    const f = await seedReadFixture();
+    const token = await legacyToken(f.finance.id);
+    const send = async (auth: Record<string, string>, body: Record<string, unknown>) =>
+      create(new Request("http://x/i", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) }));
+    const body = {
+      supplierId: f.supplier.id,
+      currency: "EUR",
+      issueDate: `${f.yearMonth}-10`,
+      number: "NP-API",
+      lines: [{ description: "Audit", quantity: 1, unitPriceMinor: 900, costCenterId: f.cc.id }],
+    };
+
+    // Create-time dates are session only, so no token can enter such an invoice.
+    expect((await send({ authorization: `Bearer ${token.plaintext}` }, body)).status).toBe(403);
+
+    const res = await send({ cookie: `${SESSION_COOKIE}=${await startSession(f.finance.id)}` }, body);
+    expect(res.status).toBe(201);
+    const created = await res.json();
+    expect(created).toMatchObject({ status: "MATCHED", number: "NP-API" });
+    const d = await (await detail(new Request("http://x", { headers: f.auth }), ctx(created.id))).json();
+    expect(d).toMatchObject({ purchaseOrderId: null, currency: "EUR", lines: [{ description: "Audit", costCenterId: f.cc.id }] });
+  });
+});
+
+describe("POST /api/v1/invoices with a credit note", () => {
+  it("passes kind and creditedInvoiceId through and reads them back", async () => {
+    const f = await seedReadFixture();
+    await db.update(invoices).set({ status: "APPROVED" }).where(eq(invoices.id, f.invoice.id));
+    const cookie = `${SESSION_COOKIE}=${await startSession(f.finance.id)}`;
+    const res = await create(
+      new Request("http://x/i", {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({
+          kind: "CREDIT_NOTE",
+          creditedInvoiceId: f.invoice.id,
+          supplierId: f.supplier.id,
+          number: "CN-API",
+          lines: [{ poLineId: f.line.id, quantity: 1, unitPriceMinor: 1000 }],
+        }),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const { id } = await res.json();
+    const d = await (await detail(new Request("http://x", { headers: f.auth }), ctx(id))).json();
+    expect(d).toMatchObject({ kind: "CREDIT_NOTE", creditedInvoiceId: f.invoice.id, creditedInvoiceNumber: "INV-1", paymentStatus: null });
   });
 });

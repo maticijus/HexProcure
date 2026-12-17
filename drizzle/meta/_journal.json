@@ -183,6 +183,20 @@
       "when": 1797498742470,
       "tag": "0025_invoice_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797517987354,
+      "tag": "0026_invoice_without_po",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797522654347,
+      "tag": "0027_credit_notes",
+      "breakpoints": true
     }
   ]
 }

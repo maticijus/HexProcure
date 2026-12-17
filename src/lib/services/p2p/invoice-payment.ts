@@ -3,8 +3,7 @@ import { db } from "@/lib/db";
 import { invoices, users } from "@/lib/db/schema";
 import { isValidIsoDate, resolvePaymentTerms } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
-import { currentTokenAttribution } from "@/lib/services/actor-context";
-import { audit, DomainError, type Tx } from "./shared";
+import { assertSession as refuseApiToken, audit, DomainError, type Tx } from "./shared";
 
 export interface InvoiceTermsInput {
   issueDate?: string | null;
@@ -14,9 +13,7 @@ export interface InvoiceTermsInput {
 
 /** Payment terms and payments are a human sign-off: no API token, not even legacy:full, passes. */
 export function assertSession() {
-  if (currentTokenAttribution()) {
-    throw new DomainError("FORBIDDEN", "Payment terms and payments can only be changed in a FINANCE or ADMIN session");
-  }
+  refuseApiToken("Payment terms and payments can only be changed in a FINANCE or ADMIN session");
 }
 
 export async function assertFinanceOrAdmin(tx: Tx, actorUserId: string) {
@@ -36,8 +33,9 @@ const paymentFields = {
 };
 
 async function missOrState(tx: Tx, invoiceId: string, message: string, paidOn?: string): Promise<never> {
-  const [row] = await tx.select({ status: invoices.status, paymentStatus: invoices.paymentStatus, issueDate: invoices.issueDate }).from(invoices).where(eq(invoices.id, invoiceId));
+  const [row] = await tx.select({ kind: invoices.kind, status: invoices.status, paymentStatus: invoices.paymentStatus, issueDate: invoices.issueDate }).from(invoices).where(eq(invoices.id, invoiceId));
   if (!row) throw new DomainError("NOT_FOUND", "Invoice not found");
+  if (row.kind === "CREDIT_NOTE") throw new DomainError("INVALID_STATE", "A credit note has no payment terms and cannot be paid");
   if (paidOn && row.status === "APPROVED" && row.paymentStatus === "UNPAID" && row.issueDate && paidOn < row.issueDate) {
     throw new DomainError("VALIDATION", "paidOn must not be before the invoice issue date");
   }
@@ -59,7 +57,7 @@ export async function setInvoiceTerms(invoiceId: string, input: InvoiceTermsInpu
     const [updated] = await tx
       .update(invoices)
       .set(resolved.terms)
-      .where(and(eq(invoices.id, invoiceId), eq(invoices.paymentStatus, "UNPAID")))
+      .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), eq(invoices.paymentStatus, "UNPAID")))
       .returning(paymentFields);
     if (!updated) return missOrState(tx, invoiceId, "Terms cannot change on a PAID invoice; undo the payment first");
     await audit(tx, "invoice", invoiceId, "PAYMENT_TERMS_SET", actorUserId, resolved.terms as unknown as Record<string, unknown>);
@@ -79,7 +77,7 @@ export async function recordInvoicePayment(invoiceId: string, paidOn: string, ac
     const [paid] = await tx
       .update(invoices)
       .set({ paymentStatus: "PAID", paidOn })
-      .where(and(eq(invoices.id, invoiceId), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "UNPAID"), or(isNull(invoices.issueDate), lte(invoices.issueDate, paidOn))))
+      .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "UNPAID"), or(isNull(invoices.issueDate), lte(invoices.issueDate, paidOn))))
       .returning(paymentFields);
     if (!paid) return missOrState(tx, invoiceId, "Only APPROVED, unpaid invoices can be marked paid", paidOn);
     await audit(tx, "invoice", invoiceId, "PAYMENT_RECORDED", actorUserId, { paidOn });
@@ -95,7 +93,7 @@ export async function revertInvoicePayment(invoiceId: string, actorUserId: strin
     const [reverted] = await tx
       .update(invoices)
       .set({ paymentStatus: "UNPAID", paidOn: null })
-      .where(and(eq(invoices.id, invoiceId), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "PAID")))
+      .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "PAID")))
       .returning(paymentFields);
     if (!reverted) return missOrState(tx, invoiceId, "Only the payment of an APPROVED, PAID invoice can be undone");
     await audit(tx, "invoice", invoiceId, "PAYMENT_REVERTED", actorUserId, { paidOn: before?.paidOn ?? null });
