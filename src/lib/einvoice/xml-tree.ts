@@ -34,7 +34,6 @@ const SKIPPED = [
   ["<![CDATA[", "]]>"],
   ["<?", "?>"],
   ["</", ">"],
-  ["<!", ">"],
 ] as const;
 
 /** The parser reads a processing instruction quote-aware. With a quote left open at the first "?>" it
@@ -70,6 +69,8 @@ export function assertXmlShape(text: string): string | null {
       i = end + close.length;
       continue;
     }
+    // Any other "<!" is a tag to the parser. A DOCTYPE is already refused, so nothing legitimate is left.
+    if (text[i + 1] === "!") throw new EInvoiceRefusal("NOT_WELL_FORMED");
     if (++elements > MAX_ELEMENTS) throw new EInvoiceRefusal("TOO_MANY_ELEMENTS");
     const start = i;
     let quote = "";
