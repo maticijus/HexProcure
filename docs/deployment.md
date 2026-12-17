@@ -100,6 +100,8 @@ public password.
 
 Migration `0014_api_token_scopes` takes a short exclusive lock on `api_tokens` and `requisitions` (new columns, constraints and one index). Run it in a quiet window. It backfills every existing API token to the `legacy:full` scope, so existing tokens keep exactly the access they had.
 
+QuickBooks keeps receiving net totals: the bill carries the net `TotalAmt` and the tax is not sent. The CSV export and the `INVOICE_APPROVED` event payload carry tax in addition (`tax_minor`, `gross_minor`, `taxMinor`, `grossMinor`).
+
 Migrations 0023 to 0025 each set `lock_timeout` to 5 seconds, which bounds only the wait for a lock, not the work done once it is held. Run them in a quiet window on a large `invoices` table:
 
 - `0023_invoice_tax` adds two nullable columns and two CHECK constraints, each in its own `ALTER TABLE` (`invoice_lines`, `invoices`). Each CHECK scans its table while holding `ACCESS EXCLUSIVE`.
@@ -157,7 +159,7 @@ curl -X POST https://procure.yourcompany.com/api/v1/cost-centers/import \
    `INSERT INTO approval_rules (sequence, min_minor, max_minor, approver_role) VALUES (1, 0, 50000, 'MANAGER'), (2, 50000, NULL, 'FINANCE');`.
    SQL skips the overlap and currency checks the admin pages run.
 
-4. Password reset and invitation links need `SMTP_URL`, `SMTP_FROM` and `APP_BASE_URL`. A user opens `/forgot-password`, enters the email and gets a link to `/reset-password` (valid 60 minutes, one use). An ADMIN sends an invitation from `/admin/users` (valid 7 days, one use); the invited user sets a password at `/accept-invite`. A new link voids the older unused one of the same kind. A completed reset ends every session of that user; API tokens keep working. At most 3 reset mails go to one user per rolling hour, and the reset request always answers 200, so it does not reveal whether an email exists. Without `SMTP_URL` or `APP_BASE_URL` the reset request creates no token and logs one fixed line, and sending an invitation answers 409. Links are never logged.
+4. Password reset and invitation links need `SMTP_URL` and `APP_BASE_URL`; set `SMTP_FROM` too. A user opens `/forgot-password`, enters the email and gets a link to `/reset-password` (valid 60 minutes, one use). An ADMIN sends an invitation from `/admin/users` (valid 7 days, one use); the invited user sets a password at `/accept-invite`. A new link voids the older unused one of the same kind. A completed reset ends every session of that user; API tokens keep working. At most 3 reset mails go to one user per rolling hour, and the reset request always answers 200, so it does not reveal whether an email exists. Without `SMTP_URL` or `APP_BASE_URL` the reset request creates no token and logs one fixed line, and sending an invitation answers 409. Links are never logged.
 
 5. Register the other users the same way (new accounts are REQUESTER; promote team
    leads to MANAGER, accounting to FINANCE). Once everyone is registered (or invited), remove

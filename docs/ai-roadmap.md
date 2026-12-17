@@ -112,7 +112,7 @@ What a small procurement team still lacks, checked against the code on the Decem
 | 5 | Tax on requisition and order lines | Built on invoice lines only: `invoice_lines.tax_rate_bps`, `invoices.stated_tax_minor`, `Money.taxAt`. Left: `requisition_lines`, `po_lines`, order-template lines and quote lines have no rate; the PO PDF, budgets and approval bands are net; QuickBooks receives net totals | Rates on order lines add forms, the PO PDF, the MCP tools and the template copy; wait for a later run |
 | 6 | Structured e-invoice intake (EN 16931 formats such as UBL, XRechnung, ZUGFeRD) | intake is OCR, regex and optional LLM only; no code parses those formats | Parser work plus legal claims about mandates that need a Lev check before any copy |
 | 7 | Email-in invoice intake | none; already item 8 above | Needs mailbox credentials and the scheduler; unchanged priority |
-| 8 | Approval delegation, out-of-office substitute, reminders, escalation | `approval_rules` has `approver_role` only; no reminder job for approvals | Needs scheduler semantics that are single-instance today |
+| 8 | Approval delegation, out-of-office substitute, reminders, escalation | `approval_rules` has `approver_role` only; no reminder job for approvals | Needs reminder-job semantics; the dispatch and recurring runs are now lock-guarded, a reminder job would need the same |
 | 9 | Approval routing by cost center, category or named approver | rules are amount bands by role (`approval_rules`) | Rule model redesign and migration |
 | 10 | Purchase order changes after issue (amend, revision number, partial cancel) | PO lines are written once in `src/lib/services/p2p/purchase-orders.ts` | Interacts with budget reservations and matching; large |
 | 11 | Returns to supplier and credit notes | receipts and invoices are positive only; no credit note code | Needs negative documents through matching and budgets |
@@ -137,6 +137,7 @@ What a small procurement team still lacks, checked against the code on the Decem
 | 30 | int4 products in read queries | requisition and purchase order read queries multiply quantity by price in `int4` (`src/lib/services/reads.ts`); the invoice reads use a bigint cast | Overflow needs a very large line; depends on the create guards |
 | 31 | One definition of the billing net rule | the rule (`amount_minor` counts on SERVICE lines only) is written twice in SQL and twice in TypeScript; a test pins them equal | Refactor when the next change touches it |
 | 32 | IPv6 rate-limit key without Redis | without `REDIS_URL` the per-client limit keys on the raw address, so an IPv6 client can rotate addresses inside one /64 (login behaves the same) | Set `REDIS_URL`; the reset mail cap per user does not depend on it |
+| 33 | `legacy:full` API tokens | tokens created before migration 0014 pass every route whose scope is null (`tokenAllows` in `src/domain/scopes.ts` returns true for `legacy:full` first), including invoice approve and user invitation | Revoke and re-issue old tokens with explicit scopes; a code change is a separate task |
 
 ## Provider and model
 
