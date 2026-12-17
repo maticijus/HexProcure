@@ -47,7 +47,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const { pool } = await import("@/lib/db");
-  await pool.end();
+  const { endPoolAndWait } = await import("@/lib/testing/pool-teardown");
+  await endPoolAndWait(pool);
   process.env.DATABASE_URL = originalUrl;
   await admin.query(`DROP DATABASE IF EXISTS ${SCRATCH} WITH (FORCE)`);
   await admin.end();
