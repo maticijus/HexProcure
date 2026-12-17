@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { checkCreditNote, type CreditLine, type CreditNoteContext } from "./credit-note";
 
-const goods = (quantity: number, netMinor = quantity * 100): CreditLine => ({
+const goods = (quantity: number, netMinor = quantity * 100, unitPriceMinor = 100): CreditLine => ({
   poLineId: "goods",
   costCenterId: null,
+  unitPriceMinor,
   quantity,
   netMinor,
 });
@@ -11,15 +12,27 @@ const onOrder = (over: Partial<CreditNoteContext> = {}): CreditNoteContext => ({
   invoiceNetMinor: 1_500,
   hasOrder: true,
   billedByPoLine: {
-    goods: { kind: "GOODS", quantity: 10, netMinor: 1_000 },
-    service: { kind: "SERVICE", quantity: 1, netMinor: 500 },
+    goods: { kind: "GOODS", quantity: 10, netMinor: 1_000, quantityByPrice: { 100: 10 } },
+    service: { kind: "SERVICE", quantity: 1, netMinor: 500, quantityByPrice: {} },
   },
   consumedByCostCenter: {},
   creditedBefore: [],
   ...over,
 });
-const service = (netMinor: number): CreditLine => ({ poLineId: "service", costCenterId: null, quantity: 1, netMinor });
-const coded = (costCenterId: string, netMinor: number): CreditLine => ({ poLineId: null, costCenterId, quantity: 1, netMinor });
+const service = (netMinor: number): CreditLine => ({
+  poLineId: "service",
+  costCenterId: null,
+  quantity: 1,
+  unitPriceMinor: netMinor,
+  netMinor,
+});
+const coded = (costCenterId: string, netMinor: number): CreditLine => ({
+  poLineId: null,
+  costCenterId,
+  quantity: 1,
+  unitPriceMinor: netMinor,
+  netMinor,
+});
 
 describe("checkCreditNote", () => {
   it("passes a credit up to everything the invoice billed", () => {
@@ -39,6 +52,21 @@ describe("checkCreditNote", () => {
     ]);
     expect(checkCreditNote(onOrder(), [service(200), service(301)])).toEqual([
       expect.objectContaining({ poLineId: "service", invoiceLineIndex: 1, basis: "amount", figures: { actual: 501, expected: 500 } }),
+    ]);
+  });
+
+  it("caps goods per billed unit price, so no price frees more quantity than it billed", () => {
+    const ctx = onOrder({
+      invoiceNetMinor: 2_000,
+      billedByPoLine: { goods: { kind: "GOODS", quantity: 10, netMinor: 1_000, quantityByPrice: { 98: 5, 102: 5 } } },
+      creditedBefore: [goods(4, 392, 98)],
+    });
+    expect(checkCreditNote(ctx, [goods(1, 98, 98), goods(5, 510, 102)])).toEqual([]);
+    expect(checkCreditNote(ctx, [goods(2, 196, 98)])).toEqual([
+      expect.objectContaining({ poLineId: "goods", basis: "quantity", figures: { actual: 6, expected: 5 } }),
+    ]);
+    expect(checkCreditNote(ctx, [goods(6, 612, 102)])).toEqual([
+      expect.objectContaining({ figures: { actual: 6, expected: 5 } }),
     ]);
   });
 

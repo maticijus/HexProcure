@@ -10,6 +10,7 @@ import {
   costCenters,
   integrationEvents,
   invoices,
+  requisitionLines,
   users,
 } from "@/lib/db/schema";
 import { createRequisitionWithLine, seedOrg, truncateAll } from "@/lib/testing/seed";
@@ -101,6 +102,34 @@ async function noOrderInvoice() {
 }
 
 type Line = CreateInvoiceInput["lines"][number];
+
+/** Order lines A and B, 10 each at 1999. A is billed as 5 at 2030 and 5 at 1968, both within price tolerance. */
+async function twoPriceInvoice() {
+  const s = await seedOrg();
+  const req = await createRequisitionWithLine(s.requester.id, s.supplier.id, s.cc.id, 10, 1999);
+  await db.insert(requisitionLines).values({ requisitionId: req.id, description: "Docks", quantity: 10, unitPriceMinor: 1999 });
+  await submitRequisition(req.id, s.requester.id);
+  const [approval] = await db.select().from(approvals);
+  await decideApproval(approval.id, s.manager.id, "approve");
+  const po = await createPurchaseOrder(req.id, s.manager.id);
+  const [a, b] = (
+    await db.execute(sql`SELECT id FROM po_lines WHERE purchase_order_id = ${po.purchaseOrderId} ORDER BY description DESC`)
+  ).rows as { id: string }[];
+  await addReceipt(po.purchaseOrderId, [a, b].map((l) => ({ poLineId: l.id, quantityReceived: 10 })), s.requester.id);
+  const at = (poLineId: string, quantity: number, unitPriceMinor: number) => ({ poLineId, quantity, unitPriceMinor });
+  const invoice = await createInvoice(
+    {
+      supplierId: s.supplier.id,
+      purchaseOrderId: po.purchaseOrderId,
+      number: "INV-2P",
+      lines: [at(a.id, 5, 2030), at(a.id, 5, 1968), at(b.id, 10, 1999)],
+    },
+    s.finance.id,
+  );
+  expect((await matchInvoiceById(invoice.id, s.finance.id)).status).toBe("MATCHED");
+  await approveInvoice(invoice.id, s.finance.id);
+  return { s, a: a.id, invoice, at };
+}
 
 const credit = (s: Org, creditedInvoiceId: string, lines: Line[], over: Partial<CreateInvoiceInput> = {}) =>
   createInvoice(
@@ -233,6 +262,22 @@ describe("matching a credit note", () => {
 
     const rest = await credit(s, invoice.id, [goods(poLineId, 4)]);
     expect((await matchInvoiceById(rest.id, s.finance.id)).status).toBe("MATCHED");
+  });
+
+  it("cannot take more quantity at a unit price than the invoice billed at that price", async () => {
+    const { s, a, invoice, at } = await twoPriceInvoice();
+    const matched = async (lines: Line[]) => {
+      const note = await credit(s, invoice.id, lines);
+      return (await matchInvoiceById(note.id, s.finance.id)).status;
+    };
+    // All 10 at the lower price would free all the quantity but not all the amount (attack X9).
+    expect(await matched([at(a, 10, 1968)])).toBe("EXCEPTION");
+    // All 10 at the higher price would credit more than the line billed (attack X2).
+    expect(await matched([at(a, 10, 2030)])).toBe("EXCEPTION");
+    expect(await matched([at(a, 5, 1968)])).toBe("MATCHED");
+    // The earlier committed note has used up this price.
+    expect(await matched([at(a, 1, 1968)])).toBe("EXCEPTION");
+    expect(await matched([at(a, 5, 2030)])).toBe("MATCHED");
   });
 
   it("caps a no-order credit note per cost center", async () => {
