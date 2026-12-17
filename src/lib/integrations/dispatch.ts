@@ -19,7 +19,12 @@ export interface DispatchResult {
   delivered: number;
   failed: number;
   skipped: number;
+  /** True when another run holds the dispatch lock; nothing was attempted. */
+  busy: boolean;
 }
+
+/** Advisory lock key: one dispatch run at a time across all nodes. Differs from TREE_LOCK (7_210_017) and the recurring lock (7_210_019). */
+const DISPATCH_LOCK = 7_210_018;
 
 /** Delivers to each connector not yet recorded as delivered for the event and
  *  records every success immediately, so a retry calls only the failed ones.
@@ -56,7 +61,16 @@ async function deliverToPending(
   return { outcome, delivered: [...delivered] };
 }
 
+/** One run at a time across all nodes: the lock is transaction-scoped, so a node that dies or a run that throws releases it when its session ends or rolls back. Deliveries and status updates still use `db`, another connection. */
 export async function dispatchPendingEvents(limit = 100): Promise<DispatchResult> {
+  return db.transaction(async (tx) => {
+    const lock = await tx.execute<{ locked: boolean }>(sql`SELECT pg_try_advisory_xact_lock(${DISPATCH_LOCK}) AS locked`);
+    if (!lock.rows[0]?.locked) return { delivered: 0, failed: 0, skipped: 0, busy: true };
+    return runPending(limit);
+  });
+}
+
+async function runPending(limit: number): Promise<DispatchResult> {
   // Fewest attempts first: events stuck behind a down connector must not starve fresh ones (e.g. the reconnect notification).
   const pending = await db
     .select()
@@ -65,7 +79,7 @@ export async function dispatchPendingEvents(limit = 100): Promise<DispatchResult
     .orderBy(asc(integrationEvents.attempts), asc(integrationEvents.createdAt))
     .limit(limit);
 
-  const result: DispatchResult = { delivered: 0, failed: 0, skipped: 0 };
+  const result: DispatchResult = { delivered: 0, failed: 0, skipped: 0, busy: false };
 
   for (const event of pending) {
     const connectors = registry.get(event.eventType);
