@@ -5,6 +5,7 @@ import { auditEvents, sessions, users } from "@/lib/db/schema";
 import { authTokens } from "@/lib/db/schema/auth-tokens";
 import { hashPassword } from "@/lib/auth";
 import { truncateAll } from "@/lib/testing/seed";
+import { createApiToken, verifyApiToken } from "./api-tokens";
 import { login } from "./auth";
 import { isSessionLive, startSession } from "./sessions";
 import { acceptInvitation, appBaseOrigin, confirmPasswordReset, requestPasswordReset, sendInvitation } from "./auth-tokens-flows";
@@ -127,11 +128,13 @@ describe("confirmPasswordReset", () => {
     const a = await startSession(user.id);
     const b = await startSession(user.id);
     const c = await startSession(other.id);
+    const apiToken = await createApiToken({ name: "agent", userId: user.id, scopes: ["requisitions:read"] });
     await requestPasswordReset(user.email, transport);
     await confirmPasswordReset({ token: tokenOf(sent[0]), password: "brand-new-pass" });
     expect(await isSessionLive(a)).toBe(false);
     expect(await isSessionLive(b)).toBe(false);
     expect(await isSessionLive(c)).toBe(true);
+    expect(await verifyApiToken(apiToken.plaintext)).toBeTruthy(); // API tokens survive a reset (Gate A)
     expect(await db.select().from(sessions).where(and(eq(sessions.userId, user.id)))).toHaveLength(2);
   });
 
