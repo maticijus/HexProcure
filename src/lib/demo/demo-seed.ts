@@ -202,7 +202,7 @@ async function seedHistory(ids: { supplier: Ids; cc: Ids }, cat: Ids, ctx: Ctx) 
         purchaseOrderId: po.id, description: row.item, quantityOrdered: qty, unitPriceMinor: eur(row.unit), categoryId: cat[row.category],
       }).returning();
       const [inv] = await db.insert(invoices).values({
-        supplierId: po.supplierId, purchaseOrderId: po.id, number: historyInvoiceNumber(row.supplier, when),
+        supplierId: po.supplierId, purchaseOrderId: po.id, currency: po.currency, number: historyInvoiceNumber(row.supplier, when),
         status: "APPROVED", createdAt: when,
       }).returning();
       await db.insert(invoiceLines).values({ invoiceId: inv.id, poLineId: line.id, quantity: qty, unitPriceMinor: eur(row.unit) });
@@ -218,7 +218,7 @@ async function seedHistory(ids: { supplier: Ids; cc: Ids }, cat: Ids, ctx: Ctx) 
       purchaseOrderId: po.id, description: row.item, quantityOrdered: row.qty[0], unitPriceMinor: eur(row.unit), categoryId: cat[row.category],
     }).returning();
     const [inv] = await db.insert(invoices).values({
-      supplierId: po.supplierId, purchaseOrderId: po.id, number: historyInvoiceNumber(row.supplier, when), status: "APPROVED", createdAt: when,
+      supplierId: po.supplierId, purchaseOrderId: po.id, currency: po.currency, number: historyInvoiceNumber(row.supplier, when), status: "APPROVED", createdAt: when,
     }).returning();
     await db.insert(invoiceLines).values({ invoiceId: inv.id, poLineId: line.id, quantity: row.qty[0], unitPriceMinor: eur(row.unit) });
   }

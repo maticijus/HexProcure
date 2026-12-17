@@ -54,7 +54,7 @@ async function main() {
   await db.insert(poLines).values({ purchaseOrderId: po.id, description: "Standing desk", quantityOrdered: 4, unitPriceMinor: 44_900 });
 
   const [inv] = await db.insert(invoices).values({
-    supplierId: acme.id, purchaseOrderId: po.id, number: "ACME-2026-001",
+    supplierId: acme.id, purchaseOrderId: po.id, currency: po.currency, number: "ACME-2026-001",
   }).returning();
   await db.insert(invoiceLines).values({ invoiceId: inv.id, poLineId: (await db.select().from(poLines).where(eq(poLines.purchaseOrderId, po.id)))[0].id, quantity: 4, unitPriceMinor: 44_900 });
 

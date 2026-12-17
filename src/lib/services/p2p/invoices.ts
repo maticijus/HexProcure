@@ -107,7 +107,7 @@ async function assertInvoiceLinesBelongToPo(tx: Tx, purchaseOrderId: string, lin
 
 async function insertInvoiceWithLines(
   tx: Tx,
-  po: { id: string; supplierId: string },
+  po: { id: string; supplierId: string; currency: string },
   number: string,
   lines: InvoiceInputLine[],
   statedTaxMinor: number | null,
@@ -120,6 +120,7 @@ async function insertInvoiceWithLines(
       .values({
         supplierId: po.supplierId,
         purchaseOrderId: po.id,
+        currency: po.currency,
         number,
         status: "PENDING",
         statedTaxMinor,

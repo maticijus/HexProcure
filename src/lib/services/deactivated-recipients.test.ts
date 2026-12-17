@@ -37,7 +37,7 @@ describe("notification mail skips deactivated users", () => {
     const [approval] = await db.select().from(approvals);
     await decideApproval(approval.id, s.manager.id, "approve");
     const po = await createPurchaseOrder(req.id, s.manager.id);
-    const [invoice] = await db.insert(invoices).values({ supplierId: s.supplier.id, purchaseOrderId: po.purchaseOrderId, number: "INV-D" }).returning();
+    const [invoice] = await db.insert(invoices).values({ supplierId: s.supplier.id, purchaseOrderId: po.purchaseOrderId, currency: "EUR", number: "INV-D" }).returning();
     await db.insert(invoiceLines).values({ invoiceId: invoice.id, poLineId: null, quantity: 9, unitPriceMinor: 1 });
     await deactivate(s.finance.id);
     await matchInvoiceById(invoice.id, s.manager.id);

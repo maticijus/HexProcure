@@ -276,6 +276,7 @@ describe("B4 invoice lines must belong to the invoiced PO", () => {
       .values({
         supplierId: s.supplier.id,
         purchaseOrderId: poA,
+        currency: "EUR",
         number: "INV-B4M",
       })
       .returning();
@@ -417,7 +418,7 @@ describe("M3 only committed invoices count as previously invoiced", () => {
     );
     const [prior] = await db
       .insert(invoices)
-      .values({ supplierId: s.supplier.id, purchaseOrderId, number: "INV-M3-PRIOR", status })
+      .values({ supplierId: s.supplier.id, purchaseOrderId, currency: "EUR", number: "INV-M3-PRIOR", status })
       .returning();
     const qty = kind === "GOODS" ? 10 : 1;
     const unit = kind === "GOODS" ? 1000 : 5000;

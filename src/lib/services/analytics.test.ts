@@ -78,7 +78,7 @@ async function approvedInvoice(opts: {
 
   const createdAt = FINANCE_MONTHS_AGO(opts.monthsAgo ?? 0);
   const [inv] = await db.insert(invoices).values({
-    supplierId: supplier.id, purchaseOrderId: po.id,
+    supplierId: supplier.id, purchaseOrderId: po.id, currency: opts.currency ?? "EUR",
     number: `N-${Math.random()}`, status: "APPROVED", createdAt,
   }).returning();
   await db.update(invoices).set({ createdAt }).where(sql`id = ${inv.id}`);
@@ -136,7 +136,7 @@ describe("spendByGroup", () => {
     const [inv] = await db.insert(invoices).values({
       supplierId: (await db.select().from(suppliers))[0].id,
       purchaseOrderId: (await db.select().from(purchaseOrders))[0].id,
-      number: "X", status: "EXCEPTION",
+      currency: "EUR", number: "X", status: "EXCEPTION",
     }).returning();
     void inv;
 

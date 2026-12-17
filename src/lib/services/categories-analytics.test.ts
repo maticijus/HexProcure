@@ -41,7 +41,7 @@ async function approvedInvoice(
     .returning();
   const [inv] = await db
     .insert(invoices)
-    .values({ supplierId: s.supplier.id, purchaseOrderId: po.id, number: `N-${crypto.randomUUID()}`, status: "APPROVED" })
+    .values({ supplierId: s.supplier.id, purchaseOrderId: po.id, currency, number: `N-${crypto.randomUUID()}`, status: "APPROVED" })
     .returning();
   for (const l of lines) {
     const [pl] = await db
