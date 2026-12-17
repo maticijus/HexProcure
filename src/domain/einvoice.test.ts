@@ -308,3 +308,12 @@ describe("mapEInvoice", () => {
     }
   });
 });
+
+describe("invisible formatting characters", () => {
+  it.each(["\u00ad", "\u061c", "\u2060", "\u2061", "\u2062", "\u2063", "\u2064"])(
+    "replaces U+%s in a draft string",
+    (character) => {
+      expect(mapEInvoice(ubl({ ID: `A${character}B` })).number).toBe("A B");
+    },
+  );
+});
