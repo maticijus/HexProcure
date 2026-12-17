@@ -326,7 +326,7 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (139 files, 1453 tests with TEST_REDIS_URL and TEST_S3_ENDPOINT set; the Redis and S3 tests skip without them)
+npx vitest run             # unit + integration tests (139 files, 1456 tests with TEST_REDIS_URL and TEST_S3_ENDPOINT set; the Redis and S3 tests skip without them)
 npx vitest run --coverage  # with coverage gate on business logic
 npm run test:e2e           # Playwright suite, 35 tests in 17 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
@@ -405,7 +405,7 @@ flowchart LR
 - Several app nodes: with `S3_BUCKET` set, attachments go to an S3-compatible bucket, and the dispatch timer and the recurring-requisition run are safe on every node (one Postgres advisory lock each). That path is proven against an S3 mock and unit tests only, not against a real provider, and existing files must be copied to the bucket by hand. Still open: the CSV directory (`INTEGRATION_CSV_DIR`) needs one shared mount, because the connector appends to local files; Redis Cluster and Sentinel are not covered; there is no switch to fail closed during a Redis outage; without `REDIS_URL` the per-client limit keys on the raw address, so an IPv6 client can rotate addresses inside one /64 past it. See "Running more than one app instance" in [docs/deployment.md](docs/deployment.md).
 - The indexes `requisitions_auto_approved_idx`, `idempotency_keys_created_at_idx` and `requisition_client_reference_idx` are declared in `src/lib/db/schema.ts` now, but `drizzle-kit push` is still not supported on this database. A dry run still lists statements that drop `_migrations`, the sequences `rfq_number_seq` and `contract_number_seq`, several CHECK constraints, and rename or recreate foreign keys and other indexes. Apply schema changes only with `scripts/migrate.mjs`.
 - Not built yet: invoices without a purchase order, structured e-invoice formats, credit notes, a payment file export and an aging report. Tax rates exist on invoice lines only; requisitions and purchase orders are net, and QuickBooks receives net totals. The full list with evidence is in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes).
-- API tokens created before migration 0014 (`legacy:full`) still pass every route whose scope is null, including invoice approve and user invitation.
+- API tokens created before migration 0014 (`legacy:full`) still pass the null-scope routes that do not refuse tokens in code, including invoice approve and revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms and payment refuse every token.
 - Invoice creation has no role check for session users: any signed-in user can create an invoice (the match and approve steps are role-gated). Only the payment terms at create are limited to FINANCE and ADMIN.
 - A match call that runs at the same moment as an approve could leave a PAID invoice in a status other than APPROVED. Inferred from the code, not reproduced.
 - Requisition and purchase order read queries still sum line products in `int4`.
