@@ -35,6 +35,7 @@ export const invoices = {
   "invoices.tax_rate_percent": "Tax rate (%)",
   "invoices.tax_rate_problem": "Tax rate must be a percent from 0 to 100, for example 19 or 7.5",
   "invoices.stated_tax_problem": "Stated tax total must be an amount such as 38.00",
+  "invoices.amount_problem": "Each invoiced line needs an amount such as 12.50",
   "invoices.tax_rate": "Tax rate",
   "invoices.tax": "Tax",
   "invoices.net_total": "Net total",

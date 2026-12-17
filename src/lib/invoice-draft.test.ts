@@ -30,7 +30,7 @@ describe("toInvoicePayload", () => {
   it("honours zero-decimal currencies", () => {
     const lines = prefillLines([{ ...goods, unitPriceMinor: 1500 }], "JPY");
     expect(lines[0].unitPrice).toBe("1500");
-    expect(toInvoicePayload(lines, "JPY")[0].unitPriceMinor).toBe(1500);
+    expect(toInvoicePayload(lines, "JPY")![0].unitPriceMinor).toBe(1500);
   });
 
   it("toInvoicePayload reads a typed amount without a float", () => {
@@ -100,11 +100,11 @@ describe("invoice tax input", () => {
   });
 
   it("leaves the rate out when the field is blank, so it stays unknown", () => {
-    expect(toInvoicePayload(draft([undefined, "", "  "]), "EUR").every((l) => !("taxRateBps" in l))).toBe(true);
+    expect(toInvoicePayload(draft([undefined, "", "  "]), "EUR")!.every((l) => !("taxRateBps" in l))).toBe(true);
   });
 
   it("sends a typed 0 as a known rate of 0", () => {
-    expect(toInvoicePayload(draft(["0"]), "EUR")[0].taxRateBps).toBe(0);
+    expect(toInvoicePayload(draft(["0"]), "EUR")![0].taxRateBps).toBe(0);
   });
 
   it("reports a rate that is not a percent from 0 to 100", () => {
