@@ -12,7 +12,7 @@ import { todayIso } from "@/lib/timezone";
 import type { FileStore } from "@/lib/storage/file-store";
 import { createFileStoreFromEnv } from "@/lib/storage/create-file-store";
 import { assertFinanceOrAdmin } from "./p2p/invoice-payment";
-import { assertSession, audit, DomainError, pgError, type Tx } from "./p2p/shared";
+import { assertSession, audit, DomainError, pgError, pgErrorCode, type Tx } from "./p2p/shared";
 import { loadOpenInvoices, type OpenInvoice } from "./payables";
 
 const SESSION_ONLY = "Payment files can only be used in a FINANCE or ADMIN session, not with an API token";
@@ -103,24 +103,25 @@ function refuse(problems: Problem[]): never {
 }
 
 /** One UPDATE is the lock: an invoice another export holds, or one that is not open, matches no row. */
-async function lockInvoices(tx: Tx, ids: string[]): Promise<Set<string>> {
+async function lockInvoices(tx: Tx, ids: string[]): Promise<{ locked: Set<string>; problems: Problem[] }> {
   const locked = await tx
     .update(invoices)
     .set({ paymentStatus: "SCHEDULED" })
     .where(and(inArray(invoices.id, ids), eq(invoices.kind, "INVOICE"), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "UNPAID")))
     .returning({ id: invoices.id });
   const got = new Set(locked.map((r) => r.id));
-  if (got.size === ids.length) return got;
+  if (got.size === ids.length) return { locked: got, problems: [] };
   const missing = ids.filter((id) => !got.has(id));
   const rows = await tx.select({ id: invoices.id, kind: invoices.kind, status: invoices.status, paymentStatus: invoices.paymentStatus }).from(invoices).where(inArray(invoices.id, missing));
   const byId = new Map(rows.map((r) => [r.id, r]));
-  refuse(
-    missing.map((invoiceId) => {
+  return {
+    locked: got,
+    problems: missing.map((invoiceId) => {
       const r = byId.get(invoiceId);
       const rule = !r ? "INVOICE_NOT_FOUND" : r.kind !== "INVOICE" ? "NOT_AN_INVOICE" : r.status !== "APPROVED" ? "INVOICE_NOT_APPROVED" : r.paymentStatus === "PAID" ? "INVOICE_ALREADY_PAID" : "INVOICE_ALREADY_SCHEDULED";
       return { invoiceId, rule };
     }),
-  );
+  };
 }
 
 export async function createPaymentFile(input: CreatePaymentFileInput, actorUserId: string) {
@@ -131,20 +132,17 @@ export async function createPaymentFile(input: CreatePaymentFileInput, actorUser
       await assertFinanceOrAdmin(tx, actorUserId);
       const ids = checkInput(input);
       const debtor = readDebtorConfig(process.env);
-      const locked = await lockInvoices(tx, [...ids].sort());
+      const { locked, problems: lockProblems } = await lockInvoices(tx, [...ids].sort());
 
       const { items: open } = await loadOpenInvoices(tx, { invoiceIds: [...locked], limit: MAX_INVOICES });
       const openById = new Map(open.map((i) => [i.id, i]));
       const { archived, bank } = await supplierState(tx, [...new Set(open.map((i) => i.supplierId))]);
 
-      const problems: Problem[] = [];
+      const problems: Problem[] = [...lockProblems];
       const lines: { invoiceId: string; number: string; name: string; iban: string; amountMinor: number }[] = [];
       for (const invoiceId of ids) {
         const inv = openById.get(invoiceId);
-        if (!inv) {
-          problems.push({ invoiceId, rule: "INVOICE_NOT_FOUND" });
-          continue;
-        }
+        if (!inv) continue;
         const b = bank.get(inv.supplierId);
         const rules = exportRules(inv, archived.get(inv.supplierId) === true, b);
         for (const rule of rules) problems.push({ invoiceId, rule });
@@ -180,7 +178,8 @@ export async function createPaymentFile(input: CreatePaymentFileInput, actorUser
         await tx.insert(paymentFileItems).values(built.map((l) => ({ id: l.itemId, paymentFileId: fileId, invoiceId: l.invoiceId, amountMinor: l.amountMinor, ibanLast4: l.iban.slice(-4) })));
       } catch (error) {
         if (pgError(error).constraint === "payment_file_items_live_invoice_uq") refuse(built.map((l) => ({ invoiceId: l.invoiceId, rule: "INVOICE_ALREADY_SCHEDULED" })));
-        throw error;
+        // The driver error carries the statement parameters; only the Postgres code leaves.
+        throw new Error(`Payment file items database error ${pgErrorCode(error) ?? ""}`.trim());
       }
       await audit(tx, "payment_file", fileId, "PAYMENT_FILE_EXPORTED", actorUserId, { itemCount: built.length, totalMinor, executionDate: input.executionDate });
       for (const l of built) await audit(tx, "invoice", l.invoiceId, "PAYMENT_SCHEDULED", actorUserId, { paymentFileId: fileId, amountMinor: l.amountMinor });
