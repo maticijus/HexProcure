@@ -5,6 +5,17 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
+The payment side of the loop: invoices without a purchase order, tax on invoice
+lines, credit notes, payment status, an aging report and a payment file export
+for EUR, plus XML e-invoice import, password reset and invitation links, user
+administration and support for several app instances.
+
+Upgrading from 0.2.0: run `scripts/migrate.mjs` for migrations `0022` to `0028`,
+with the app stopped for `0026` (see `docs/deployment.md`). Creating an invoice
+now needs the FINANCE or ADMIN role.
+
 ### Added
 
 - **Aging report**: open invoices per supplier and currency in six buckets (not due, 1 to 30, 31 to 60, 61 to 90, over 90 days past due, no due date), as `GET /api/v1/analytics/aging` (JSON, or CSV with `?format=csv`) and the page `/analytics/aging`, for FINANCE and ADMIN. State of today, no history. Read-only, no migration.
@@ -228,5 +239,6 @@ management UI.
 - Pull-based integration dispatch — schedule it with cron in production
 - No payments execution; invoice approval is the end of the loop
 
+[0.3.0]: https://github.com/maticijus/hexprocure/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/maticijus/hexprocure/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/maticijus/hexprocure/releases/tag/v0.1.0
