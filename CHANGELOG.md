@@ -14,7 +14,8 @@ administration and support for several app instances.
 
 Upgrading from 0.2.0: run `scripts/migrate.mjs` for migrations `0022` to `0028`,
 with the app stopped for `0026` (see `docs/deployment.md`). Creating an invoice
-now needs the FINANCE or ADMIN role.
+now needs the FINANCE or ADMIN role, and approving an invoice needs a user
+session: every API token is refused.
 
 ### Added
 
