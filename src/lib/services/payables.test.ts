@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { db, pool } from "@/lib/db";
-import { invoiceLines, invoices, suppliers } from "@/lib/db/schema";
-import { truncateAll } from "@/lib/testing/seed";
-import { agingReport, loadOpenInvoices } from "./payables";
+import { invoiceLines, invoices, poLines, purchaseOrders, suppliers } from "@/lib/db/schema";
+import { seedOrg, truncateAll } from "@/lib/testing/seed";
+import { MAX_OPEN_INVOICES, agingReport, loadOpenInvoices } from "./payables";
 
 beforeEach(async () => {
   await truncateAll();
@@ -106,5 +106,57 @@ describe("agingReport", () => {
     expect(report.asOf).toBe(TODAY);
     expect(report.currencies).toHaveLength(1);
     expect(report.currencies[0].suppliers[0]).toMatchObject({ d31_60: 10_000, totalMinor: 10_000, taxUnknown: false });
+  });
+});
+
+describe("loadOpenInvoices net basis", () => {
+  it("counts amount_minor on SERVICE lines only, and quantity times price on GOODS lines", async () => {
+    const org = await seedOrg();
+    const [po] = await db.insert(purchaseOrders).values({ supplierId: org.supplier.id, costCenterId: org.cc.id }).returning();
+    const [goods, service] = await db
+      .insert(poLines)
+      .values([
+        { purchaseOrderId: po.id, description: "Goods", quantityOrdered: 2, unitPriceMinor: 1_000, kind: "GOODS" },
+        { purchaseOrderId: po.id, description: "Service", quantityOrdered: 1, unitPriceMinor: 1_000, kind: "SERVICE" },
+      ])
+      .returning();
+    const [inv] = await db
+      .insert(invoices)
+      .values({ supplierId: org.supplier.id, purchaseOrderId: po.id, currency: "EUR", number: "NB-1", status: "APPROVED", dueDate: daysBack(10), statedTaxMinor: 0 })
+      .returning();
+    await db.insert(invoiceLines).values([
+      { invoiceId: inv.id, poLineId: goods.id, quantity: 2, unitPriceMinor: 1_000, amountMinor: 9_999 },
+      { invoiceId: inv.id, poLineId: service.id, quantity: 1, unitPriceMinor: 1_000, amountMinor: 7_000 },
+    ]);
+    expect((await loadOpenInvoices(db)).items[0].openMinor).toBe(2_000 + 7_000);
+  });
+});
+
+describe("loadOpenInvoices cap and order", () => {
+  it("orders by oldest due date first with no due date last", async () => {
+    const s = await supplier();
+    await invoice(s.id, { number: "O-null", dueDate: null });
+    await invoice(s.id, { number: "O-10", dueDate: daysBack(10) });
+    await invoice(s.id, { number: "O-30", dueDate: daysBack(30) });
+    const { items, truncated } = await loadOpenInvoices(db);
+    expect(items.map((i) => i.number)).toEqual(["O-30", "O-10", "O-null"]);
+    expect(truncated).toBe(false);
+  });
+
+  it("stops at the cap, keeps the oldest due dates and reports truncated", async () => {
+    const s = await supplier();
+    await invoice(s.id, { number: "C-null", dueDate: null });
+    await invoice(s.id, { number: "C-10", dueDate: daysBack(10) });
+    await invoice(s.id, { number: "C-30", dueDate: daysBack(30) });
+    const capped = await loadOpenInvoices(db, { limit: 2 });
+    expect(capped.truncated).toBe(true);
+    expect(capped.items.map((i) => i.number)).toEqual(["C-30", "C-10"]);
+    const exact = await loadOpenInvoices(db, { limit: 3 });
+    expect(exact.truncated).toBe(false);
+    expect(exact.items).toHaveLength(3);
+  });
+
+  it("the default cap is 5,000", () => {
+    expect(MAX_OPEN_INVOICES).toBe(5_000);
   });
 });

@@ -46,9 +46,18 @@ describe("GET /api/v1/analytics/aging", () => {
     expect((await GET(bearerRequest(await mint(org.requester.id, ["analytics:read"]), "GET", undefined, url()))).status).toBe(403);
   });
 
-  it("rejects an unknown format with 400", async () => {
+  it("rejects any format other than csv with 400, json included", async () => {
     const cookie = await sessionCookie("FINANCE");
-    expect((await GET(apiRequest(cookie, "GET", undefined, url("?format=xml")))).status).toBe(400);
+    for (const q of ["?format=xml", "?format=json", "?format="]) {
+      expect((await GET(apiRequest(cookie, "GET", undefined, url(q)))).status).toBe(400);
+    }
+  });
+
+  it("a supplier named TOTAL is not mistaken for the currency total line", async () => {
+    await openInvoice("TOTAL", 100);
+    const res = await GET(apiRequest(await sessionCookie("FINANCE"), "GET", undefined, url("?format=csv")));
+    const lines = (await res.text()).trimEnd().split("\n");
+    expect(lines.slice(1).map((l) => l.split(",").slice(0, 2).join(","))).toEqual(["EUR,TOTAL", "EUR,"]);
   });
 
   it("the CSV has one line per supplier and a total per currency", async () => {
@@ -65,7 +74,7 @@ describe("GET /api/v1/analytics/aging", () => {
     expect(lines.slice(1)).toEqual([
       "EUR,Acme,0.00,0.00,0.00,0.00,123.45,0.00,123.45,false",
       "EUR,Beta,0.00,0.00,0.00,0.00,0.05,0.00,0.05,false",
-      "EUR,TOTAL,0.00,0.00,0.00,0.00,123.50,0.00,123.50,false",
+      "EUR,,0.00,0.00,0.00,0.00,123.50,0.00,123.50,false",
     ]);
   });
 });
