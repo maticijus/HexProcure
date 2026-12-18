@@ -135,6 +135,7 @@ describe("supplier bank details", () => {
       await failsWith(confirmBankDetails(s.supplier.id, { iban: IBAN }, s.admin2.id), "FORBIDDEN");
     });
     expect((await getBankDetails(s.supplier.id, s.admin.id)).iban).toBe(IBAN);
+    await runWithToken(token, () => failsWith(listBankDetailStatus(), "FORBIDDEN"));
   });
 
   it("a change is audited with old and new value masked to the last four characters", async () => {
@@ -188,6 +189,26 @@ describe("supplier bank details", () => {
     await failsWith(setBankDetails(s.supplier.id, { iban: OTHER }, s.finance.id), "INVALID_STATE");
     await failsWith(setBankDetails(crypto.randomUUID(), { iban: OTHER }, s.finance.id), "NOT_FOUND");
     expect((await getBankDetails(s.supplier.id, s.admin.id)).iban).toBe(IBAN);
+  });
+
+  it("confirm refuses an archived supplier", async () => {
+    const s = await setup();
+    await setBankDetails(s.supplier.id, { iban: IBAN }, s.finance.id);
+    await db.update(suppliers).set({ archivedAt: sql`now()` }).where(eq(suppliers.id, s.supplier.id));
+    await failsWith(confirmBankDetails(s.supplier.id, { iban: IBAN }, s.admin.id), "INVALID_STATE", "Supplier is archived");
+    expect((await getBankDetails(s.supplier.id, s.admin.id)).status).toBe("UNCONFIRMED");
+  });
+
+  it("the confirm answer carries the status and no IBAN", async () => {
+    const s = await setup();
+    await setBankDetails(s.supplier.id, { iban: IBAN }, s.finance.id);
+    const admin = await sessionCookie("ADMIN");
+    const res = await confirmRoute(apiRequest(admin, "POST", { iban: IBAN }), idParams(s.supplier.id));
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain(IBAN);
+    expect(JSON.parse(text)).toMatchObject({ status: "CONFIRMED" });
+    expect(JSON.parse(text)).not.toHaveProperty("iban");
   });
 
   it("GET /suppliers and PATCH /suppliers/:id carry no bank details", async () => {
