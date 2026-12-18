@@ -13,6 +13,12 @@ import {
 /** Leaf-to-root order so FKs never block; must cover EVERY table in the
  *  schema or tests leak state across runs (see seed.test.ts guard). */
 export const TRUNCATE_TABLES = [
+  "payment_file_items",
+  "payment_files",
+  "supplier_bank_details",
+  "payment_file_items",
+  "payment_files",
+  "supplier_bank_details",
   "llm_usage",
   "integration_events",
   "qbo_sync_map",

@@ -47,4 +47,5 @@ export const enums = {
   "kind.CREDIT_NOTE": "Credit note",
   "status.UNPAID": "UNPAID",
   "status.PAID": "PAID",
+  "status.SCHEDULED": "SCHEDULED",
 } as const;
