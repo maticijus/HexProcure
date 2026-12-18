@@ -61,6 +61,7 @@ const R = (method: string, path: string, scope: Scope | typeof OWN_TOKEN | null)
  *  listed, so a new route cannot inherit a scope by accident. */
 export const ROUTE_SCOPES: readonly RouteEntry[] = [
   R("GET", "/analytics/accruals", "analytics:read"),
+  R("GET", "/analytics/aging", "analytics:read"),
   R("GET", "/analytics/spend", "analytics:read"),
   R("GET", "/analytics/summary", "analytics:read"),
   R("GET", "/approval-rules", null),

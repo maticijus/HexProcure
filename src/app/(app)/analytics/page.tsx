@@ -44,6 +44,7 @@ export default async function AnalyticsPage({
       {link("category", t("categories.by_category"))}
       {link("month", t("analytics.month"))}
       {link("accruals", t("analytics.accruals"))}
+      <a href="/analytics/aging" className={BTN_SECONDARY}>{t("analytics.aging")}</a>
     </div>
   );
 
