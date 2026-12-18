@@ -17,6 +17,7 @@ import {
   createPaymentFile,
   getPaymentFile,
   getPaymentFileContent,
+  listExportableInvoices,
   listPaymentFiles,
   setPaymentFileStoreForTesting,
 } from "./payment-files";
@@ -417,5 +418,23 @@ describe("no IBAN leaks", () => {
     const text = JSON.stringify([err.message, err.details, await db.select().from(auditEvents), log.mock.calls, info.mock.calls, out]);
     expect(text).not.toContain(IBAN);
     expect(text).not.toContain(DEBTOR_IBAN);
+  });
+});
+
+describe("listExportableInvoices", () => {
+  it("lists the UNPAID open invoices with the bank status and the rules an export would refuse", async () => {
+    const o = await setup();
+    const ok = await ready(o, "E-1");
+    const [other] = await db.insert(suppliers).values({ name: "NoBank" }).returning();
+    const bad = await invoice(o, "E-2", { supplierId: other.id });
+    await invoice(o, "E-3", { payment: "SCHEDULED" });
+    await invoice(o, "E-4", { payment: "PAID" });
+    const rows = await listExportableInvoices(o.finance.id);
+    expect(rows.map((r) => r.number).sort()).toEqual(["E-1", "E-2"]);
+    expect(rows.find((r) => r.id === ok.id)).toMatchObject({ bankStatus: "CONFIRMED", rules: [], openMinor: 10_000 });
+    expect(rows.find((r) => r.id === bad.id)).toMatchObject({ bankStatus: "MISSING", rules: ["BANK_DETAILS_MISSING"] });
+    expect(JSON.stringify(rows)).not.toContain(IBAN);
+    expect((await refused(listExportableInvoices(o.requester.id))).code).toBe("FORBIDDEN");
+    expect((await refused(runWithToken({ id: crypto.randomUUID(), kind: "user", label: null }, () => listExportableInvoices(o.finance.id)))).code).toBe("FORBIDDEN");
   });
 });
