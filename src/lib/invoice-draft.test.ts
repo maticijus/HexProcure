@@ -314,6 +314,6 @@ describe("unmatched service lines", () => {
   it("an unreadable amount on a service line still blocks the save", () => {
     const next = unmatchedService().map((l) => (l.kind === "SERVICE" ? { ...l, unitPrice: "abc" } : l));
     expect(toInvoicePayload(next, "EUR")).toBeNull();
-    expect(toInvoicePayload(next.map((l) => ({ ...l, unitPrice: "" })), "EUR")).toEqual([{ poLineId: "g1", quantity: 1, unitPriceMinor: 9_900 }]);
+    expect(toInvoicePayload(next.map((l) => (l.kind === "SERVICE" ? { ...l, unitPrice: "" } : l)), "EUR")).toEqual([{ poLineId: "g1", quantity: 1, unitPriceMinor: 9_900 }]);
   });
 });
