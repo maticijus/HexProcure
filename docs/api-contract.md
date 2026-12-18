@@ -92,10 +92,10 @@ A session cookie is accepted only while its `sessions` row exists, is not revoke
   - Invoice without an order: decides the next step (its role, or ADMIN). Returns `{ status: "MATCHED", pendingSteps }` until the last step, which consumes the budget of the issue month per cost center and returns `{ status: "APPROVED" }`. No budget or a budget in another currency gives 409, a budget too small 422 `BUDGET_EXCEEDED`; the step stays undecided.
 - A credit note on an order also appears in the `invoices` list of `GET /requisitions/:id/status`, and its status counts for `nextAction`.
 - `POST /invoices/extract` - multipart: `file`, optional `purchaseOrderId` (UUID). OCR draft `{ draft, lines, linesSource: "llm"|"none", warnings?, rawText }`. 501 unless `INTEGRATION_OCR_URL` is set. Line extraction runs only when `ANTHROPIC_API_KEY` is set.
-- `POST /api/v1/invoices/import` - multipart: `file`, an XML e-invoice (type `application/xml` or `text/xml`, or a name ending in `.xml`), at most 5 MiB. FINANCE or ADMIN session, or a token with `invoices:write` (or `legacy:full`) whose owner is FINANCE or ADMIN. Parses UBL 2.1 Invoice and CreditNote and CII CrossIndustryInvoice XML. Writes nothing.
+- `POST /invoices/import` (under `/api/v1`, as all paths here) - multipart: `file`, an XML e-invoice (type `application/xml` or `text/xml`, or a name ending in `.xml`), at most 5 MiB. FINANCE or ADMIN session, or a token with `invoices:write` (or `legacy:full`) whose owner is FINANCE or ADMIN. Parses UBL 2.1 Invoice and CreditNote and CII CrossIndustryInvoice XML. Writes nothing.
   - 200 `{ draft, proposals }`. `draft`: `format` (`UBL` or `CII`), `kind` (`INVOICE` or `CREDIT_NOTE`), `number`, `issueDate`, `dueDate`, `currency`, `supplierName`, `supplierTaxId`, `buyerName`, `orderReference`, `creditedInvoiceNumber`, `statedNetMinor`, `statedTaxMinor`, `statedGrossMinor`, `lines: [{ description, name?, quantity, unitPriceMinor, netMinor, taxRateBps }]` and `warnings: [{ code, line?, value? }]`. Values the file does not give, or that cannot be used, are null. `proposals`: `supplierId`, `purchaseOrderId`, `creditedInvoiceId` (each null when not found) and `warnings: [{ code }]`.
   - 400 `VALIDATION`: no `file` field, not an XML file, or a refused file. A refused file adds `details: { rule, field? }`; the rules are the keys of `REFUSALS` in `src/domain/einvoice.ts`. 403: wrong role (`Requires FINANCE or ADMIN role`) or `Token lacks scope invoices:write`. 411: no `Content-Length`. 413: the file is over 5 MiB, or the request body is over 5 MiB plus 64 KiB.
-  - A token caller saves the result with `POST /invoices` under the rules of that route: it cannot send `issueDate` or `dueDate`, and it cannot attach the file.
+  - A token caller saves the result with `POST /invoices` under the rules of that route: it cannot send `issueDate` or `dueDate`. No attachment route is open to a scoped token, so only `legacy:full` can attach the file.
 
 ### Sourcing (RFQs)
 One currency per RFQ; money is integer minor units. Quotes are entered by a buyer on the supplier's behalf; there is no supplier portal. Role mapping: create and edit-while-DRAFT take any signed-in role (edit: the creator or a buyer); send, close, record or withdraw a quote and award take MANAGER, FINANCE or ADMIN ("buyer", the same roles that may order and send POs); cancel takes a buyer, or the creator while DRAFT.
@@ -212,6 +212,7 @@ Quote:       RECEIVED ⇄ WITHDRAWN (re-entering a quote makes it RECEIVED again
 | Cancel PO | – | ✓ | ✓ | ✓ |
 | Receive goods, accept services | ✓ | ✓ | ✓ | ✓ |
 | Create invoice or credit note | – | – | ✓ | ✓ |
+| Import an XML e-invoice into a draft | – | – | ✓ | ✓ |
 | Run match | ✓ | ✓ | ✓ | ✓ |
 | Approve an order invoice or credit note (session only) | – | – | ✓ | ✓ |
 | Approve a step of an invoice without an order (session only) | – | steps routed to MANAGER | steps routed to FINANCE | any step |

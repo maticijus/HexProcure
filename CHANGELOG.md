@@ -29,7 +29,7 @@ All notable changes to HexProcure are documented here, grouped loosely per
 - Purchase order line `amountInvoicedMinor` in the API and MCP reads is now net of approved credit notes: 0 on goods lines, the billing net on service lines. `quantityInvoiced` is net of approved credit notes too, except on service lines, where it counts invoices only.
 - XML (`application/xml`, `text/xml`) is an allowed attachment type on every entity. Attachment downloads are sent with `nosniff`, an ASCII fallback file name and `filename*` in UTF-8.
 - A credit note line on a service order line needs `quantity` 1; any other quantity answers 400.
-- The invoice form for a purchase order blocks the save when a typed amount cannot be read, and sends nothing. Before, the amount was rounded.
+- The forms for an invoice or a credit note on a purchase order block the save when a typed amount cannot be read, and send nothing. Before, the amount was rounded.
 - A credit note frees order quantity only when it is `APPROVED`.
 - `GET /api/v1/invoices` also lists credit notes, with a positive `totalMinor`; their `paymentStatus` is null. `purchaseOrderId` can be null there and in the `INVOICE_APPROVED` payload.
 - The request guard (session check, CSRF origin, rate limit) moved from `src/middleware.ts` to `src/proxy.ts`, the Next.js 16 name. It runs on the Node runtime and awaits the limiter.
@@ -39,7 +39,7 @@ All notable changes to HexProcure are documented here, grouped loosely per
 ### Fixed
 
 - The Analytics bars stay between 0 and 100 percent; a group below zero has an empty bar.
-- Amounts typed on an invoice with a purchase order are read without a float.
+- Amounts typed on an invoice or credit note on a purchase order are read without a float.
 - An approved service credit note no longer lowers `quantityInvoiced` of the order line.
 - `POST /api/v1/invoices` with `amountMinor` above 2147483647 answers 400 instead of 500.
 - A match that runs at the same moment as an approve can no longer overwrite the `APPROVED` status.
