@@ -13,7 +13,7 @@ import type { FileStore } from "@/lib/storage/file-store";
 import { createFileStoreFromEnv } from "@/lib/storage/create-file-store";
 import { assertFinanceOrAdmin } from "./p2p/invoice-payment";
 import { assertSession, audit, DomainError, pgError, type Tx } from "./p2p/shared";
-import { loadOpenInvoices } from "./payables";
+import { loadOpenInvoices, type OpenInvoice } from "./payables";
 
 const SESSION_ONLY = "Payment files can only be used in a FINANCE or ADMIN session, not with an API token";
 const MAX_INVOICES = 500;
@@ -47,6 +47,54 @@ function checkInput(input: CreatePaymentFileInput): string[] {
     throw invalid("EXECUTION_DATE_INVALID", "executionDate must be a calendar date from today to 365 days ahead");
   }
   return ids;
+}
+
+type BankRow = typeof supplierBankDetails.$inferSelect;
+
+/** Every rule that keeps an open invoice out of a file. One list for the export and for the page. */
+function exportRules(inv: OpenInvoice, supplierArchived: boolean, b: BankRow | undefined): string[] {
+  const rules: string[] = [];
+  if (inv.currency !== "EUR") rules.push("CURRENCY_NOT_EUR");
+  if (supplierArchived) rules.push("SUPPLIER_ARCHIVED");
+  if (!b) rules.push("BANK_DETAILS_MISSING");
+  else if (!b.confirmedAt) rules.push("BANK_DETAILS_UNCONFIRMED");
+  else if (!isValidIban(b.iban)) rules.push("BANK_DETAILS_INVALID");
+  if (!inv.taxKnown) rules.push("AMOUNT_UNKNOWN");
+  else if (inv.openMinor <= 0) rules.push("NOTHING_TO_PAY");
+  else if (inv.openMinor > MAX_MINOR) rules.push("AMOUNT_OUT_OF_RANGE");
+  if (sepaText(inv.supplierName.slice(0, TEXT_BOUND), 70) === "") rules.push("CREDITOR_NAME_EMPTY");
+  return rules;
+}
+
+async function supplierState(tx: Tx, supplierIds: string[]) {
+  if (supplierIds.length === 0) return { archived: new Map<string, boolean>(), bank: new Map<string, BankRow>() };
+  const supplierRows = await tx.select({ id: suppliers.id, archivedAt: suppliers.archivedAt }).from(suppliers).where(inArray(suppliers.id, supplierIds));
+  const bankRows = await tx.select().from(supplierBankDetails).where(inArray(supplierBankDetails.supplierId, supplierIds));
+  return { archived: new Map(supplierRows.map((s) => [s.id, s.archivedAt !== null])), bank: new Map(bankRows.map((b) => [b.supplierId, b])) };
+}
+
+/** The UNPAID open invoices for the export page, each with the rules that would refuse it. No IBAN leaves here. */
+export async function listExportableInvoices(actorUserId: string) {
+  assertSession(SESSION_ONLY);
+  return db.transaction(async (tx) => {
+    await assertFinanceOrAdmin(tx, actorUserId);
+    const { items } = await loadOpenInvoices(tx);
+    const open = items.filter((i) => i.paymentStatus === "UNPAID");
+    const { archived, bank } = await supplierState(tx, [...new Set(open.map((i) => i.supplierId))]);
+    return open.map((i) => {
+      const b = bank.get(i.supplierId);
+      return {
+        id: i.id,
+        number: i.number,
+        supplierName: i.supplierName,
+        currency: i.currency,
+        dueDate: i.dueDate,
+        openMinor: i.openMinor,
+        bankStatus: (!b ? "MISSING" : b.confirmedAt ? "CONFIRMED" : "UNCONFIRMED") as "MISSING" | "UNCONFIRMED" | "CONFIRMED",
+        rules: exportRules(i, archived.get(i.supplierId) === true, b),
+      };
+    });
+  });
 }
 
 function refuse(problems: Problem[]): never {
@@ -87,34 +135,20 @@ export async function createPaymentFile(input: CreatePaymentFileInput, actorUser
 
       const { items: open } = await loadOpenInvoices(tx, { invoiceIds: [...locked], limit: MAX_INVOICES });
       const openById = new Map(open.map((i) => [i.id, i]));
-      const supplierIds = [...new Set(open.map((i) => i.supplierId))];
-      const supplierRows = await tx.select({ id: suppliers.id, archivedAt: suppliers.archivedAt }).from(suppliers).where(inArray(suppliers.id, supplierIds));
-      const bankRows = await tx.select().from(supplierBankDetails).where(inArray(supplierBankDetails.supplierId, supplierIds));
-      const archived = new Map(supplierRows.map((s) => [s.id, s.archivedAt !== null]));
-      const bank = new Map(bankRows.map((b) => [b.supplierId, b]));
+      const { archived, bank } = await supplierState(tx, [...new Set(open.map((i) => i.supplierId))]);
 
       const problems: Problem[] = [];
       const lines: { invoiceId: string; number: string; name: string; iban: string; amountMinor: number }[] = [];
       for (const invoiceId of ids) {
         const inv = openById.get(invoiceId);
-        const add = (rule: string) => problems.push({ invoiceId, rule });
         if (!inv) {
-          add("INVOICE_NOT_FOUND");
+          problems.push({ invoiceId, rule: "INVOICE_NOT_FOUND" });
           continue;
         }
         const b = bank.get(inv.supplierId);
-        const before = problems.length;
-        if (inv.currency !== "EUR") add("CURRENCY_NOT_EUR");
-        if (archived.get(inv.supplierId)) add("SUPPLIER_ARCHIVED");
-        if (!b) add("BANK_DETAILS_MISSING");
-        else if (!b.confirmedAt) add("BANK_DETAILS_UNCONFIRMED");
-        else if (!isValidIban(b.iban)) add("BANK_DETAILS_INVALID");
-        if (!inv.taxKnown) add("AMOUNT_UNKNOWN");
-        else if (inv.openMinor <= 0) add("NOTHING_TO_PAY");
-        else if (inv.openMinor > MAX_MINOR) add("AMOUNT_OUT_OF_RANGE");
-        const name = inv.supplierName.slice(0, TEXT_BOUND);
-        if (sepaText(name, 70) === "") add("CREDITOR_NAME_EMPTY");
-        if (problems.length === before && b) lines.push({ invoiceId, number: inv.number.slice(0, TEXT_BOUND), name, iban: normalizeIban(b.iban), amountMinor: inv.openMinor });
+        const rules = exportRules(inv, archived.get(inv.supplierId) === true, b);
+        for (const rule of rules) problems.push({ invoiceId, rule });
+        if (rules.length === 0 && b) lines.push({ invoiceId, number: inv.number.slice(0, TEXT_BOUND), name: inv.supplierName.slice(0, TEXT_BOUND), iban: normalizeIban(b.iban), amountMinor: inv.openMinor });
       }
       if (problems.length) refuse(problems);
 
