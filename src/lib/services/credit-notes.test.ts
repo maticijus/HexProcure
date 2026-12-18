@@ -528,3 +528,16 @@ describe("what the other readers see", () => {
     });
   });
 });
+
+describe("credit note approval and payment files", () => {
+  it("a credit note on a SCHEDULED invoice cannot be approved", async () => {
+    const { s, invoice, poLineId } = await orderInvoice();
+    await db.update(invoices).set({ paymentStatus: "SCHEDULED" }).where(eq(invoices.id, invoice.id));
+    const note = await credit(s, invoice.id, [goods(poLineId, 1)]);
+    await matchInvoiceById(note.id, s.finance.id);
+    await expect(approveInvoice(note.id, s.finance.id)).rejects.toMatchObject({ code: "INVALID_STATE", message: expect.stringContaining("in a payment file") });
+    expect((await db.select().from(invoices).where(eq(invoices.id, note.id)))[0].status).toBe("MATCHED");
+    await db.update(invoices).set({ paymentStatus: "UNPAID" }).where(eq(invoices.id, invoice.id));
+    expect((await approveInvoice(note.id, s.finance.id)).status).toBe("APPROVED");
+  });
+});
