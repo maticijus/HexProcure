@@ -247,7 +247,7 @@ describe("imported e-invoice drafts", () => {
     );
     expect(applied.unmatched).toBe(0);
     expect(applied.lines.map((l) => [l.quantity, l.unitPrice, l.taxRate])).toEqual([
-      ["2", "9.00", "19"],
+      ["2", "9.00", ""],
       ["1", "190.00", "19"],
       ["0", "9.00", "19"],
     ]);
@@ -268,5 +268,16 @@ describe("credit line price differences", () => {
     const applied = applyImportedCreditLines(prefill, [file("Desk lamp", 1000), file("Chair", 900)], "EUR");
     expect(applied.priceDiffers).toBe(1);
     expect(applied.lines.map((l) => [l.quantity, l.unitPrice])).toEqual([["2", "9.00"], ["2", "9.00"]]);
+  });
+});
+
+describe("credit line rate", () => {
+  it("a credit line without a usable rate in the file starts with an empty rate", () => {
+    const prefill = prefillCreditLines(
+      [{ poLineId: "a", costCenterId: null, costCenter: null, description: "Desk lamp", kind: "GOODS", quantity: 10, unitPriceMinor: 900, lineTotalMinor: 9000, taxRateBps: 1900 }],
+      "EUR",
+    );
+    const hit = { description: "Desk lamp", quantity: 2, unitPriceMinor: 900, netMinor: 1800, taxRateBps: null };
+    expect(applyImportedCreditLines(prefill, [hit], "EUR").lines[0].taxRate).toBe("");
   });
 });
