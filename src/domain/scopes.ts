@@ -127,6 +127,7 @@ export const ROUTE_SCOPES: readonly RouteEntry[] = [
   R("POST", "/invoices/:id/payment", null),
   R("DELETE", "/invoices/:id/payment", null),
   R("POST", "/invoices/extract", "invoices:write"),
+  R("POST", "/invoices/import", "invoices:write"),
   R("GET", "/license", null),
   R("GET", "/meta/entities", "requisitions:read"),
   R("GET", "/meta/options", "requisitions:read"),

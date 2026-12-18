@@ -113,6 +113,8 @@ Migrations 0026 and 0027 also set `lock_timeout` to 5 seconds. The migration scr
 - `0026_invoice_without_po` takes `ACCESS EXCLUSIVE` on `invoices`, `invoice_lines` and `budget_reservations`, fills `invoices.currency` with one `UPDATE` over every invoice row and adds foreign keys that also lock `users`, `approval_rules` and `cost_centers` against writes. An older build cannot create invoices afterwards. Run it in a quiet window, in this order: stop the app, migrate, start the new build.
 - `0027_credit_notes` takes `ACCESS EXCLUSIVE` on `invoices` for two new columns (no table rewrite), a foreign key, two CHECK scans and one small index build. Run it in a quiet window.
 
+The release with the XML e-invoice import adds no database migration. An install that has not run `0026` and `0027` still has those two pending.
+
 ### 3.3 First login & first admin
 
 1. In production, self-registration is off unless `ALLOW_SELF_REGISTRATION=true` is in `.env` (restart the app after setting it). The login page has no registration form, so register through the API; it always creates a `REQUESTER`:
@@ -289,6 +291,8 @@ server {
 ```bash
 certbot --nginx -d procure.yourcompany.com
 ```
+
+XML e-invoice import (`POST /api/v1/invoices/import`): the file cap is 5 MiB, inside the `client_max_body_size` above. The route needs a `Content-Length` header and answers 411 without one, so a proxy in front must not forward uploads chunked. An oversized file is refused before it is parsed, not before it is received: Next buffers the request body (up to its 10 MB default) before the route answers 411 or 413. To enforce a size limit at the edge, we recommend a request body limit at the reverse proxy.
 
 Cookies are `SameSite=Lax` and work over the proxied HTTPS domain unchanged.
 Set `TRUST_PROXY=true` in `.env` so rate limits apply per client IP. The app port must not be reachable except through that proxy (bind to `127.0.0.1` or firewall it): with `TRUST_PROXY=true` the app trusts the last `X-Forwarded-For` hop, so a caller who reaches the port directly can pick any value and get a fresh rate-limit budget per request, with or without Redis. Without it every client shares one bucket. With it the client is the right-most `X-Forwarded-For` hop, else `X-Real-IP`, if the value is a valid IP address. Limits per

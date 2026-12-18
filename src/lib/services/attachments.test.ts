@@ -40,6 +40,12 @@ describe("uploadAttachment", () => {
     expect(row.entityType).toBe("requisition");
   });
 
+  it.each(["application/xml", "text/xml"])("stores an e-invoice sent as %s", async (mimeType) => {
+    const s = await seedOrg();
+    const req = await createRequisitionWithLine(s.requester.id, s.supplier.id, s.cc.id, 1, 100);
+    await expect(uploadAttachment({ ...makeUpload(req.id, s.requester.id), mimeType })).resolves.toMatchObject({ mimeType });
+  });
+
   it("rejects disallowed MIME types", async () => {
     const s = await seedOrg();
     const req = await createRequisitionWithLine(s.requester.id, s.supplier.id, s.cc.id, 1, 100);

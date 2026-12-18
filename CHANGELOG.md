@@ -7,6 +7,7 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 ### Added
 
+- **XML e-invoice import**: `POST /api/v1/invoices/import` parses UBL 2.1 Invoice and CreditNote and CII CrossIndustryInvoice XML into a draft with proposed links, and the New invoice page fills the matching form from it and attaches the XML after the save. FINANCE or ADMIN session, or a token with `invoices:write` owned by one. Nothing is written by the import. New dependency `fast-xml-parser` 5.12.1. No migration.
 - **Invoices without a purchase order**: `POST /api/v1/invoices` without `purchaseOrderId` takes `currency`, `issueDate` and, per line, `description` and `costCenterId`. The invoice goes through the approval bands of its currency; the last step consumes the cost center budget of the issue month. Invoices now carry their own `currency`. Migration `0026_invoice_without_po`: stop the app, migrate, start the new build (see `docs/deployment.md`).
 - **Credit notes**: `kind: "CREDIT_NOTE"` with `creditedInvoiceId` on `POST /api/v1/invoices`, matched with the new `OVER_CREDITED` exception and approved in one step. Invoice reads add `kind`, `creditedInvoiceId`, `creditedInvoiceNumber`, and the detail adds `creditedMinor` and `openMinor`. New event `CREDIT_NOTE_APPROVED` (CSV and webhook; not QuickBooks). Migration `0027_credit_notes`.
 - The CSV export gains a last column, `credited_invoice`, and a record type `CREDIT_NOTE_HEADER` with positive amounts. A `PO_CREATED` or `INVOICE_APPROVED` file started before the deploy keeps the old header for that day, while new rows carry one more cell.
@@ -25,7 +26,10 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 - Creating an invoice needs the FINANCE or ADMIN role. This affects REQUESTER and MANAGER sessions, and tokens owned by such users.
 - Approving an invoice refuses every API token, `legacy:full` included.
-- Purchase order line `amountInvoicedMinor` in the API and MCP reads is now net of approved credit notes: 0 on goods lines, the billing net on service lines. `quantityInvoiced` is net of approved credit notes too.
+- Purchase order line `amountInvoicedMinor` in the API and MCP reads is now net of approved credit notes: 0 on goods lines, the billing net on service lines. `quantityInvoiced` is net of approved credit notes too, except on service lines, where it counts invoices only.
+- XML (`application/xml`, `text/xml`) is an allowed attachment type on every entity. Attachment downloads are sent with `nosniff`, an ASCII fallback file name and `filename*` in UTF-8.
+- A credit note line on a service order line needs `quantity` 1; any other quantity answers 400.
+- The forms for an invoice or a credit note on a purchase order block the save when a typed amount cannot be read, and send nothing. Before, the amount was rounded.
 - A credit note frees order quantity only when it is `APPROVED`.
 - `GET /api/v1/invoices` also lists credit notes, with a positive `totalMinor`; their `paymentStatus` is null. `purchaseOrderId` can be null there and in the `INVOICE_APPROVED` payload.
 - The request guard (session check, CSRF origin, rate limit) moved from `src/middleware.ts` to `src/proxy.ts`, the Next.js 16 name. It runs on the Node runtime and awaits the limiter.
@@ -34,6 +38,10 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 ### Fixed
 
+- The Analytics bars stay between 0 and 100 percent; a group below zero has an empty bar.
+- Amounts typed on an invoice or credit note on a purchase order are read without a float.
+- An approved service credit note no longer lowers `quantityInvoiced` of the order line.
+- `POST /api/v1/invoices` with `amountMinor` above 2147483647 answers 400 instead of 500.
 - A match that runs at the same moment as an approve can no longer overwrite the `APPROVED` status.
 - Test suite: the demo-seed teardown waits for its database connections to close before it drops the scratch database.
 - Dispatching the integration outbox and generating recurring requisitions are safe on several app nodes: each takes a Postgres advisory lock, so two nodes no longer drain the outbox at the same moment, and an overlapping recurring run creates no second draft for the same due template. `DispatchResult` gains `busy`. Delivery stays at least once per connector. Set `idle_in_transaction_session_timeout` above the longest dispatch run; see `docs/deployment.md`.

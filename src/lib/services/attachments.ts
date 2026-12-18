@@ -15,6 +15,8 @@ const ALLOWED_MIME = new Set([
   "image/webp",
   "text/plain",
   "application/zip",
+  "application/xml",
+  "text/xml",
 ]);
 
 export type AttachmentEntityType = "requisition" | "purchase_order" | "invoice" | "contract";
@@ -104,7 +106,7 @@ export async function uploadAttachment(
   if (!ALLOWED_MIME.has(input.mimeType)) {
     throw new DomainError(
       "VALIDATION",
-      `MIME type ${input.mimeType} is not allowed (allowed: pdf, png, jpeg, webp, txt, zip)`,
+      `MIME type ${input.mimeType} is not allowed (allowed: pdf, png, jpeg, webp, txt, zip, xml)`,
     );
   }
   if (input.content.length === 0) {

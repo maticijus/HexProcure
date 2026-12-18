@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, unmatchedNote, toInvoicePayload, toNoOrderPayload, type PoLineOption, prefillCreditLines, toCreditPayload } from "./invoice-draft";
+import { describe, expect, it, vi } from "vitest";
+import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, unmatchedNote, toInvoicePayload, toNoOrderPayload, type PoLineOption, prefillCreditLines, toCreditPayload, applyImportedCreditLines, applyImportedLines, importedNoOrderLines } from "./invoice-draft";
 
 const goods: PoLineOption = { id: "g1", description: "Monitor", kind: "GOODS", quantityOrdered: 2, unitPriceMinor: 10_000 };
 const service: PoLineOption = { id: "s1", description: "Install", kind: "SERVICE", quantityOrdered: 1, unitPriceMinor: 50_000 };
@@ -30,7 +30,23 @@ describe("toInvoicePayload", () => {
   it("honours zero-decimal currencies", () => {
     const lines = prefillLines([{ ...goods, unitPriceMinor: 1500 }], "JPY");
     expect(lines[0].unitPrice).toBe("1500");
-    expect(toInvoicePayload(lines, "JPY")[0].unitPriceMinor).toBe(1500);
+    expect(toInvoicePayload(lines, "JPY")![0].unitPriceMinor).toBe(1500);
+  });
+
+  it("toInvoicePayload reads a typed amount without a float", () => {
+    const float = vi.spyOn(globalThis, "parseFloat");
+    const [line] = prefillLines([goods], "EUR");
+    expect(toInvoicePayload([{ ...line, unitPrice: " 19.99 " }], "EUR")).toEqual([{ poLineId: "g1", quantity: 2, unitPriceMinor: 1999 }]);
+    expect(float).not.toHaveBeenCalled();
+    float.mockRestore();
+  });
+
+  it("toInvoicePayload returns null for a price that cannot be read", () => {
+    const [line] = prefillLines([goods], "EUR");
+    for (const unitPrice of ["", "abc", "1.234", "-1", "1e3"]) {
+      expect(toInvoicePayload([{ ...line, unitPrice }], "EUR")).toBeNull();
+    }
+    expect(toInvoicePayload([{ ...line, quantity: "0", unitPrice: "abc" }], "EUR")).toEqual([]);
   });
 });
 
@@ -84,11 +100,11 @@ describe("invoice tax input", () => {
   });
 
   it("leaves the rate out when the field is blank, so it stays unknown", () => {
-    expect(toInvoicePayload(draft([undefined, "", "  "]), "EUR").every((l) => !("taxRateBps" in l))).toBe(true);
+    expect(toInvoicePayload(draft([undefined, "", "  "]), "EUR")!.every((l) => !("taxRateBps" in l))).toBe(true);
   });
 
   it("sends a typed 0 as a known rate of 0", () => {
-    expect(toInvoicePayload(draft(["0"]), "EUR")[0].taxRateBps).toBe(0);
+    expect(toInvoicePayload(draft(["0"]), "EUR")![0].taxRateBps).toBe(0);
   });
 
   it("reports a rate that is not a percent from 0 to 100", () => {
@@ -157,6 +173,83 @@ describe("credit note drafts", () => {
     const [draft] = prefillCreditLines([{ ...billed[0], poLineId: null, kind: null, costCenterId: "cc" }], "EUR");
     expect(toCreditPayload([draft], "EUR")).toEqual([
       { description: "Laptop", quantity: 4, unitPriceMinor: 1999, taxRateBps: 750, costCenterId: "cc" },
+    ]);
+  });
+});
+
+describe("imported e-invoice drafts", () => {
+  const file = (description: string, over: { name?: string; quantity?: number; unitPriceMinor?: number; netMinor?: number; taxRateBps?: number | null } = {}) => {
+    const { quantity = 2, unitPriceMinor = 1000, netMinor = quantity * unitPriceMinor, taxRateBps = 1900, name } = over;
+    return { description, quantity, unitPriceMinor, netMinor, taxRateBps, ...(name === undefined ? {} : { name }) };
+  };
+
+  it("imported lines fill order lines by exact description and set the others to 0", () => {
+    const lines = prefillLines(
+      [
+        { id: "a", description: "Desk lamp", kind: "GOODS", quantityOrdered: 9, unitPriceMinor: 900 },
+        { id: "b", description: "Fitting hours", kind: "SERVICE", quantityOrdered: 1, unitPriceMinor: 90000 },
+        { id: "c", description: "Chair", kind: "GOODS", quantityOrdered: 3, unitPriceMinor: 5000 },
+        { id: "d", description: "Desk lamp", kind: "GOODS", quantityOrdered: 1, unitPriceMinor: 900 },
+      ],
+      "EUR",
+    );
+    const applied = applyImportedLines(
+      lines,
+      [file(" desk LAMP "), file("Fitting hours - On site", { name: "Fitting hours", netMinor: 19000 }), file("Desk")],
+      "EUR",
+    );
+    expect(applied.unmatched).toBe(1);
+    expect(applied.lines.map((l) => [l.poLineId, l.quantity, l.unitPrice, l.taxRate])).toEqual([
+      ["a", "2", "10.00", "19"],
+      ["b", "1", "190.00", "19"],
+      ["c", "0", "50.00", undefined],
+      ["d", "0", "9.00", undefined],
+    ]);
+  });
+
+  it("matches on the description before the name", () => {
+    const lines = prefillLines(
+      [
+        { id: "a", description: "Lamp", kind: "GOODS", quantityOrdered: 1, unitPriceMinor: 100 },
+        { id: "b", description: "Lamp - large", kind: "GOODS", quantityOrdered: 1, unitPriceMinor: 100 },
+      ],
+      "EUR",
+    );
+    const applied = applyImportedLines(lines, [file("Lamp - large", { name: "Lamp", quantity: 7 })], "EUR");
+    expect(applied.lines.map((l) => l.quantity)).toEqual(["0", "7"]);
+  });
+
+  it("an imported draft fills the form without an order and leaves the cost center empty", () => {
+    expect(importedNoOrderLines([file("Desk lamp", { quantity: 4, unitPriceMinor: 1250 }), file("", { taxRateBps: null })], "EUR")).toEqual([
+      { description: "Desk lamp", quantity: "4", unitPrice: "12.50", taxRate: "19", costCenterId: "" },
+      { description: "", quantity: "2", unitPrice: "10.00", taxRate: "", costCenterId: "" },
+    ]);
+    expect(importedNoOrderLines([], "EUR")).toEqual([]);
+  });
+
+  it("imported credit lines keep the billed unit price on goods", () => {
+    const billed = (over: Record<string, unknown>) => ({
+      poLineId: "a", costCenterId: null, costCenter: null, description: "Desk lamp", kind: "GOODS",
+      quantity: 10, unitPriceMinor: 900, lineTotalMinor: 9000, taxRateBps: 1900, ...over,
+    });
+    const prefill = prefillCreditLines(
+      [
+        billed({}),
+        billed({ poLineId: "b", description: "Fitting hours", kind: "SERVICE", quantity: 1, unitPriceMinor: 50000, lineTotalMinor: 50000 }),
+        billed({ poLineId: "c", description: "Chair" }),
+      ],
+      "EUR",
+    );
+    const applied = applyImportedCreditLines(
+      prefill,
+      [file("desk lamp", { taxRateBps: null }), file("Fitting hours", { netMinor: 19000 })],
+      "EUR",
+    );
+    expect(applied.unmatched).toBe(0);
+    expect(applied.lines.map((l) => [l.quantity, l.unitPrice, l.taxRate])).toEqual([
+      ["2", "9.00", "19"],
+      ["1", "190.00", "19"],
+      ["0", "9.00", "19"],
     ]);
   });
 });

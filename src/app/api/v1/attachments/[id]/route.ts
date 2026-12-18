@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAttachmentContent, deleteAttachment } from "@/lib/services/attachments";
 import { errorToResponse, getActor } from "@/lib/api/helpers";
+import { attachmentDisposition } from "./content-disposition";
 
 export async function GET(
   request: Request,
@@ -13,7 +14,8 @@ export async function GET(
     return new Response(new Uint8Array(content), {
       headers: {
         "content-type": row.mimeType,
-        "content-disposition": `attachment; filename="${row.filename.replace(/"/g, "")}"`,
+        "content-disposition": attachmentDisposition(row.filename),
+        "x-content-type-options": "nosniff",
       },
     });
   } catch (error) {

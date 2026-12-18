@@ -3,6 +3,7 @@ import { formatMoney } from "@/lib/format";
 import { spendByGroup, type AnalyticsGroupBy } from "@/lib/services/analytics";
 import { t } from "@/lib/i18n";
 import { AccrualsView } from "./AccrualsView";
+import { barWidthPercent } from "./bar-width";
 import { BTN_PRIMARY, BTN_SECONDARY, TABLE_HEAD, PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -101,7 +102,7 @@ export default async function AnalyticsPage({
             <div className="h-1.5 rounded-[3px] bg-[var(--track-bg)] overflow-hidden">
               <div
                 className="h-full rounded-full bg-[var(--brand-hex)]"
-                style={{ width: `${(r.totalMinor / (maxByCurrency.get(r.currency) ?? 1)) * 100}%` }}
+                style={{ width: `${barWidthPercent(r.totalMinor, maxByCurrency.get(r.currency) ?? 1)}%` }}
               />
             </div>
           </div>

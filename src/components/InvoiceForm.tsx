@@ -6,7 +6,7 @@ import { ErrorNote, BTN_PRIMARY } from "@/components/ui";
 import { INPUT } from "@/components/RequisitionLineFields";
 import { invoiceFileProblem, invoiceFileProblemText } from "@/lib/invoice-upload";
 import { postJson } from "@/lib/client-api";
-import { applyExtracted, prefillLines, statedTaxToMinor, taxInputProblem, toInvoicePayload, unmatchedNote, type DraftLine, type PoLineOption } from "@/lib/invoice-draft";
+import { applyExtracted, applyImportedLines, prefillLines, statedTaxToMinor, taxInputProblem, toInvoicePayload, unmatchedNote, type DraftLine, type ImportedLine, type PoLineOption } from "@/lib/invoice-draft";
 import type { ProposedInvoiceLine } from "@/domain/invoice-lines";
 import { t } from "@/lib/i18n";
 
@@ -31,13 +31,34 @@ async function extract(file: File, purchaseOrderId: string): Promise<Extraction>
   return body as Extraction;
 }
 
-export function InvoiceForm({ pos }: { pos: PoOption[] }) {
+/** The values an imported e-invoice starts the form with. */
+export interface InitialInvoice {
+  purchaseOrderId: string;
+  number: string;
+  statedTax: string;
+  issueDate: string | null;
+  dueDate: string | null;
+  lines: ImportedLine[];
+}
+
+interface Props {
+  pos: PoOption[];
+  initial?: InitialInvoice;
+  onSaved?: (id: string) => void;
+}
+
+export function InvoiceForm({ pos, initial, onSaved }: Props) {
   const router = useRouter();
-  const [po, setPo] = useState<PoOption | null>(null);
-  const [number, setNumber] = useState("");
-  const [statedTax, setStatedTax] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([]);
-  const [notes, setNotes] = useState<string[]>([]);
+  const [po, setPo] = useState<PoOption | null>(() => pos.find((p) => p.id === initial?.purchaseOrderId) ?? null);
+  const [imported] = useState(() =>
+    initial && po ? applyImportedLines(prefillLines(po.lines, po.currency), initial.lines, po.currency) : null,
+  );
+  const [number, setNumber] = useState(initial?.number ?? "");
+  const [statedTax, setStatedTax] = useState(initial?.statedTax ?? "");
+  const [lines, setLines] = useState<DraftLine[]>(imported?.lines ?? []);
+  const [notes, setNotes] = useState<string[]>(
+    imported?.unmatched ? [t("invoices.einvoice_unmatched", { count: imported.unmatched })] : [],
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -77,6 +98,8 @@ export function InvoiceForm({ pos }: { pos: PoOption[] }) {
     if (!po) return;
     const taxProblem = taxInputProblem(lines, statedTax, po.currency);
     if (taxProblem) return setError(taxProblem);
+    const payload = toInvoicePayload(lines, po.currency);
+    if (!payload) return setError(t("invoices.amount_problem"));
     setBusy(true);
     setError(null);
     const result = await postJson<{ id: string }>("/api/v1/invoices", {
@@ -84,12 +107,14 @@ export function InvoiceForm({ pos }: { pos: PoOption[] }) {
       purchaseOrderId: po.id,
       number,
       statedTaxMinor: statedTaxToMinor(statedTax, po.currency),
-      lines: toInvoicePayload(lines, po.currency),
+      lines: payload,
+      ...(initial ? { issueDate: initial.issueDate, dueDate: initial.dueDate } : {}),
     });
     if (!result.ok) {
       setError(result.message);
       return setBusy(false);
     }
+    if (onSaved) return onSaved(result.body.id);
     router.push(`/invoices/${result.body.id}`);
   }
 

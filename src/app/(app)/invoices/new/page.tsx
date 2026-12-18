@@ -12,6 +12,7 @@ import { getCurrentUser } from "@/lib/session";
 import type { PoLineOption } from "@/lib/invoice-draft";
 import { t } from "@/lib/i18n";
 import { PageHeader } from "@/components/ui";
+import type { CreditableInvoice } from "./ImportedCreditNote";
 import type { Option } from "./NoOrderForm";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +74,12 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
     FROM purchase_orders po JOIN suppliers s ON s.id = po.supplier_id
     WHERE po.status <> 'CANCELLED'
     ORDER BY po.created_at DESC`)).rows as unknown as Row[];
+  const creditable = (await db.execute(sql`
+    SELECT i.id, i.number, i.supplier_id AS "supplierId", s.name AS supplier
+    FROM invoices i JOIN suppliers s ON s.id = i.supplier_id
+    WHERE i.kind = 'INVOICE' AND i.status = 'APPROVED'
+    ORDER BY i.created_at DESC
+    LIMIT 500`)).rows as unknown as CreditableInvoice[];
   const pos: PoOption[] = rows.map((r) => ({
     id: r.id,
     label: `${r.supplier} (${r.id.slice(0, 8)})`,
@@ -83,7 +90,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
   return (
     <div>
       <PageHeader title={t("invoices.new_invoice")} />
-      <div className="max-w-3xl"><NewInvoice pos={pos} suppliers={suppliers} costCenters={costCenters} /></div>
+      <div className="max-w-3xl"><NewInvoice pos={pos} suppliers={suppliers} costCenters={costCenters} creditable={creditable} /></div>
     </div>
   );
 }
