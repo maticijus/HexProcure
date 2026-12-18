@@ -253,3 +253,20 @@ describe("imported e-invoice drafts", () => {
     ]);
   });
 });
+
+describe("credit line price differences", () => {
+  const billed = (over: Record<string, unknown>) => ({
+    poLineId: "a", costCenterId: null, costCenter: null, description: "Desk lamp", kind: "GOODS",
+    quantity: 10, unitPriceMinor: 900, lineTotalMinor: 9000, taxRateBps: 1900, ...over,
+  });
+  const file = (description: string, unitPriceMinor: number, quantity = 2) => ({
+    description, quantity, unitPriceMinor, netMinor: quantity * unitPriceMinor, taxRateBps: 1900,
+  });
+
+  it("a credit line whose file price differs from the billed price is counted and keeps the billed price", () => {
+    const prefill = prefillCreditLines([billed({}), billed({ poLineId: "b", description: "Chair" })], "EUR");
+    const applied = applyImportedCreditLines(prefill, [file("Desk lamp", 1000), file("Chair", 900)], "EUR");
+    expect(applied.priceDiffers).toBe(1);
+    expect(applied.lines.map((l) => [l.quantity, l.unitPrice])).toEqual([["2", "9.00"], ["2", "9.00"]]);
+  });
+});
