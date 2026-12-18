@@ -71,6 +71,11 @@ export function ImportedCreditNote({ invoices, imported: { draft, proposals }, o
               {t("invoices.einvoice_unmatched", { count: applied.unmatched })}
             </p>
           )}
+          {applied.priceDiffers > 0 && (
+            <p className="rounded-lg bg-amber-50 text-amber-800 text-[13px] px-3 py-2">
+              {t(applied.priceDiffers === 1 ? "invoices.einvoice_price_differs_one" : "invoices.einvoice_price_differs_other", { count: applied.priceDiffers })}
+            </p>
+          )}
           <CreditNoteForm
             key={invoice.id}
             creditedInvoiceId={invoice.id}

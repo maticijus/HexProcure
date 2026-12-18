@@ -47,6 +47,11 @@ export function prefillLines(poLines: PoLineOption[], currency: string): DraftLi
   );
 }
 
+/** A line no file or extracted line matches: goods drop out at 0, a service stays at 1 with amount 0. */
+function unmatchedLine<T extends Pick<DraftLine, "kind" | "quantity" | "unitPrice">>(line: T, currency: string): T {
+  return line.kind === "SERVICE" ? { ...line, quantity: "1", unitPrice: toMajor(0, currency) } : { ...line, quantity: "0" };
+}
+
 function matchedIds(proposed: ProposedInvoiceLine[]): Set<string> {
   return new Set(proposed.flatMap((p) => (p.poLineId ? [p.poLineId] : [])));
 }
@@ -55,7 +60,7 @@ export function applyExtracted(lines: DraftLine[], proposed: ProposedInvoiceLine
   const byPoLine = new Map(proposed.filter((p) => p.poLineId).map((p) => [p.poLineId, p]));
   return lines.map((line) => {
     const hit = byPoLine.get(line.poLineId);
-    if (!hit) return { ...line, quantity: "0" };
+    if (!hit) return unmatchedLine(line, currency);
     return line.kind === "SERVICE"
       ? { ...line, quantity: "1", unitPrice: toMajor(hit.amountMinor, currency) }
       : { ...line, quantity: String(hit.quantity), unitPrice: toMajor(hit.unitPriceMinor, currency) };
@@ -68,7 +73,9 @@ export function unmatchedNote(lines: DraftLine[], proposed: ProposedInvoiceLine[
   return count === 0 ? null : t(count === 1 ? "invoices.lines_not_found_one" : "invoices.lines_not_found_other", { count });
 }
 
-const invoiced = (l: Pick<DraftLine, "quantity">) => Number(l.quantity) > 0;
+/** A line is billed when its quantity is above 0; a service line also needs an amount that is not blank or exactly 0. */
+const invoiced = (l: { quantity: string; kind?: string; unitPrice?: string }) =>
+  Number(l.quantity) > 0 && !(l.kind === "SERVICE" && l.unitPrice !== undefined && Number(l.unitPrice) === 0);
 const typedRate = (l: Pick<DraftLine, "taxRate">) => (l.taxRate ?? "").trim();
 
 /** Request lines of an invoice on an order, or null when a typed amount cannot be read. */
@@ -97,7 +104,7 @@ export function statedTaxToMinor(input: string, currency: string): number | null
 }
 
 /** First problem in the typed tax fields, as text for the user, or null. */
-export function taxInputProblem(lines: Pick<DraftLine, "quantity" | "taxRate">[], statedTax: string, currency: string): string | null {
+export function taxInputProblem(lines: (Pick<DraftLine, "quantity" | "taxRate"> & { kind?: string; unitPrice?: string })[], statedTax: string, currency: string): string | null {
   const badRate = lines.some((l) => invoiced(l) && typedRate(l) !== "" && !parsePercentToBps(typedRate(l)).ok);
   if (badRate) return t("invoices.tax_rate_problem");
   if (statedTax.trim() !== "" && !parseMajorAmount(statedTax, currency, { allowZero: true }).ok) {
@@ -173,7 +180,7 @@ export function prefillCreditLines(lines: CreditedLine[], currency: string): Cre
 /** Request lines of a credit note, or null when nothing is credited or an entry cannot be read.
  *  A quantity of 0, or a service amount of 0, leaves the line out. */
 export function toCreditPayload(lines: CreditDraftLine[], currency: string) {
-  const credited = lines.filter((l) => invoiced(l) && !(l.kind === "SERVICE" && Number(l.unitPrice) === 0));
+  const credited = lines.filter(invoiced);
   if (credited.length === 0) return null;
   if (credited.every((l) => l.poLineId !== null)) {
     return toInvoicePayload(credited.map((l) => ({ ...l, poLineId: l.poLineId! })), currency);
@@ -216,7 +223,7 @@ export function applyImportedLines(lines: DraftLine[], draftLines: ImportedLine[
   const { hits, unmatched } = matchFileLines(lines, draftLines);
   const applied = lines.map((line, i): DraftLine => {
     const hit = hits.get(i);
-    if (!hit) return { ...line, quantity: "0" };
+    if (!hit) return unmatchedLine(line, currency);
     const taxRate = percent(hit.taxRateBps);
     return line.kind === "SERVICE"
       ? { ...line, quantity: "1", unitPrice: toMajor(hit.netMinor, currency), taxRate }
@@ -225,16 +232,17 @@ export function applyImportedLines(lines: DraftLine[], draftLines: ImportedLine[
   return { lines: applied, unmatched };
 }
 
-/** As applyImportedLines, except that goods keep the billed unit price and a rate the file does not give stays as billed. */
+/** As applyImportedLines, except that goods keep the billed unit price. */
 export function applyImportedCreditLines(lines: CreditDraftLine[], draftLines: ImportedLine[], currency: string) {
   const { hits, unmatched } = matchFileLines(lines, draftLines);
+  let priceDiffers = 0;
   const applied = lines.map((line, i): CreditDraftLine => {
     const hit = hits.get(i);
-    if (!hit) return { ...line, quantity: "0" };
-    const taxRate = percent(hit.taxRateBps) || line.taxRate;
-    return line.kind === "SERVICE"
-      ? { ...line, quantity: "1", unitPrice: toMajor(hit.netMinor, currency), taxRate }
-      : { ...line, quantity: String(hit.quantity), taxRate };
+    if (!hit) return unmatchedLine(line, currency);
+    const taxRate = percent(hit.taxRateBps);
+    if (line.kind === "SERVICE") return { ...line, quantity: "1", unitPrice: toMajor(hit.netMinor, currency), taxRate };
+    if (toMajor(hit.unitPriceMinor, currency) !== line.unitPrice) priceDiffers += 1;
+    return { ...line, quantity: String(hit.quantity), taxRate };
   });
-  return { lines: applied, unmatched };
+  return { lines: applied, unmatched, priceDiffers };
 }

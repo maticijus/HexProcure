@@ -77,6 +77,8 @@ npm run build
 | `S3_FORCE_PATH_STYLE` | optional | `true` for services that need path-style addressing (MinIO-like). |
 | `S3_PREFIX` | optional | Plain string put in front of every object key; include the trailing slash (`attachments/`). |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | optional | Set both or neither. Neither = the AWS SDK default credential chain. |
+| `PAYMENT_DEBTOR_NAME` | for payment files | Name of the paying account written into every payment file. Without it the app starts and `POST /api/v1/payment-files` answers 409 `INVALID_STATE` with `details.rule` `DEBTOR_NOT_CONFIGURED`. |
+| `PAYMENT_DEBTOR_IBAN` | for payment files | IBAN of the paying account. It must pass the pattern and mod 97 check. It is written into every payment file. |
 | `INTEGRATION_CSV_DIR` | optional | Directory the CSV connector appends to: one file per UTC day and event type (`PO_CREATED-2026-10-21.csv`), header written once. Unset = CSV connector off. Compose sets it to the `csvexports` volume. Columns, in order: `event_id`, `record_type`, `reference`, `line_number`, `description`, `quantity`, `unit_price_minor`, `supplier`, `cost_center`, `currency`, `total_minor`, `issued_on`, `invoice_number`, `purchase_order`, `tax_minor`, `gross_minor`, `credited_invoice`. `tax_minor` and `gross_minor` are filled on `INVOICE_HEADER` and `CREDIT_NOTE_HEADER` rows only and are empty when a line rate is unknown. A file started before the upgrade keeps its old header until the next UTC day, while new rows already carry every column above. `credited_invoice` is filled on `CREDIT_NOTE_HEADER` rows, whose amounts are positive. Every row carries the outbox `event_id`, so an importer can dedupe a replayed file. Delivery is tracked per connector, so a retry after another connector failed does not append the rows again. |
 | `INTEGRATION_WEBHOOK_URL` | optional | Push events to an external endpoint |
 | `INTEGRATION_WEBHOOK_SECRET` | optional | HMAC key receivers verify (`X-HexProcure-Signature`) |
@@ -113,7 +115,13 @@ Migrations 0026 and 0027 also set `lock_timeout` to 5 seconds. The migration scr
 - `0026_invoice_without_po` takes `ACCESS EXCLUSIVE` on `invoices`, `invoice_lines` and `budget_reservations`, fills `invoices.currency` with one `UPDATE` over every invoice row and adds foreign keys that also lock `users`, `approval_rules` and `cost_centers` against writes. An older build cannot create invoices afterwards. Run it in a quiet window, in this order: stop the app, migrate, start the new build.
 - `0027_credit_notes` takes `ACCESS EXCLUSIVE` on `invoices` for two new columns (no table rewrite), a foreign key, two CHECK scans and one small index build. Run it in a quiet window.
 
-The release with the XML e-invoice import adds no database migration. An install that has not run `0026` and `0027` still has those two pending.
+Migration 0028 also sets `lock_timeout` to 5 seconds:
+
+- `0028_payment_files` adds the enum value `SCHEDULED` to `invoice_payment_status`, creates the tables `supplier_bank_details`, `payment_files` and `payment_file_items` (empty) with foreign keys to `users`, `suppliers` and `invoices`, and a unique index on live payment file items per invoice. Apply it with `scripts/migrate.mjs` like the others.
+
+The releases with the XML e-invoice import and the aging report add no database migration. An install that has not run `0026`, `0027` and `0028` still has those three pending: run them in order, with the app stopped for `0026`.
+
+**Payment files.** A payment file is written to the same store as uploads: `DATA_DIR`, or the bucket when `S3_BUCKET` is set. It is listed in `payment_files.storage_key`, not in `attachments`. The app does not delete a payment file once the export has committed, not even when the file is cancelled, so back it up with the uploads (§8). The schema test `src/lib/payments/pain001-xsd.test.ts` needs `xmllint` (package `libxml2-utils`) on the machine that runs the tests; the CI job installs it. The file has not been sent to a bank.
 
 ### 3.3 First login & first admin
 
@@ -186,6 +194,9 @@ Assigned via `users.role`. Rows marked "any user" are not role-checked by the AP
 | Approve order invoices and credit notes | – | – | ✓ | ✓ |
 | Approve a step of an invoice without an order | – | steps naming MANAGER | steps naming FINANCE | any step |
 | Send PO to supplier | – | – | ✓* | ✓ (*UI shows the action to FINANCE and ADMIN only; the API accepts any authenticated user; SMTP must be configured) |
+| Aging report (a token with `analytics:read` owned by FINANCE or ADMIN also works) | – | – | ✓ | ✓ |
+| Set supplier bank details, export, download or cancel a payment file (session only) | – | – | ✓ | ✓ |
+| Confirm supplier bank details (not the user who changed them) | – | – | – | ✓ |
 | Dispatch integrations | – | – | ✓ | ✓ |
 | Run recurring-order generation | – | – | ✓ | ✓ |
 | Upload attachments | ✓ | ✓ | ✓ | ✓ |
