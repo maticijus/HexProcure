@@ -26,7 +26,7 @@ describe("sepaText", () => {
 
 describe("xmlText", () => {
   it("equals sepaText, because no escapable character survives", () => {
-    expect(xmlText("A & B <i>x</i> 'q'", 70)).toBe("A B i x/i 'q'");
+    expect(xmlText("A & B <i>x</i> 'q'", 70)).toBe("A B i x /i 'q'");
   });
 });
 

@@ -96,7 +96,7 @@ describe("buildPain001", () => {
     expect(xml).not.toContain("Injected>x</Injected");
     expect(xml.match(/</g)!.length).toBe(xml.match(/>/g)!.length);
     expect([...xml.matchAll(/<(\/?)([A-Za-z]+)/g)].every((m) => /^[A-Z][A-Za-z]*$/.test(m[2]))).toBe(true);
-    expect(xml).not.toContain("CDATA");
+    expect(xml).not.toContain("<![");
     expect(xml).not.toContain("&amp;");
   });
 

@@ -32,7 +32,7 @@ describe("pain.001.001.09 schema check", () => {
     expect(xml).not.toContain("PmtMtd");
     const r = validatePain001(xml);
     expect(r.valid).toBe(false);
-    expect(r.exitCode).not.toBe(0);
+    expect(r.exitCode).toBe(3);
   });
 
   it("a missing xmllint binary throws and names the package", () => {
