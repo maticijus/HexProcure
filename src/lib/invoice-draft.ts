@@ -225,14 +225,14 @@ export function applyImportedLines(lines: DraftLine[], draftLines: ImportedLine[
   return { lines: applied, unmatched };
 }
 
-/** As applyImportedLines, except that goods keep the billed unit price and a rate the file does not give stays as billed. */
+/** As applyImportedLines, except that goods keep the billed unit price. */
 export function applyImportedCreditLines(lines: CreditDraftLine[], draftLines: ImportedLine[], currency: string) {
   const { hits, unmatched } = matchFileLines(lines, draftLines);
   let priceDiffers = 0;
   const applied = lines.map((line, i): CreditDraftLine => {
     const hit = hits.get(i);
     if (!hit) return { ...line, quantity: "0" };
-    const taxRate = percent(hit.taxRateBps) || line.taxRate;
+    const taxRate = percent(hit.taxRateBps);
     if (line.kind === "SERVICE") return { ...line, quantity: "1", unitPrice: toMajor(hit.netMinor, currency), taxRate };
     if (toMajor(hit.unitPriceMinor, currency) !== line.unitPrice) priceDiffers += 1;
     return { ...line, quantity: String(hit.quantity), taxRate };
