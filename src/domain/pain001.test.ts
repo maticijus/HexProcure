@@ -67,7 +67,8 @@ describe("buildPain001", () => {
   it("service level SEPA, charge bearer SLEV, payment method TRF and debtor agent NOTPROVIDED are written", () => {
     const xml = buildPain001(input());
     expect(xml).toContain("<PmtMtd>TRF</PmtMtd>");
-    expect(xml).toContain("<PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl></PmtTpInf>");
+    expect(xml.split("<PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl></PmtTpInf>")).toHaveLength(2);
+    expect(xml.split("<SvcLvl>")).toHaveLength(2);
     expect(xml).toContain("<ChrgBr>SLEV</ChrgBr>");
     expect(xml).toContain("<DbtrAgt><FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId></DbtrAgt>");
   });
@@ -76,7 +77,8 @@ describe("buildPain001", () => {
     const xml = buildPain001(input({ debtor: { name: "D".repeat(100), iban: DEBTOR_IBAN }, payments: [pay({ creditorName: "C".repeat(100), remittance: "R".repeat(300) })] }));
     expect(xml).toContain(`<Nm>${"D".repeat(70)}</Nm>`);
     expect(xml).toContain(`<Cdtr><Nm>${"C".repeat(70)}</Nm></Cdtr>`);
-    expect(xml).toContain(`<Ustrd>${"R".repeat(140)}</Ustrd>`);
+    expect(xml.split(`<Ustrd>${"R".repeat(140)}</Ustrd>`)).toHaveLength(2);
+    expect(xml.split("<Ustrd>")).toHaveLength(2);
   });
 
   it("identifiers are 1 to 35 letters and digits", () => {
@@ -140,6 +142,14 @@ describe("buildPain001", () => {
   it("refuses bad dates", () => {
     for (const d of ["2026-13-01", "2026-02-30", "26-12-21", "2026-12-21T00:00:00Z", ""]) expect(rule(input({ executionDate: d }))).toBe("DATE_INVALID");
     for (const d of ["2026-12-18T10:00:00", "2026-12-18 10:00:00Z", "2026-12-18T10:00:00.000Z", ""]) expect(rule(input({ createdAt: d }))).toBe("DATE_INVALID");
+  });
+
+  it("accounts are written as Id/IBAN and no Othr account id appears", () => {
+    const xml = buildPain001(input());
+    expect(xml).toContain(`<DbtrAcct><Id><IBAN>${DEBTOR_IBAN}</IBAN></Id></DbtrAcct>`);
+    expect(xml).toContain(`<CdtrAcct><Id><IBAN>${CREDITOR_IBAN}</IBAN></Id></CdtrAcct>`);
+    expect(xml.split("<Othr>")).toHaveLength(2); // only the debtor agent NOTPROVIDED
+    expect(xml).not.toMatch(/<(DbtrAcct|CdtrAcct)><Id><Othr>/);
   });
 
   it("the same input gives the same bytes", () => {
