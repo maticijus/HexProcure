@@ -214,6 +214,16 @@ describe("createPaymentFile", () => {
     expect(only.code).toBe("NOT_FOUND");
   });
 
+  it("a refusal of the lock and a refusal of the checks are listed together", async () => {
+    const o = await setup();
+    const [other] = await db.insert(suppliers).values({ name: "NoBank" }).returning();
+    const paid = await invoice(o, "M-1", { payment: "PAID" });
+    const noBank = await invoice(o, "M-2", { supplierId: other.id });
+    const err = await refused(createPaymentFile({ invoiceIds: [paid.id, noBank.id], executionDate: DATE }, o.finance.id));
+    expect(rulesOf(err)).toEqual(["BANK_DETAILS_MISSING", "INVOICE_ALREADY_PAID"]);
+    expect(await counts()).toEqual({ files: 0, items: 0, stored: 0 });
+  });
+
   it("a currency other than EUR is refused", async () => {
     const o = await setup();
     await bank(o);

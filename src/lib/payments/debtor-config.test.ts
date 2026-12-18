@@ -11,7 +11,7 @@ describe("readDebtorConfig", () => {
   });
 
   it("an export without the debtor variables is refused and names no value", () => {
-    const cases = [{}, { PAYMENT_DEBTOR_NAME: "Hex Buyer" }, { PAYMENT_DEBTOR_IBAN: IBAN }, { PAYMENT_DEBTOR_NAME: "Hex Buyer", PAYMENT_DEBTOR_IBAN: "DE00BAD" }];
+    const cases = [{}, { PAYMENT_DEBTOR_NAME: "Hex Buyer" }, { PAYMENT_DEBTOR_IBAN: IBAN }, { PAYMENT_DEBTOR_NAME: "Hex Buyer", PAYMENT_DEBTOR_IBAN: "DE00BAD" }, { PAYMENT_DEBTOR_NAME: "\u65e5\u672c\u8a9e", PAYMENT_DEBTOR_IBAN: IBAN }];
     for (const env of cases) {
       const err = (() => {
         try {
