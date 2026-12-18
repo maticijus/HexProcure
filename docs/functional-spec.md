@@ -74,8 +74,10 @@ stateDiagram-v2
 - `POST /invoices/extract` (multipart PDF/image) → PaddleOCR sidecar (`services/ocr`, FastAPI, self-hosted) returns text + per-line confidence → deterministic regex parser (`invoice-parser.ts`) extracts invoice number, issue date, grand total (EU decimal-comma aware, minor units), VAT ID, and a HIGH/LOW confidence flag. The parsed currency is always EUR.
 - Output is a draft for a human to complete. The parser extracts no line items. When `ANTHROPIC_API_KEY` is set (model `claude-opus-5-5`, override with `INTEGRATION_LLM_MODEL`), an LLM proposes invoice lines from the OCR text (`linesSource: "llm"`, usage logged in `llm_usage`); otherwise `lines` is empty (`linesSource: "none"`). The route returns 501 unless `INTEGRATION_OCR_URL` is set.
 
+- `POST /invoices/import` (multipart XML, ≤5 MiB) parses UBL 2.1 Invoice and CreditNote and CII CrossIndustryInvoice XML into a draft with proposed links (purchase order, supplier, credited invoice). FINANCE or ADMIN, by session or by a token with `invoices:write`. It writes nothing; a person saves through `POST /invoices`, and the New invoice page then attaches the XML. Details and status codes: `api-contract.md`.
+
 ### 2.6 Attachments
-- Files on requisitions, POs, invoices. Allowlist pdf/png/jpeg/webp/txt/zip, ≤10 MB, stored under a random storage key (`file-store.ts`): on local disk by default, in an S3-compatible bucket when `S3_BUCKET` is set (`s3-file-store.ts`, chosen in `create-file-store.ts`). Delete by uploader or ADMIN.
+- Files on requisitions, POs, invoices. Allowlist pdf/png/jpeg/webp/txt/zip/xml, ≤10 MB; downloads are sent with `nosniff`, stored under a random storage key (`file-store.ts`): on local disk by default, in an S3-compatible bucket when `S3_BUCKET` is set (`s3-file-store.ts`, chosen in `create-file-store.ts`). Delete by uploader or ADMIN.
 
 ### 2.6a Contracts
 A register of supplier contracts for a 5 to 200 person company: title, type, supplier, owner, start and end date, notice period, auto-renew with a renewal term, total value, cost center, an optional category, notes, and the signed document attached. There is no clause library, redlining, e-signature or AI extraction.
@@ -159,7 +161,7 @@ Dashboard, Requisitions (list, new, detail), Sourcing (RFQ list, new, detail wit
 | Sourcing | `GET/POST rfqs`, `GET/PATCH rfqs/:id`, `POST rfqs/:id/send`, `rfqs/:id/quotes`, `rfqs/:id/quotes/:quoteId/withdraw`, `rfqs/:id/close`, `rfqs/:id/cancel`, `rfqs/:id/award` |
 | Approvals | `POST approvals/:id/decide` |
 | Purchase orders | `POST purchase-orders/:id/receipts`, `GET purchase-orders/:id/pdf`, `POST purchase-orders/:id/send`, `POST purchase-orders/:id/cancel`, `GET purchase-orders/:id/lines` |
-| Invoices | `POST invoices`, `PATCH invoices/:id` (terms), `POST/DELETE invoices/:id/payment`, `POST invoices/:id/match`, `POST invoices/:id/approve`, `POST invoices/extract` |
+| Invoices | `POST invoices`, `PATCH invoices/:id` (terms), `POST/DELETE invoices/:id/payment`, `POST invoices/:id/match`, `POST invoices/:id/approve`, `POST invoices/extract`, `POST invoices/import` |
 | Attachments | `GET/POST attachments`, `GET/DELETE attachments/:id` |
 | Contracts | `GET/POST contracts`, `GET contracts/expiring`, `GET/PATCH/DELETE contracts/:id`, `POST contracts/:id/activate`, `contracts/:id/renew`, `contracts/:id/terminate` |
 | Recurring | `GET/POST order-templates`, `POST order-templates/run` |
@@ -176,8 +178,8 @@ Errors: `{ error: { code, message } }`; domain errors mapped centrally in `lib/a
 `users` (with `deactivated_at`, migration 0022), `sessions`, `suppliers`, `cost_centers`, `categories`, `category_suppliers`, `approval_rules`, `budgets`, `budget_reservations`, `requisitions`, `requisition_lines`, `approvals`, `purchase_orders`, `po_lines`, `receipts`, `receipt_lines`, `invoices`, `invoice_lines`, `invoice_approvals`, `auth_tokens`, `api_tokens`, `order_templates`, `order_template_lines`, `integrations_connections`, `qbo_sync_map`, `attachments`, `contracts`, `audit_events`, `integration_events`, `llm_usage`, `rfqs`, `rfq_lines`, `rfq_suppliers`, `quotes`, `quote_lines`. All money columns are `*_minor` integers with a `currency` text column.
 
 ## 8. Quality and operations
-- Vitest: 145 test files, 1516 tests against Postgres 16, run with `TEST_REDIS_URL` and `TEST_S3_ENDPOINT` set (the real-Redis and S3-mock tests skip without them). Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
-- Playwright: 37 E2E tests in 19 files (`playwright test --list`), run with `.env.e2e` (default port 3100).
+- Vitest: 153 test files, 1610 tests against Postgres 16, run with `TEST_REDIS_URL` and `TEST_S3_ENDPOINT` set (the real-Redis and S3-mock tests skip without them). Coverage thresholds are 80 % for branches, functions, lines and statements over `src/domain`, `src/lib/services` and `src/lib/api`.
+- Playwright: 43 E2E tests in 20 files (`playwright test --list`), run with `.env.e2e` (default port 3100).
 - Migrations: `drizzle/0000` to `0027`, applied by `scripts/migrate.mjs` (the `migrate` service in `compose.yaml`).
 - Deploy: multi-stage Dockerfile (standalone Next), `compose.yaml` with app, Postgres 16, OCR sidecar, one-shot migrate service. CI runs typecheck, lint, migrate, unit tests with coverage (with a Redis service and `TEST_REDIS_URL`), build, Playwright and a docker job that builds the image, runs it against Redis and asserts the 429 from the shared limiter; `claude-fix` workflow opens a fix PR on label.
 
@@ -188,4 +190,4 @@ Errors: `{ error: { code, message } }`; domain errors mapped centrally in `lib/a
 - The CSV connector writes files but exposes no download route.
 - API tokens created before migration 0014 (`legacy:full`) still pass the null-scope routes that do not refuse tokens in code, including revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms, payments and invoice approval refuse every token.
 - Invoices without an order have no reject step and there is no second-approver rule. Credit notes are not sent to QuickBooks, and a price-only rebate on order goods cannot be entered. Returns to supplier are not built. An event type with no registered connector stays `PENDING`. Requisition and purchase order read queries still multiply quantity by price in `int4`. Matching and the prior-invoiced sum still compute the billing net rule inline.
-- Deferred procurement gaps (payment file export, aging, tax rates on requisition and order lines, returns to supplier, e-invoice formats, approval delegation and others) are listed with evidence in `ai-roadmap.md`, section "Procurement gaps outside the AI lanes".
+- Deferred procurement gaps (payment file export, aging, tax rates on requisition and order lines, returns to supplier, approval delegation and others) are listed with evidence in `ai-roadmap.md`, section "Procurement gaps outside the AI lanes".

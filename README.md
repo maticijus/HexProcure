@@ -197,6 +197,14 @@ Design decisions worth knowing:
 
 With `ANTHROPIC_API_KEY` set, the OCR text of each uploaded invoice and the line descriptions, quantities and unit prices of the selected purchase order are sent to Anthropic's API. Invoice text is treated as untrusted data in the prompt. Every call, successful or failed, is recorded in the `llm_usage` table (model, token counts, duration, acting user). Set `INTEGRATION_LLM_MODEL` to change the model; leave the key unset to keep all processing on your infrastructure. Proposed lines are never saved automatically: a person reviews them and creates the invoice as usual.
 
+### XML e-invoice import
+
+The **Import e-invoice (XML)** field on the New invoice page sends one file to `POST /api/v1/invoices/import`. It parses UBL 2.1 Invoice and CreditNote and CII CrossIndustryInvoice XML into a draft. No OCR sidecar and no LLM is involved, and the import writes nothing.
+
+- The file fills the matching form: invoice with a purchase order, invoice without one, or credit note. Links are only proposed: a purchase order by its full id, a supplier by name, a credited invoice by supplier and number. Nothing is created from the file.
+- A person checks the values, completes the form and saves. The XML is then attached to the saved invoice; if that fails, the page says so and links to the invoice.
+- A file with a DOCTYPE or entity declaration, a processing instruction other than the XML declaration, text that is not UTF-8, more than 5 MiB, more than 500 lines, or an unsupported root or type code is refused with a fixed message.
+
 ## Auth
 
 Email and password login at `/login`. Registration is API-only (`POST /api/v1/auth/register`): the login page has no registration form. Passwords are hashed with scrypt (unique per-user salt). Sessions are HMAC-SHA256–signed tokens stored in `HttpOnly` / `SameSite=Lax` cookies with 7-day expiry; signature and expiry checks use timing-safe comparison. Each login also stores a `sessions` row (SHA-256 of the token, never the token) and a request is accepted only while that row exists, is not revoked and has not expired. `POST /api/v1/auth/logout` revokes the current session; an ADMIN can revoke all sessions of a user with `POST /api/v1/users/:id/sessions/revoke` (audited as `SESSIONS_REVOKED`). Rows expired more than 30 days are purged on login. Role-based authorization (REQUESTER / MANAGER / FINANCE / ADMIN) is enforced per endpoint and in the UI. API tokens carry scopes; an ADMIN can mint agent tokens (Admin, Agent tokens) limited to listed scopes, bounded by the owner's role, with an optional per-order and daily auto-approve limit in one currency. Orders above a limit follow the normal approval rules; every token write is audited with token id and agent label; token requests may send `Idempotency-Key`. Details in `docs/api-contract.md`; the agent model is explained in [docs/agents.md](docs/agents.md).
@@ -334,9 +342,9 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (145 files, 1516 tests with TEST_REDIS_URL and TEST_S3_ENDPOINT set; the Redis and S3 tests skip without them)
+npx vitest run             # unit + integration tests (153 files, 1610 tests with TEST_REDIS_URL and TEST_S3_ENDPOINT set; the Redis and S3 tests skip without them)
 npx vitest run --coverage  # with coverage gate on business logic
-npm run test:e2e           # Playwright suite, 37 tests in 19 files (builds, boots on :3100, DB from .env.e2e)
+npm run test:e2e           # Playwright suite, 43 tests in 20 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
 ```
 
@@ -412,12 +420,17 @@ flowchart LR
 - The live contract smoke (`npm run test:qbo-live`) has not been run: it needs Intuit sandbox credentials. Steps, env names and what changes for production are in [docs/qbo-live-runbook.md](docs/qbo-live-runbook.md); the spec is [docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12. Production OAuth needs a public HTTPS redirect URI.
 - Several app nodes: with `S3_BUCKET` set, attachments go to an S3-compatible bucket, and the dispatch timer and the recurring-requisition run are safe on every node (one Postgres advisory lock each). That path is proven against an S3 mock and unit tests only, not against a real provider, and existing files must be copied to the bucket by hand. Still open: the CSV directory (`INTEGRATION_CSV_DIR`) needs one shared mount, because the connector appends to local files; Redis Cluster and Sentinel are not covered; there is no switch to fail closed during a Redis outage; without `REDIS_URL` the per-client limit keys on the raw address, so an IPv6 client can rotate addresses inside one /64 past it. See "Running more than one app instance" in [docs/deployment.md](docs/deployment.md).
 - The indexes `requisitions_auto_approved_idx`, `idempotency_keys_created_at_idx` and `requisition_client_reference_idx` are declared in `src/lib/db/schema.ts` now, but `drizzle-kit push` is still not supported on this database. A dry run still lists statements that drop `_migrations`, the sequences `rfq_number_seq` and `contract_number_seq`, several CHECK constraints, and rename or recreate foreign keys and other indexes. Apply schema changes only with `scripts/migrate.mjs`.
-- Not built yet: structured e-invoice formats, a payment file export and an aging report. Tax rates exist on invoice lines only; requisitions and purchase orders are net, and QuickBooks receives net totals. The full list with evidence is in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes).
+- Not built yet: a payment file export and an aging report. Tax rates exist on invoice lines only; requisitions and purchase orders are net, and QuickBooks receives net totals. The full list with evidence is in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes).
 - API tokens created before migration 0014 (`legacy:full`) still pass the null-scope routes that do not refuse tokens in code, including revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms, payments and invoice approval refuse every token.
 - An invoice without a purchase order has no reject step, and there is no second-approver rule: the person who entered it may approve it, and one ADMIN may decide every step. A matched credit note cannot be rejected or voided either, and it keeps counting toward the credit cap of its invoice.
 - A credit note is not sent to QuickBooks. Book the vendor credit there by hand.
 - A goods credit line must carry a unit price that the credited invoice billed on that order line, so a price-only rebate on order goods cannot be entered.
 - Returns to supplier are not built.
+- XML e-invoice import: XML embedded in a PDF is not read. There is no schema validation and no business rule validation; the parser reads fields and checks the shape of the file.
+- XML e-invoice import: the type code must be 380 for an invoice or 381 for a credit note (a UBL file may omit it); any other code is refused.
+- XML e-invoice import: the tax category code is not stored, and a category other than a plain rate (`S`, `L` or `M` with a percent above 0) leaves the rate empty. Allowances and charges on document level are not mapped, and lines with a negative net are left out; both give a warning.
+- XML e-invoice import: the supplier is matched by exact name (case and outer spaces ignored) and an order only by its full id. A credit note or order line is filled only from a file line with the same description or item name; the rest are counted, not added.
+- XML e-invoice import: the namespaces of child elements are not checked, and the parser is proven on the repository's own hand-written fixtures only.
 - An integration event whose type has no registered connector stays `PENDING` (`src/lib/integrations/dispatch.ts:85-89`), for example `CREDIT_NOTE_APPROVED` on an install with QuickBooks as the only export.
 - Requisition and purchase order read queries still sum line products in `int4`.
 - The billing net rule (amount only on SERVICE lines) has one SQL and one TypeScript definition, but matching and the prior-invoiced sum still compute it inline. The credit note sign is also written once in SQL and once in TypeScript.
