@@ -1,6 +1,6 @@
-import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { invoices, users } from "@/lib/db/schema";
+import { invoices, paymentFileItems, users } from "@/lib/db/schema";
 import { isValidIsoDate, resolvePaymentTerms } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
 import { assertSession as refuseApiToken, audit, DomainError, type Tx } from "./shared";
@@ -36,7 +36,7 @@ async function missOrState(tx: Tx, invoiceId: string, message: string, paidOn?: 
   const [row] = await tx.select({ kind: invoices.kind, status: invoices.status, paymentStatus: invoices.paymentStatus, issueDate: invoices.issueDate }).from(invoices).where(eq(invoices.id, invoiceId));
   if (!row) throw new DomainError("NOT_FOUND", "Invoice not found");
   if (row.kind === "CREDIT_NOTE") throw new DomainError("INVALID_STATE", "A credit note has no payment terms and cannot be paid");
-  if (paidOn && row.status === "APPROVED" && row.paymentStatus === "UNPAID" && row.issueDate && paidOn < row.issueDate) {
+  if (paidOn && row.status === "APPROVED" && row.paymentStatus !== "PAID" && row.issueDate && paidOn < row.issueDate) {
     throw new DomainError("VALIDATION", "paidOn must not be before the invoice issue date");
   }
   throw new DomainError("INVALID_STATE", message);
@@ -57,7 +57,7 @@ export async function setInvoiceTerms(invoiceId: string, input: InvoiceTermsInpu
     const [updated] = await tx
       .update(invoices)
       .set(resolved.terms)
-      .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), eq(invoices.paymentStatus, "UNPAID")))
+      .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), ne(invoices.paymentStatus, "PAID")))
       .returning(paymentFields);
     if (!updated) return missOrState(tx, invoiceId, "Terms cannot change on a PAID invoice; undo the payment first");
     await audit(tx, "invoice", invoiceId, "PAYMENT_TERMS_SET", actorUserId, resolved.terms as unknown as Record<string, unknown>);
@@ -77,9 +77,9 @@ export async function recordInvoicePayment(invoiceId: string, paidOn: string, ac
     const [paid] = await tx
       .update(invoices)
       .set({ paymentStatus: "PAID", paidOn })
-      .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "UNPAID"), or(isNull(invoices.issueDate), lte(invoices.issueDate, paidOn))))
+      .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), eq(invoices.status, "APPROVED"), inArray(invoices.paymentStatus, ["UNPAID", "SCHEDULED"]), or(isNull(invoices.issueDate), lte(invoices.issueDate, paidOn))))
       .returning(paymentFields);
-    if (!paid) return missOrState(tx, invoiceId, "Only APPROVED, unpaid invoices can be marked paid", paidOn);
+    if (!paid) return missOrState(tx, invoiceId, "Only APPROVED invoices that are not yet paid can be marked paid", paidOn);
     await audit(tx, "invoice", invoiceId, "PAYMENT_RECORDED", actorUserId, { paidOn });
     return paid;
   });
@@ -90,9 +90,10 @@ export async function revertInvoicePayment(invoiceId: string, actorUserId: strin
   return db.transaction(async (tx) => {
     await assertFinanceOrAdmin(tx, actorUserId);
     const [before] = await tx.select({ paidOn: invoices.paidOn }).from(invoices).where(eq(invoices.id, invoiceId)).for("update");
+    const [live] = await tx.select({ id: paymentFileItems.id }).from(paymentFileItems).where(and(eq(paymentFileItems.invoiceId, invoiceId), isNull(paymentFileItems.releasedAt))).limit(1);
     const [reverted] = await tx
       .update(invoices)
-      .set({ paymentStatus: "UNPAID", paidOn: null })
+      .set({ paymentStatus: live ? "SCHEDULED" : "UNPAID", paidOn: null })
       .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), eq(invoices.status, "APPROVED"), eq(invoices.paymentStatus, "PAID")))
       .returning(paymentFields);
     if (!reverted) return missOrState(tx, invoiceId, "Only the payment of an APPROVED, PAID invoice can be undone");

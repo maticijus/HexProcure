@@ -74,10 +74,10 @@ export function resolvePaymentTerms(current: PaymentTerms, patch: Partial<Record
   return { ok: true, terms };
 }
 
-/** Derived, never stored: an approved invoice that is still unpaid after its due date (both ISO dates). */
+/** Derived, never stored: an approved invoice that is not paid (unpaid or scheduled) after its due date (both ISO dates). */
 export function isInvoiceOverdue(
   invoice: { status: string; paymentStatus: string; dueDate: string | null },
   today: string,
 ): boolean {
-  return invoice.status === "APPROVED" && invoice.paymentStatus === "UNPAID" && invoice.dueDate !== null && invoice.dueDate < today;
+  return invoice.status === "APPROVED" && invoice.paymentStatus !== "PAID" && invoice.dueDate !== null && invoice.dueDate < today;
 }

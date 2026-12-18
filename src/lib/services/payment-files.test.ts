@@ -73,7 +73,7 @@ async function bank(o: Org, supplierId = o.supplier.id, confirmed = true, iban =
 async function invoice(
   o: Org,
   number: string,
-  v: { net?: number; supplierId?: string; currency?: string; status?: "PENDING" | "APPROVED"; kind?: "INVOICE" | "CREDIT_NOTE"; payment?: "UNPAID" | "PAID" | "SCHEDULED"; tax?: number | null; credit?: number } = {},
+  v: { net?: number; supplierId?: string; currency?: string; status?: "PENDING" | "APPROVED"; kind?: "INVOICE" | "CREDIT_NOTE"; payment?: "UNPAID" | "PAID" | "SCHEDULED"; tax?: number | null; credit?: number; qty?: number; credited?: string } = {},
 ) {
   const supplierId = v.supplierId ?? o.supplier.id;
   const [inv] = await db
@@ -84,13 +84,14 @@ async function invoice(
       number,
       status: v.status ?? "APPROVED",
       kind: v.kind ?? "INVOICE",
+      creditedInvoiceId: v.credited ?? null,
       paymentStatus: v.payment ?? "UNPAID",
       paidOn: v.payment === "PAID" ? todayIso() : null,
       statedTaxMinor: v.tax === undefined ? 0 : v.tax,
       dueDate: addDaysIso(todayIso(), 10),
     })
     .returning();
-  await db.insert(invoiceLines).values({ invoiceId: inv.id, quantity: 1, unitPriceMinor: v.net ?? 10_000 });
+  await db.insert(invoiceLines).values({ invoiceId: inv.id, quantity: v.qty ?? 1, unitPriceMinor: v.net ?? 10_000 });
   if (v.credit) {
     const [cn] = await db.insert(invoices).values({ supplierId, currency: v.currency ?? "EUR", number: `${number}-CN`, kind: "CREDIT_NOTE", creditedInvoiceId: inv.id, status: "APPROVED", statedTaxMinor: 0 }).returning();
     await db.insert(invoiceLines).values({ invoiceId: cn.id, quantity: 1, unitPriceMinor: v.credit });
@@ -204,7 +205,7 @@ describe("createPaymentFile", () => {
     await bank(o);
     const pending = await invoice(o, "P-1", { status: "PENDING" });
     const paid = await invoice(o, "P-2", { payment: "PAID" });
-    const cn = await invoice(o, "P-3", { kind: "CREDIT_NOTE" });
+    const cn = await invoice(o, "P-3", { kind: "CREDIT_NOTE", credited: paid.id });
     const missing = crypto.randomUUID();
     const err = await refused(createPaymentFile({ invoiceIds: [pending.id, paid.id, cn.id, missing], executionDate: DATE }, o.finance.id));
     expect(rulesOf(err)).toEqual(["INVOICE_ALREADY_PAID", "INVOICE_NOT_APPROVED", "INVOICE_NOT_FOUND", "NOT_AN_INVOICE"]);
@@ -243,7 +244,7 @@ describe("createPaymentFile", () => {
   it("an amount above the file limit and a name with no allowed character are refused", async () => {
     const o = await setup();
     await bank(o);
-    const big = await invoice(o, "B-1", { net: 100_000_000_000 });
+    const big = await invoice(o, "B-1", { net: 1_000_000_000, qty: 100 });
     expect(rulesOf(await refused(createPaymentFile({ invoiceIds: [big.id], executionDate: DATE }, o.finance.id)))).toEqual(["AMOUNT_OUT_OF_RANGE"]);
     const [odd] = await db.insert(suppliers).values({ name: "日本語" }).returning();
     await bank(o, odd.id);
@@ -334,7 +335,7 @@ describe("access", () => {
       () => getPaymentFileContent(out.id, o.finance.id),
       () => cancelPaymentFile(out.id, o.finance.id),
     ]) {
-      expect((await refused(runWithToken(token, call))).code).toBe("FORBIDDEN");
+      expect((await refused(runWithToken(token, call as () => Promise<unknown>))).code).toBe("FORBIDDEN");
     }
   });
 });
