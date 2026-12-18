@@ -13,4 +13,9 @@ describe("TRUNCATE_TABLES", () => {
     const missing = pgTables.filter((t) => !TRUNCATE_TABLES.includes(t));
     expect(missing).toEqual([]);
   });
+
+  it("lists each table once", () => {
+    const dupes = TRUNCATE_TABLES.filter((t, i) => TRUNCATE_TABLES.indexOf(t) !== i);
+    expect(dupes).toEqual([]);
+  });
 });

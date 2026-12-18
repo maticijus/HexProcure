@@ -108,4 +108,5 @@ export const enums: Messages = {
   "kind.CREDIT_NOTE": "Debt forgiven",
   "status.UNPAID": "Unpaid",
   "status.PAID": "Paid",
+  "status.SCHEDULED": "Scheduled",
 };

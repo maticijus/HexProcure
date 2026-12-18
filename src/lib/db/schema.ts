@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, bigint, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { categories } from "./schema/categories";
 
@@ -31,7 +31,7 @@ export const invoiceStatus = pgEnum("invoice_status", [
   "APPROVED",
 ]);
 
-export const invoicePaymentStatus = pgEnum("invoice_payment_status", ["UNPAID", "PAID"]);
+export const invoicePaymentStatus = pgEnum("invoice_payment_status", ["UNPAID", "PAID", "SCHEDULED"]);
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -480,3 +480,48 @@ export const llmUsage = pgTable("llm_usage", {
 export * from "./schema/sourcing";
 export * from "./schema/contracts";
 export * from "./schema/auth-tokens";
+
+export const supplierBankDetails = pgTable("supplier_bank_details", {
+  supplierId: uuid("supplier_id").primaryKey().references(() => suppliers.id),
+  /** Plain text by decision; only maskIban output may reach a log or an audit payload. */
+  iban: text("iban").notNull(),
+  changedByUserId: uuid("changed_by_user_id").notNull().references(() => users.id),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  confirmedByUserId: uuid("confirmed_by_user_id").references(() => users.id),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+}, (t) => [
+  check("supplier_bank_details_iban_shape", sql`${t.iban} ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'`),
+  check("supplier_bank_details_confirmation_pair", sql`(${t.confirmedByUserId} IS NULL) = (${t.confirmedAt} IS NULL)`),
+  check("supplier_bank_details_second_person", sql`${t.confirmedByUserId} <> ${t.changedByUserId}`),
+]);
+
+export const paymentFiles = pgTable("payment_files", {
+  id: uuid("id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdByUserId: uuid("created_by_user_id").notNull().references(() => users.id),
+  executionDate: date("execution_date").notNull(),
+  currency: text("currency").notNull(),
+  totalMinor: bigint("total_minor", { mode: "number" }).notNull(),
+  itemCount: integer("item_count").notNull(),
+  storageKey: text("storage_key").notNull(),
+  sha256: text("sha256").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  cancelledByUserId: uuid("cancelled_by_user_id").references(() => users.id),
+}, (t) => [
+  check("payment_files_total_positive", sql`${t.totalMinor} > 0`),
+  check("payment_files_count_positive", sql`${t.itemCount} > 0`),
+]);
+
+export const paymentFileItems = pgTable("payment_file_items", {
+  id: uuid("id").primaryKey(),
+  paymentFileId: uuid("payment_file_id").notNull().references(() => paymentFiles.id),
+  invoiceId: uuid("invoice_id").notNull().references(() => invoices.id),
+  amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+  ibanLast4: text("iban_last4").notNull(),
+  releasedAt: timestamp("released_at", { withTimezone: true }),
+}, (t) => [
+  check("payment_file_items_amount_positive", sql`${t.amountMinor} > 0`),
+  uniqueIndex("payment_file_items_live_invoice_uq").on(t.invoiceId).where(sql`${t.releasedAt} IS NULL`),
+  index("payment_file_items_file_idx").on(t.paymentFileId),
+]);
