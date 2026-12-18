@@ -85,7 +85,8 @@ export async function setBankDetails(supplierId: string, input: { iban: unknown 
   );
 }
 
-export async function confirmBankDetails(supplierId: string, input: { iban: unknown }, actorUserId: string): Promise<BankDetails> {
+/** The confirm answer repeats no IBAN: the caller already holds the one it sent. */
+export async function confirmBankDetails(supplierId: string, input: { iban: unknown }, actorUserId: string): Promise<Omit<BankDetails, "iban">> {
   assertSession(SESSION_ONLY);
   return withoutParams(() =>
     db.transaction(async (tx) => {
@@ -93,6 +94,8 @@ export async function confirmBankDetails(supplierId: string, input: { iban: unkn
       if (typeof input?.iban !== "string" || !isValidIban(input.iban)) throw new DomainError("VALIDATION", "IBAN is not valid");
       const [current] = await tx.select().from(supplierBankDetails).where(eq(supplierBankDetails.supplierId, supplierId));
       if (!current) throw new DomainError("NOT_FOUND", "No bank details for this supplier");
+      const [supplier] = await tx.select({ archivedAt: suppliers.archivedAt }).from(suppliers).where(eq(suppliers.id, supplierId));
+      if (supplier?.archivedAt) throw new DomainError("INVALID_STATE", "Supplier is archived");
       if (current.changedByUserId === actorUserId) {
         throw new DomainError("FORBIDDEN", "Bank details must be confirmed by a second person");
       }
@@ -104,13 +107,20 @@ export async function confirmBankDetails(supplierId: string, input: { iban: unkn
         .returning();
       if (!confirmed) throw new DomainError("INVALID_STATE", "Bank details changed; reload and check again");
       await audit(tx, "supplier", supplierId, "BANK_DETAILS_CONFIRMED", actorUserId, { iban: maskIban(iban) });
-      return present(confirmed);
+      return {
+        status: "CONFIRMED",
+        changedByUserId: confirmed.changedByUserId,
+        changedAt: confirmed.changedAt,
+        confirmedByUserId: confirmed.confirmedByUserId,
+        confirmedAt: confirmed.confirmedAt,
+      };
     }),
   );
 }
 
 /** Status only, never an IBAN: safe for list pages. */
 export async function listBankDetailStatus(): Promise<{ supplierId: string; status: BankDetails["status"] }[]> {
+  assertSession(SESSION_ONLY);
   const rows = await db.select({ supplierId: supplierBankDetails.supplierId, confirmedAt: supplierBankDetails.confirmedAt }).from(supplierBankDetails);
   return rows.map((r) => ({ supplierId: r.supplierId, status: r.confirmedAt ? "CONFIRMED" : "UNCONFIRMED" }));
 }
