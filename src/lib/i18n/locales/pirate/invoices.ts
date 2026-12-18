@@ -104,6 +104,8 @@ export const invoices: Messages = {
   "invoices.einvoice_due_date": "Payable by: {date}",
   "invoices.einvoice_not_stated": "not stated",
   "invoices.einvoice_unmatched": "File lines that match no line here and were not added: {count}",
+  "invoices.einvoice_price_differs_one": "{count} file line has a unit price that differs from the billed price. The billed price be kept.",
+  "invoices.einvoice_price_differs_other": "{count} file lines have a unit price that differs from the billed price. The billed price be kept.",
   "invoices.einvoice_credit_select": "Debt t' credit",
   "invoices.einvoice_credit_choose": "Pick an invoice...",
   "invoices.einvoice_credit_reference": "Reference in the file: {number}",
