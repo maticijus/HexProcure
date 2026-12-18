@@ -77,6 +77,20 @@ FINANCE or ADMIN enters rent, utilities or subscriptions with a currency, an iss
 
 A credit note is an invoice of kind `CREDIT_NOTE` with positive amounts that names one `APPROVED` invoice of the same supplier. It is created, matched, then approved in one step by FINANCE or ADMIN. Matching raises `OVER_CREDITED` when this and other matched or approved credit notes of that invoice exceed what it billed: in net total, per goods order line and billed unit price (by quantity), per service order line (by amount), or per cost center for an invoice without an order. Only an `APPROVED` credit note lowers spend and invoiced quantity or amount on the order, so the line can be billed again. For an invoice without an order it also returns the amount to the same budget.
 
+### Aging report
+
+`GET /api/v1/analytics/aging` and the page `/analytics/aging` (FINANCE and ADMIN) list the open invoices per supplier and currency in six columns: not due, 1 to 30, 31 to 60, 61 to 90 and over 90 days past due, and no due date. An invoice is open when it is `APPROVED`, of kind `INVOICE` and not `PAID`; its open amount is the gross amount (the net amount when a tax rate is unknown) minus the same amount of its `APPROVED` credit notes. An invoice due today or later is not due. "Today" is in `HEXPROCURE_TIMEZONE`. Totals are per currency and never added across currencies. `?format=csv` downloads the same figures. The report is the state of today: it has no as-of date and no history, and it reads at most 5,000 open invoices (oldest due date first) and says so when it cuts the list.
+
+### Payment file
+
+A FINANCE or ADMIN session can export open invoices as one ISO 20022 `pain.001.001.09` credit transfer file at `/invoices/payments` or through `POST /api/v1/payment-files`. The tests validate the file against the ISO 20022 XSD. The file has not been sent to a bank, and the app sends nothing.
+
+- Payment status has three values. `UNPAID` is the default. `SCHEDULED` is set when an invoice goes into a file. `PAID` is set by recording the payment, which is allowed from `UNPAID` and from `SCHEDULED`. Undoing a payment gives `SCHEDULED` while the invoice is still in a live file, otherwise `UNPAID`. Cancelling a file puts its `SCHEDULED` invoices back to `UNPAID`.
+- A file holds 1 to 500 invoices in EUR, one transaction per invoice for its open amount, with the execution date from today to 365 days ahead. The export refuses the whole request and writes nothing when any invoice has a problem, and lists every problem.
+- The supplier needs bank details: an IBAN that FINANCE or ADMIN enters and a different ADMIN confirms. A change of the IBAN clears the confirmation. Only FINANCE and ADMIN sessions can read or change bank details and payment files (ADMIN alone confirms), and every API token is refused.
+- The paying account comes from `PAYMENT_DEBTOR_NAME` and `PAYMENT_DEBTOR_IBAN`. Without them the app starts and the export refuses.
+- The file is stored once, with its SHA-256, and every download serves the stored bytes after checking the hash. Nothing is rebuilt.
+
 ### Money handling
 
 All amounts are **integers in the smallest currency unit** (called minor units in the code) wrapped in a currency-aware `Money` value object. Arithmetic refuses mixed currencies, negative results (unless explicitly allowed), and fractional minor units. No floats touch a balance anywhere.
@@ -342,9 +356,9 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (153 files, 1610 tests with TEST_REDIS_URL and TEST_S3_ENDPOINT set; the Redis and S3 tests skip without them)
+npx vitest run             # unit + integration tests (166 files, 1753 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 1742 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
 npx vitest run --coverage  # with coverage gate on business logic
-npm run test:e2e           # Playwright suite, 43 tests in 20 files (builds, boots on :3100, DB from .env.e2e)
+npm run test:e2e           # Playwright suite, 48 tests in 23 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
 ```
 
@@ -420,7 +434,14 @@ flowchart LR
 - The live contract smoke (`npm run test:qbo-live`) has not been run: it needs Intuit sandbox credentials. Steps, env names and what changes for production are in [docs/qbo-live-runbook.md](docs/qbo-live-runbook.md); the spec is [docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12. Production OAuth needs a public HTTPS redirect URI.
 - Several app nodes: with `S3_BUCKET` set, attachments go to an S3-compatible bucket, and the dispatch timer and the recurring-requisition run are safe on every node (one Postgres advisory lock each). That path is proven against an S3 mock and unit tests only, not against a real provider, and existing files must be copied to the bucket by hand. Still open: the CSV directory (`INTEGRATION_CSV_DIR`) needs one shared mount, because the connector appends to local files; Redis Cluster and Sentinel are not covered; there is no switch to fail closed during a Redis outage; without `REDIS_URL` the per-client limit keys on the raw address, so an IPv6 client can rotate addresses inside one /64 past it. See "Running more than one app instance" in [docs/deployment.md](docs/deployment.md).
 - The indexes `requisitions_auto_approved_idx`, `idempotency_keys_created_at_idx` and `requisition_client_reference_idx` are declared in `src/lib/db/schema.ts` now, but `drizzle-kit push` is still not supported on this database. A dry run still lists statements that drop `_migrations`, the sequences `rfq_number_seq` and `contract_number_seq`, several CHECK constraints, and rename or recreate foreign keys and other indexes. Apply schema changes only with `scripts/migrate.mjs`.
-- Not built yet: a payment file export and an aging report. Tax rates exist on invoice lines only; requisitions and purchase orders are net, and QuickBooks receives net totals. The full list with evidence is in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes).
+- Tax rates exist on invoice lines only; requisitions and purchase orders are net, and QuickBooks receives net totals. The full list with evidence is in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes).
+- Payment file: one ISO 20022 `pain.001.001.09` file for EUR. The tests validate it against the ISO 20022 XSD; it has not been sent to a bank. There is no second format, no other currency, no sending and no statement import.
+- Payment file: one transaction per invoice, no netting of credit notes against other invoices. The file carries no postal address and no BIC. The creditor name is the supplier name cut to the allowed character set and 70 characters.
+- Payment file: a live file keeps the IBAN of the moment of the export; a later change of the bank details does not change a file already written. A file stays stored when cancelled: the app has no delete path. A crash between storing a file and the commit can leave a stored file that no row points to.
+- Payment file: a credit note can be approved on a `PAID` invoice that is still in a live file, and undoing that payment returns the invoice to `SCHEDULED` at the amount of the file.
+- Bank details: the IBAN check is the pattern and the mod 97 digits, with no country length and no check that the country takes part in SEPA. The app records no blocked supplier and does no sanctions screening. There is no history table beyond the audit log, which keeps the last four characters. The debtor comes from two environment variables.
+- XML e-invoice import and the invoice form: the line note "quantity set to 0" still names quantity 0, but an unmatched service line now starts at quantity 1 with amount 0 and is left out of the save until an amount is typed.
+- Aging report: it is the state of today, with no history. An invoice with an unknown tax rate ages at net and cannot go into a payment file; no route or page edits the tax data of an invoice once it is created. A credit note on a paid invoice is not in the report, because the app stores no paid amount.
 - API tokens created before migration 0014 (`legacy:full`) still pass the null-scope routes that do not refuse tokens in code, including revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms, payments and invoice approval refuse every token.
 - An invoice without a purchase order has no reject step, and there is no second-approver rule: the person who entered it may approve it, and one ADMIN may decide every step. A matched credit note cannot be rejected or voided either, and it keeps counting toward the credit cap of its invoice.
 - A credit note is not sent to QuickBooks. Book the vendor credit there by hand.
