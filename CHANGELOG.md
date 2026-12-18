@@ -29,7 +29,7 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 - Invoices have a third payment status, `SCHEDULED`, set by a payment file export. Recording a payment is allowed from `UNPAID` and from `SCHEDULED`; undoing it gives `SCHEDULED` while the invoice is in a live file. `overdue` is now true for every approved invoice that is not `PAID` and past its due date, so it also covers a `SCHEDULED` one.
 - A credit note cannot be approved while the credited invoice is `SCHEDULED`.
-- XML credit note import: goods lines keep the billed unit price and quantity, and a second note counts the file lines whose unit price differs. A matched line whose file gives no usable tax rate now shows an empty rate field, where the billed rate was kept before.
+- XML credit note import: goods lines keep the billed unit price and take the quantity from the file, and a second note counts the file lines whose unit price differs. A matched line whose file gives no usable tax rate now shows an empty rate field, where the billed rate was kept before.
 - Order invoice and credit note forms (from the extractor or the XML import): an unmatched service line starts at quantity 1 and amount 0 and is left out of the save until an amount is typed; an unmatched goods line stays at quantity 0. A service line is billed only when its quantity is above 0 and its amount is not blank or 0; a bad tax rate on a left-out service line is ignored.
 - Creating an invoice needs the FINANCE or ADMIN role. This affects REQUESTER and MANAGER sessions, and tokens owned by such users.
 - Approving an invoice refuses every API token, `legacy:full` included.

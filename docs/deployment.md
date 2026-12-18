@@ -77,7 +77,7 @@ npm run build
 | `S3_FORCE_PATH_STYLE` | optional | `true` for services that need path-style addressing (MinIO-like). |
 | `S3_PREFIX` | optional | Plain string put in front of every object key; include the trailing slash (`attachments/`). |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | optional | Set both or neither. Neither = the AWS SDK default credential chain. |
-| `PAYMENT_DEBTOR_NAME` | for payment files | Name of the paying account written into every payment file. Without it the app starts and `POST /api/v1/payment-files` answers 409 `DEBTOR_NOT_CONFIGURED`. |
+| `PAYMENT_DEBTOR_NAME` | for payment files | Name of the paying account written into every payment file. Without it the app starts and `POST /api/v1/payment-files` answers 409 `INVALID_STATE` with `details.rule` `DEBTOR_NOT_CONFIGURED`. |
 | `PAYMENT_DEBTOR_IBAN` | for payment files | IBAN of the paying account. It must pass the pattern and mod 97 check. It is written into every payment file. |
 | `INTEGRATION_CSV_DIR` | optional | Directory the CSV connector appends to: one file per UTC day and event type (`PO_CREATED-2026-10-21.csv`), header written once. Unset = CSV connector off. Compose sets it to the `csvexports` volume. Columns, in order: `event_id`, `record_type`, `reference`, `line_number`, `description`, `quantity`, `unit_price_minor`, `supplier`, `cost_center`, `currency`, `total_minor`, `issued_on`, `invoice_number`, `purchase_order`, `tax_minor`, `gross_minor`, `credited_invoice`. `tax_minor` and `gross_minor` are filled on `INVOICE_HEADER` and `CREDIT_NOTE_HEADER` rows only and are empty when a line rate is unknown. A file started before the upgrade keeps its old header until the next UTC day, while new rows already carry every column above. `credited_invoice` is filled on `CREDIT_NOTE_HEADER` rows, whose amounts are positive. Every row carries the outbox `event_id`, so an importer can dedupe a replayed file. Delivery is tracked per connector, so a retry after another connector failed does not append the rows again. |
 | `INTEGRATION_WEBHOOK_URL` | optional | Push events to an external endpoint |
@@ -194,7 +194,8 @@ Assigned via `users.role`. Rows marked "any user" are not role-checked by the AP
 | Approve order invoices and credit notes | – | – | ✓ | ✓ |
 | Approve a step of an invoice without an order | – | steps naming MANAGER | steps naming FINANCE | any step |
 | Send PO to supplier | – | – | ✓* | ✓ (*UI shows the action to FINANCE and ADMIN only; the API accepts any authenticated user; SMTP must be configured) |
-| Aging report, set supplier bank details, export, download or cancel a payment file (session only) | – | – | ✓ | ✓ |
+| Aging report (a token with `analytics:read` owned by FINANCE or ADMIN also works) | – | – | ✓ | ✓ |
+| Set supplier bank details, export, download or cancel a payment file (session only) | – | – | ✓ | ✓ |
 | Confirm supplier bank details (not the user who changed them) | – | – | – | ✓ |
 | Dispatch integrations | – | – | ✓ | ✓ |
 | Run recurring-order generation | – | – | ✓ | ✓ |

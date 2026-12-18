@@ -79,14 +79,14 @@ A credit note is an invoice of kind `CREDIT_NOTE` with positive amounts that nam
 
 ### Aging report
 
-`GET /api/v1/analytics/aging` and the page `/analytics/aging` (FINANCE and ADMIN) list the open invoices per supplier and currency in six columns: not due, 1 to 30, 31 to 60, 61 to 90 and over 90 days past due, and no due date. An invoice is open when it is `APPROVED`, of kind `INVOICE` and not `PAID`; its open amount is the gross amount (the net amount when a tax rate is unknown) minus the same amount of its `APPROVED` credit notes. An invoice due today or later is not due. "Today" is in `HEXPROCURE_TIMEZONE`. Totals are per currency and never added across currencies. `?format=csv` downloads the same figures. The report is the state of today: it has no as-of date and no history, and it reads at most 5,000 open invoices (oldest due date first) and says so when it cuts the list.
+`GET /api/v1/analytics/aging` and the page `/analytics/aging` (FINANCE and ADMIN) list the open invoices per supplier and currency in six columns: not due, 1 to 30, 31 to 60, 61 to 90 and over 90 days past due, and no due date. An invoice is open when it is `APPROVED`, of kind `INVOICE` and not `PAID`; its open amount is net plus the tax stated on the invoice when one was entered, else net plus the computed tax when every line has a rate, else net alone, minus the same figure of each `APPROVED` credit note. An invoice due today or later is not due. "Today" is in `HEXPROCURE_TIMEZONE`. Totals are per currency and never added across currencies. `?format=csv` downloads the same figures in major units (for example 12.34), where the JSON uses minor units. The report is the state of today: it has no as-of date and no history, and it reads at most 5,000 open invoices (oldest due date first) and says so when it cuts the list.
 
 ### Payment file
 
 A FINANCE or ADMIN session can export open invoices as one ISO 20022 `pain.001.001.09` credit transfer file at `/invoices/payments` or through `POST /api/v1/payment-files`. The tests validate the file against the ISO 20022 XSD. The file has not been sent to a bank, and the app sends nothing.
 
 - Payment status has three values. `UNPAID` is the default. `SCHEDULED` is set when an invoice goes into a file. `PAID` is set by recording the payment, which is allowed from `UNPAID` and from `SCHEDULED`. Undoing a payment gives `SCHEDULED` while the invoice is still in a live file, otherwise `UNPAID`. Cancelling a file puts its `SCHEDULED` invoices back to `UNPAID`.
-- A file holds 1 to 500 invoices in EUR, one transaction per invoice for its open amount, with the execution date from today to 365 days ahead. The export refuses the whole request and writes nothing when any invoice has a problem, and lists every problem.
+- A file holds 1 to 500 invoices in EUR, one transaction per invoice for its open amount, with the execution date from today to 365 days ahead. The export refuses the whole request and writes nothing when any invoice has a problem, and lists the problems of every invoice.
 - The supplier needs bank details: an IBAN that FINANCE or ADMIN enters and a different ADMIN confirms. A change of the IBAN clears the confirmation. Only FINANCE and ADMIN sessions can read or change bank details and payment files (ADMIN alone confirms), and every API token is refused.
 - The paying account comes from `PAYMENT_DEBTOR_NAME` and `PAYMENT_DEBTOR_IBAN`. Without them the app starts and the export refuses.
 - The file is stored once, with its SHA-256, and every download serves the stored bytes after checking the hash. Nothing is rebuilt.
@@ -217,7 +217,7 @@ The **Import e-invoice (XML)** field on the New invoice page sends one file to `
 
 - The file fills the matching form: invoice with a purchase order, invoice without one, or credit note. Links are only proposed: a purchase order by its full id, a supplier by name, a credited invoice by supplier and number. Nothing is created from the file.
 - A person checks the values, completes the form and saves. The XML is then attached to the saved invoice; if that fails, the page says so and links to the invoice.
-- A file with a DOCTYPE or entity declaration, a processing instruction other than the XML declaration, text that is not UTF-8, more than 5 MiB, more than 500 lines, or an unsupported root or type code is refused with a fixed message.
+- A file with a DOCTYPE or entity declaration, a processing instruction other than the XML declaration, text that is not UTF-8, more than 5 MiB, more than 500 lines, an unsupported root or type code, or a currency other than that of the purchase order or the credited invoice it names is refused with a fixed message.
 
 ## Auth
 
@@ -441,7 +441,7 @@ flowchart LR
 - Payment file: a credit note can be approved on a `PAID` invoice that is still in a live file, and undoing that payment returns the invoice to `SCHEDULED` at the amount of the file.
 - Bank details: the IBAN check is the pattern and the mod 97 digits, with no country length and no check that the country takes part in SEPA. The app records no blocked supplier and does no sanctions screening. There is no history table beyond the audit log, which keeps the last four characters. The debtor comes from two environment variables.
 - XML e-invoice import and the invoice form: the line note "quantity set to 0" still names quantity 0, but an unmatched service line now starts at quantity 1 with amount 0 and is left out of the save until an amount is typed.
-- Aging report: it is the state of today, with no history. An invoice with an unknown tax rate ages at net and cannot go into a payment file; no route or page edits the tax data of an invoice once it is created. A credit note on a paid invoice is not in the report, because the app stores no paid amount.
+- Aging report: it is the state of today, with no history. An invoice whose tax is unknown (no stated tax and a line without a rate, on the invoice or on one of its `APPROVED` credit notes) ages at net and cannot go into a payment file; no route or page edits the tax data of an invoice once it is created. A credit note on a paid invoice is not in the report, because the app stores no paid amount.
 - API tokens created before migration 0014 (`legacy:full`) still pass the null-scope routes that do not refuse tokens in code, including revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms, payments and invoice approval refuse every token.
 - An invoice without a purchase order has no reject step, and there is no second-approver rule: the person who entered it may approve it, and one ADMIN may decide every step. A matched credit note cannot be rejected or voided either, and it keeps counting toward the credit cap of its invoice.
 - A credit note is not sent to QuickBooks. Book the vendor credit there by hand.
