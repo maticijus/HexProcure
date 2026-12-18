@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import { config } from "dotenv";
 import path from "node:path";
+import { testIban } from "./src/lib/testing/iban";
 
 config({ path: ".env.e2e" });
 
@@ -19,6 +20,8 @@ const webServerEnv: Record<string, string> = {
   // The suite signs in about 19 times within a minute from one address; the
   // production default of 10 would block it. Override with RATE_LIMIT_AUTH_PER_MIN.
   RATE_LIMIT_AUTH_PER_MIN: process.env.RATE_LIMIT_AUTH_PER_MIN ?? "1000",
+  PAYMENT_DEBTOR_NAME: "Hex E2E Buyer",
+  PAYMENT_DEBTOR_IBAN: testIban("DE", "000000000000000002"),
 };
 for (const key of [
   "RATE_LIMIT_AUTH_PER_MIN",

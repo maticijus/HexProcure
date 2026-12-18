@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 
 export default async function InvoicesPage() {
-  await getCurrentUser();
+  const user = await getCurrentUser();
   const rows = (
     await db.execute(sql`
       SELECT i.id, i.number, i.kind::text AS kind, i.status, i.currency, s.name AS supplier, i.supplier_id,
@@ -31,6 +31,11 @@ export default async function InvoicesPage() {
   return (
     <div>
       <PageHeader title={t("invoices.page_title")}>
+        {(user?.role === "FINANCE" || user?.role === "ADMIN") && (
+          <Link href="/invoices/payments" className={BTN_SECONDARY}>
+            {t("invoices.payments_link")}
+          </Link>
+        )}
         <Link
           href="/invoices/new"
           className={BTN_SECONDARY}

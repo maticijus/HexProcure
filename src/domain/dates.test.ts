@@ -104,4 +104,8 @@ describe("isInvoiceOverdue", () => {
     expect(isInvoiceOverdue({ ...base, status: "MATCHED" }, "2026-12-11")).toBe(false);
     expect(isInvoiceOverdue({ ...base, dueDate: null }, "2026-12-11")).toBe(false);
   });
+  it("a SCHEDULED invoice past its due date is overdue", () => {
+    expect(isInvoiceOverdue({ ...base, paymentStatus: "SCHEDULED" }, "2026-12-11")).toBe(true);
+    expect(isInvoiceOverdue({ ...base, paymentStatus: "SCHEDULED" }, "2026-12-10")).toBe(false);
+  });
 });

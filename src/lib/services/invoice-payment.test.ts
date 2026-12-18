@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { approvals, auditEvents, integrationEvents, invoicePaymentStatus, invoiceStatus, invoices, poLines, users } from "@/lib/db/schema";
+import { approvals, auditEvents, integrationEvents, invoicePaymentStatus, invoiceStatus, invoices, paymentFileItems, paymentFiles, poLines, users } from "@/lib/db/schema";
 import { createRequisitionWithLine, seedOrg, truncateAll } from "@/lib/testing/seed";
 import {
   addReceipt,
@@ -291,5 +291,40 @@ describe("revertInvoicePayment needs an APPROVED invoice", () => {
     await db.update(invoices).set({ status: "MATCHED" }).where(eq(invoices.id, inv.id));
     await failsWith(revertInvoicePayment(inv.id, s.finance.id), "INVALID_STATE");
     expect(await row(inv.id)).toMatchObject({ paymentStatus: "PAID", paidOn: "2026-12-05" });
+  });
+});
+
+describe("payment files and the payment status", () => {
+  const schedule = (id: string) => db.update(invoices).set({ paymentStatus: "SCHEDULED" }).where(eq(invoices.id, id));
+  const liveItem = async (invoiceId: string, userId: string) => {
+    const [f] = await db.insert(paymentFiles).values({ id: crypto.randomUUID(), createdByUserId: userId, executionDate: "2030-01-01", currency: "EUR", totalMinor: 1, itemCount: 1, storageKey: "k", sha256: "h", sizeBytes: 1 }).returning();
+    await db.insert(paymentFileItems).values({ id: crypto.randomUUID(), paymentFileId: f.id, invoiceId, amountMinor: 1, ibanLast4: "0001" });
+  };
+
+  it("payment can be recorded on a SCHEDULED invoice", async () => {
+    const { s, inv } = await invoiceFor("SC-1", "APPROVED");
+    await schedule(inv.id);
+    await recordInvoicePayment(inv.id, "2026-12-05", s.finance.id);
+    expect(await row(inv.id)).toMatchObject({ paymentStatus: "PAID", paidOn: "2026-12-05" });
+  });
+
+  it("undoing a payment returns the invoice to SCHEDULED while its file is live", async () => {
+    const { s, inv } = await invoiceFor("SC-2", "APPROVED");
+    await schedule(inv.id);
+    await liveItem(inv.id, s.finance.id);
+    await recordInvoicePayment(inv.id, "2026-12-05", s.finance.id);
+    await revertInvoicePayment(inv.id, s.finance.id);
+    expect(await row(inv.id)).toMatchObject({ paymentStatus: "SCHEDULED", paidOn: null });
+    await recordInvoicePayment(inv.id, "2026-12-05", s.finance.id);
+    await db.update(paymentFileItems).set({ releasedAt: new Date() });
+    await revertInvoicePayment(inv.id, s.finance.id);
+    expect((await row(inv.id)).paymentStatus).toBe("UNPAID");
+  });
+
+  it("terms can change on a SCHEDULED invoice and the status stays", async () => {
+    const { s, inv } = await invoiceFor("SC-3", "APPROVED");
+    await schedule(inv.id);
+    await setInvoiceTerms(inv.id, { paymentTermsDays: 14, issueDate: "2026-12-01" }, s.finance.id);
+    expect(await row(inv.id)).toMatchObject({ paymentStatus: "SCHEDULED", dueDate: "2026-12-15" });
   });
 });
