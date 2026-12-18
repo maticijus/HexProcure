@@ -5,6 +5,7 @@ import {
   costCenters,
   integrationEvents,
   invoiceApprovals,
+  paymentFileItems,
   invoiceLines,
   invoices,
   poLines,
@@ -694,7 +695,8 @@ async function claimMatched(tx: Tx, invoiceId: string, actorUserId: string) {
 /** One FINANCE or ADMIN approval. Budget comes back only if the credited invoice itself consumed it. */
 async function approveCreditNote(tx: Tx, note: Invoice, actorUserId: string) {
   const [credited] = await tx.select().from(invoices).where(eq(invoices.id, note.creditedInvoiceId!)).for("update");
-  if (credited.paymentStatus === "SCHEDULED") {
+  const [live] = await tx.select({ id: paymentFileItems.id }).from(paymentFileItems).where(and(eq(paymentFileItems.invoiceId, credited.id), isNull(paymentFileItems.releasedAt))).limit(1);
+  if (credited.paymentStatus === "SCHEDULED" || live) {
     throw new DomainError("INVALID_STATE", "The credited invoice is in a payment file; cancel the file or record the payment first");
   }
   await claimMatched(tx, note.id, actorUserId);
