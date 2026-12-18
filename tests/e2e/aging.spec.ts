@@ -30,13 +30,15 @@ test("an approved invoice 45 days past due ages under 31 to 60 days and an appro
     currency: "EUR",
     number,
     statedTaxMinor: 0,
-    dueDate: daysBack(45),
+    issueDate: daysBack(0),
     lines: [{ description: "Aging fee", costCenterId, quantity: 1, unitPriceMinor: 60_000 }],
   });
   expect(created.status()).toBe(201);
   const invoiceId = (await created.json()).id as string;
+  await dbQuery("UPDATE invoices SET due_date = $1 WHERE id = $2", [daysBack(45), invoiceId]);
   await apiPost(fiona, `/api/v1/invoices/${invoiceId}/match`);
-  expect((await apiPost(fiona, `/api/v1/invoices/${invoiceId}/approve`)).ok()).toBe(true);
+  const ap = await apiPost(fiona, `/api/v1/invoices/${invoiceId}/approve`);
+  expect(ap.ok()).toBe(true);
   const afterInvoice = await acme31to60(fiona);
   expect(afterInvoice - before).toBe(60_000);
 
@@ -50,6 +52,7 @@ test("an approved invoice 45 days past due ages under 31 to 60 days and an appro
     supplierId,
     currency: "EUR",
     number: `${number}-CN`,
+    issueDate: daysBack(0),
     statedTaxMinor: 0,
     lines: [{ description: "Aging credit", costCenterId, quantity: 1, unitPriceMinor: 15_000 }],
   });
