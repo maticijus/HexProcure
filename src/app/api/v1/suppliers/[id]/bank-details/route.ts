@@ -5,7 +5,7 @@ import { errorToResponse, getActor, readJson } from "@/lib/api/helpers";
 
 const NO_STORE = { "cache-control": "no-store" };
 
-/** FINANCE or ADMIN session only: the one place a full IBAN leaves the server. */
+/** FINANCE or ADMIN session only. GET and PUT return the full IBAN, and so do the supplier admin page and a downloaded payment file. */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const actor = await getActor(request);

@@ -1,3 +1,6 @@
 HexProcure
 Copyright 2026 HEXENKRAFT s.r.o.
 https://github.com/maticijus/hexprocure
+
+src/lib/payments/__fixtures__/pain.001.001.09.xsd
+ISO 20022 message schema pain.001.001.09 from https://www.iso20022.org/sites/default/files/documents/messages/pain/schemas/pain.001.001.09.xsd, an unchanged copy. See src/lib/payments/__fixtures__/README.md.
