@@ -70,7 +70,7 @@ describe("applyExtracted", () => {
   it("sets lines the extractor did not match to quantity 0", () => {
     const base = prefillLines([goods, service], "EUR");
     const next = applyExtracted(base, [proposed({ poLineId: "g1", quantity: 1, unitPriceMinor: 9_900 })], "EUR");
-    expect(next[1]).toMatchObject({ poLineId: "s1", quantity: "0" });
+    expect(next[1]).toMatchObject({ poLineId: "s1", quantity: "1", unitPrice: "0.00" });
     expect(base[1].quantity).toBe("1");
   });
 });
@@ -279,5 +279,41 @@ describe("credit line rate", () => {
     );
     const hit = { description: "Desk lamp", quantity: 2, unitPriceMinor: 900, netMinor: 1800, taxRateBps: null };
     expect(applyImportedCreditLines(prefill, [hit], "EUR").lines[0].taxRate).toBe("");
+  });
+});
+
+describe("unmatched service lines", () => {
+  const proposal = { description: "x", quantity: 1, unitPriceMinor: 9_900, amountMinor: 9_900, poLineId: "g1", confidence: "HIGH" as const, warnings: [] };
+  const unmatchedService = () => applyExtracted(prefillLines([goods, service], "EUR"), [proposal], "EUR");
+
+  it("an unmatched service line starts at amount 0 and is left out of the save", () => {
+    const next = unmatchedService();
+    expect(next[1]).toMatchObject({ quantity: "1", unitPrice: "0.00" });
+    expect(toInvoicePayload(next, "EUR")).toEqual([{ poLineId: "g1", quantity: 1, unitPriceMinor: 9_900 }]);
+    const file = { description: "none", quantity: 1, unitPriceMinor: 1, netMinor: 1, taxRateBps: null };
+    const imported = applyImportedLines(prefillLines([goods, service], "EUR"), [file], "EUR").lines;
+    expect(imported.map((l) => [l.quantity, l.unitPrice])).toEqual([["0", "100.00"], ["1", "0.00"]]);
+    const credit = prefillCreditLines([{ poLineId: "s", costCenterId: null, costCenter: null, description: "Setup", kind: "SERVICE", quantity: 1, unitPriceMinor: 5000, lineTotalMinor: 5000, taxRateBps: null }], "JPY");
+    expect(applyImportedCreditLines(credit, [file], "JPY").lines[0]).toMatchObject({ quantity: "1", unitPrice: "0" });
+  });
+
+  it("a typed amount on an unmatched service line brings it back into the save", () => {
+    const next = unmatchedService().map((l) => (l.kind === "SERVICE" ? { ...l, unitPrice: "12.50" } : l));
+    expect(toInvoicePayload(next, "EUR")).toEqual([
+      { poLineId: "g1", quantity: 1, unitPriceMinor: 9_900 },
+      { poLineId: "s1", quantity: 1, unitPriceMinor: 1250, amountMinor: 1250 },
+    ]);
+  });
+
+  it("a bad rate on a service line at amount 0 is ignored", () => {
+    const next = unmatchedService().map((l) => (l.kind === "SERVICE" ? { ...l, taxRate: "abc" } : l));
+    expect(taxInputProblem(next, "", "EUR")).toBeNull();
+    expect(taxInputProblem(next.map((l) => ({ ...l, unitPrice: "5.00" })), "", "EUR")).toMatch(/rate/i);
+  });
+
+  it("an unreadable amount on a service line still blocks the save", () => {
+    const next = unmatchedService().map((l) => (l.kind === "SERVICE" ? { ...l, unitPrice: "abc" } : l));
+    expect(toInvoicePayload(next, "EUR")).toBeNull();
+    expect(toInvoicePayload(next.map((l) => ({ ...l, unitPrice: "" })), "EUR")).toEqual([{ poLineId: "g1", quantity: 1, unitPriceMinor: 9_900 }]);
   });
 });
