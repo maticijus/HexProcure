@@ -20,7 +20,8 @@ export interface OpenInvoices {
 }
 
 /** Invoices still to pay: kind INVOICE, APPROVED, not PAID (written as <> so a later status counts as open). */
-export async function loadOpenInvoices(dbOrTx: DbOrTx, filter: { invoiceIds?: string[] } = {}): Promise<OpenInvoices> {
+export async function loadOpenInvoices(dbOrTx: DbOrTx, filter: { invoiceIds?: string[]; limit?: number } = {}): Promise<OpenInvoices> {
+  const cap = filter.limit ?? MAX_OPEN_INVOICES;
   if (filter.invoiceIds && filter.invoiceIds.length === 0) return { items: [], truncated: false };
   const rows = await dbOrTx
     .select({
@@ -44,9 +45,9 @@ export async function loadOpenInvoices(dbOrTx: DbOrTx, filter: { invoiceIds?: st
       ),
     )
     .orderBy(sql`${invoices.dueDate} ASC NULLS LAST`, asc(invoices.id))
-    .limit(MAX_OPEN_INVOICES + 1);
-  const truncated = rows.length > MAX_OPEN_INVOICES;
-  const page = truncated ? rows.slice(0, MAX_OPEN_INVOICES) : rows;
+    .limit(cap + 1);
+  const truncated = rows.length > cap;
+  const page = truncated ? rows.slice(0, cap) : rows;
   if (page.length === 0) return { items: [], truncated };
 
   const credits = await dbOrTx

@@ -20,7 +20,8 @@ function textCell(value: string): string {
 export function agingToCsv(currencies: CurrencyAging[]): string {
   const lines = [AGING_CSV_HEADER];
   for (const { currency, suppliers, total } of currencies) {
-    const row = (name: string, s: (typeof total)) =>
+    // The currency total line has an empty supplier cell, so a supplier named TOTAL stays distinct.
+    const row = (name: string, s: typeof total) =>
       [
         currency,
         textCell(name),
@@ -29,7 +30,7 @@ export function agingToCsv(currencies: CurrencyAging[]): string {
         String(s.taxUnknown),
       ].join(",");
     for (const s of suppliers) lines.push(row(s.supplierName, s));
-    lines.push(row("TOTAL", total));
+    lines.push(row("", total));
   }
   return lines.join("\n") + "\n";
 }

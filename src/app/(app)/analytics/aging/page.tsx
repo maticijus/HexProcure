@@ -72,7 +72,12 @@ export default async function AgingPage() {
                   </tr>
                 ))}
                 <tr data-testid="aging-total" className="border-t border-gray-200 font-semibold">
-                  <td className="px-5 py-3">{t("analytics.aging_total")}</td>
+                  <td className="px-5 py-3">
+                    {t("analytics.aging_total")}
+                    {c.total.taxUnknown && (
+                      <span title={t("analytics.aging_tax_unknown_note")} className="ml-2 text-xs text-amber-700">{t("analytics.aging_tax_unknown")}</span>
+                    )}
+                  </td>
                   {cells(c.currency, c.total)}
                 </tr>
               </tbody>

@@ -11,8 +11,8 @@ export async function GET(request: Request) {
       throw new DomainError("FORBIDDEN", "Requires FINANCE or ADMIN role");
     }
     const format = new URL(request.url).searchParams.get("format");
-    if (format !== null && format !== "csv" && format !== "json") {
-      throw new DomainError("VALIDATION", "format must be csv or json");
+    if (format !== null && format !== "csv") {
+      throw new DomainError("VALIDATION", "format must be csv");
     }
     const report = await agingReport();
     if (format !== "csv") return NextResponse.json(report);
