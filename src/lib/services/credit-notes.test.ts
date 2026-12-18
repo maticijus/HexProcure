@@ -10,6 +10,8 @@ import {
   costCenters,
   integrationEvents,
   invoices,
+  paymentFileItems,
+  paymentFiles,
   requisitionLines,
   users,
 } from "@/lib/db/schema";
@@ -539,5 +541,15 @@ describe("credit note approval and payment files", () => {
     expect((await db.select().from(invoices).where(eq(invoices.id, note.id)))[0].status).toBe("MATCHED");
     await db.update(invoices).set({ paymentStatus: "UNPAID" }).where(eq(invoices.id, invoice.id));
     expect((await approveInvoice(note.id, s.finance.id)).status).toBe("APPROVED");
+  });
+
+  it("a credit note on a PAID invoice that is still in a live file cannot be approved", async () => {
+    const { s, invoice, poLineId } = await orderInvoice();
+    const [f] = await db.insert(paymentFiles).values({ id: crypto.randomUUID(), createdByUserId: s.finance.id, executionDate: "2030-01-01", currency: "EUR", totalMinor: 1, itemCount: 1, storageKey: "k", sha256: "h", sizeBytes: 1 }).returning();
+    await db.insert(paymentFileItems).values({ id: crypto.randomUUID(), paymentFileId: f.id, invoiceId: invoice.id, amountMinor: 1, ibanLast4: "0001" });
+    await db.update(invoices).set({ paymentStatus: "PAID", paidOn: "2026-12-05" }).where(eq(invoices.id, invoice.id));
+    const note = await credit(s, invoice.id, [goods(poLineId, 1)]);
+    await matchInvoiceById(note.id, s.finance.id);
+    await expect(approveInvoice(note.id, s.finance.id)).rejects.toMatchObject({ code: "INVALID_STATE", message: expect.stringContaining("in a payment file") });
   });
 });
