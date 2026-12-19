@@ -30,4 +30,12 @@ export const requisitions = {
   "requisitions.pending": "pending",
   "requisitions.submitting": "Submitting...",
   "requisitions.create_requisition": "Create Requisition",
+  "requisitions.withdraw": "Withdraw",
+  "requisitions.edit": "Edit",
+  "requisitions.cancel": "Cancel requisition",
+  "requisitions.confirm_cancel": "Cancel this requisition? It cannot be undone.",
+  "requisitions.earlier_round": "earlier round",
+  "requisitions.edit_requisition": "Edit Requisition",
+  "requisitions.save_changes": "Save changes",
+  "requisitions.saving": "Saving...",
 } as const;

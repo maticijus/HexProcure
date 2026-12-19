@@ -8,10 +8,11 @@ export type NextAction =
   | "WAIT_FOR_INVOICE"
   | "RESOLVE_INVOICE_EXCEPTION"
   | "DONE"
-  | "REJECTED";
+  | "REJECTED"
+  | "CANCELLED";
 
 export interface StatusFacts {
-  requisitionStatus: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "ORDERED";
+  requisitionStatus: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "ORDERED" | "CANCELLED";
   /** The live (not cancelled) purchase order, if any. OPEN means goods or services are still outstanding. */
   purchaseOrder: { status: "OPEN" | "CLOSED" } | null;
   invoiceStatuses: readonly ("PENDING" | "MATCHED" | "EXCEPTION" | "APPROVED" | "REJECTED" | "VOIDED")[];
@@ -28,6 +29,8 @@ export function nextAction(facts: StatusFacts): NextAction {
       return "WAIT_FOR_APPROVAL";
     case "REJECTED":
       return "REJECTED";
+    case "CANCELLED":
+      return "CANCELLED";
     case "APPROVED":
       return "PLACE_ORDER";
     case "ORDERED":

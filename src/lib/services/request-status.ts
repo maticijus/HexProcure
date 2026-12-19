@@ -72,7 +72,7 @@ export async function getRequestStatus(requisitionId: string, access: StatusAcce
   if (!req) throw new DomainError("NOT_FOUND", "Requisition not found");
   const lines = await db.select().from(requisitionLines).where(eq(requisitionLines.requisitionId, req.id));
   const totalMinor = lines.reduce((sum, l) => sum + l.quantity * l.unitPriceMinor, 0);
-  const steps = await db.select().from(approvals).where(eq(approvals.requisitionId, req.id));
+  const steps = await db.select().from(approvals).where(and(eq(approvals.requisitionId, req.id), isNull(approvals.supersededAt)));
   const [submitted] = await db
     .select({ at: auditEvents.createdAt })
     .from(auditEvents)

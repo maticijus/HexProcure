@@ -32,4 +32,12 @@ export const requisitions: Messages = {
   "requisitions.pending": "becalmed",
   "requisitions.submitting": "Hoistin'...",
   "requisitions.create_requisition": "Chart the Request",
+  "requisitions.withdraw": "Pull back",
+  "requisitions.edit": "Redraw",
+  "requisitions.cancel": "Scuttle the request",
+  "requisitions.confirm_cancel": "Scuttle this request? There be no gettin' it back.",
+  "requisitions.earlier_round": "earlier voyage",
+  "requisitions.edit_requisition": "Redraw the Request",
+  "requisitions.save_changes": "Save the chart",
+  "requisitions.saving": "Savin'...",
 };

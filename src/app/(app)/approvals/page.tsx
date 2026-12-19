@@ -20,7 +20,7 @@ export default async function ApprovalsPage() {
       JOIN requisitions r ON r.id = a.requisition_id
       LEFT JOIN suppliers s ON s.id = r.supplier_id
       LEFT JOIN requisition_lines rl ON rl.requisition_id = r.id
-      WHERE a.decision IS NULL
+      WHERE a.decision IS NULL AND a.superseded_at IS NULL
         AND (a.approver_role = ${user.role} OR ${user.role} = 'ADMIN')
       GROUP BY a.id, r.id, s.name ORDER BY r.created_at
     `)
