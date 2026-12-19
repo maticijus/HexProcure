@@ -417,7 +417,7 @@ flowchart LR
     I1 --> I3[EXCEPTION]
     I2 --> I4[APPROVED]
     I3 -->|re-match| I2
-    I1 & I2 & I3 -->|reject| I5[REJECTED]
+    I1 & I2 & I3 -->|"reject: credit note from PENDING, EXCEPTION or MATCHED; invoice without an order from MATCHED only"| I5[REJECTED]
     I4 -->|void, credit note| I6[VOIDED]
   end
   R5 -->|PO created| P1
@@ -453,12 +453,13 @@ flowchart LR
 - `REJECTED` and `VOIDED` are final: no route edits, reopens or resubmits such a document. The document is entered again under the same number, because the unique index on supplier and number covers only documents with no `closed_at`; two rows of one supplier can therefore show one number, one of them closed.
 - An invoice with an order cannot be rejected (409). A credit note can be rejected by FINANCE or ADMIN from `PENDING`, `MATCHED` or `EXCEPTION`.
 - A voided credit note that already left through the CSV connector is not reversed there: the CSV export writes no row for `CREDIT_NOTE_VOIDED`, which only the webhook connector handles, so books fed by the CSV are corrected by hand. QuickBooks gets neither the note nor the void.
-- A void of a credit note is refused while the credited invoice is `SCHEDULED` or in a live payment file (409), when the order quantity the note freed was invoiced again (409), and, for a note on an invoice without an order, when the budget the note returned was spent (422 `BUDGET_EXCEEDED`). A credited invoice that was marked paid by hand with no file does not stop a void; the audit row says `creditedInvoicePaid`.
+- A malformed id on `POST /invoices/:id/reject` and on `POST /invoices/:id/approve` answers 500 `INTERNAL`, not 400: neither route checks the id.
+- A void of a credit note is refused while the credited invoice is `SCHEDULED` or in a live payment file (409), when the order quantity the note freed was invoiced again (409), and, for a note on an invoice without an order, when the budget the note returned was spent (422 `BUDGET_EXCEEDED`). A budget in another currency than the credited invoice also refuses (409). A credited invoice that was marked paid by hand with no file does not stop a void; the audit row says `creditedInvoicePaid`.
 - Payment file: the "sent" mark is set by a FINANCE or ADMIN session, cannot be removed, and the app does not know what the bank did with a file. A file marked as sent cannot be cancelled. A file with no live item left stays marked and downloadable, with its bytes unchanged.
 - Payment file: a single invoice is released only from a file marked as sent (409 `PAYMENT_FILE_NOT_SENT` otherwise), and not while it is `PAID`. The same FINANCE or ADMIN user can release an invoice from a file marked as sent and put it into a new file; no rule compares the two users.
 - Payment file: a file that is not marked as sent can still be cancelled after a download. The confirm text of the page tells the user to mark the file as sent instead if it was already sent.
 - Requisition withdraw, edit and cancel, invoice reject and void, and the payment file "sent" and release routes are for signed-in sessions: every API token is refused, `legacy:full` included. The MCP server has no tool for them, the closed status filters of `list_requisitions` and `list_invoices` do not name `CANCELLED`, `REJECTED` and `VOIDED`, `get_request_status` answers `UNKNOWN` for the next action `CANCELLED`, and its hint for `REJECTED` still says "Do not resubmit it", although the requester can now edit a rejected requisition and submit it again.
-- Requisition cancel: a draft made from an awarded RFQ can be edited away from the awarded quote, and cancelling an awarded requisition leaves its RFQ in `AWARDED`. After an ADMIN cancels an `APPROVED` requisition, its decided approval rows show "earlier round" on the detail page.
+- Requisition edit and cancel: a draft made from an awarded RFQ can be edited away from the awarded quote, and cancelling an awarded requisition leaves its RFQ in `AWARDED`. After an ADMIN cancels an `APPROVED` requisition, its decided approval rows show "earlier round" on the detail page.
 - A cancelled auto-approved requisition still counts toward the agent token's daily cap for 24 hours: the sum reads every requisition auto-approved by that token in the window, whatever its status.
 - Invoice reads: `openMinor`, `openNetMinor` and `openGrossMinor` subtract approved credit notes only, never payments. A `PAID` invoice still shows its open amount.
 - A credit note is not sent to QuickBooks. Book the vendor credit there by hand.

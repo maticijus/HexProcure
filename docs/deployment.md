@@ -121,7 +121,7 @@ Migration 0028 also sets `lock_timeout` to 5 seconds:
 
 Migration 0029 sets `lock_timeout` to 5 seconds, and the script sends the file as one query, so the locks it takes are held to its end. Run it in a quiet window on a large `invoices` table. Apply it with `scripts/migrate.mjs` like the others:
 
-- `0029_invoice_close` adds the enum values `REJECTED` and `VOIDED` to `invoice_status`; five nullable columns to `invoices` (`created_by_user_id`, `approved_by_user_id`, `closed_by_user_id`, `closed_at`, `close_reason`); two to `payment_file_items` (`released_by_user_id`, `release_reason`); two to `payment_files` (`sent_at`, `sent_by_user_id`); five foreign keys to `users`; and four CHECK constraints (`invoices_closed_check`, `payment_files_sent_pair`, `payment_files_cancelled_pair`, `payment_files_sent_not_cancelled`). The CHECKs compare `status::text`, because a new enum value cannot be used in the file that adds it.
+- `0029_invoice_close` adds the enum values `REJECTED` and `VOIDED` to `invoice_status`; five nullable columns to `invoices` (`created_by_user_id`, `approved_by_user_id`, `closed_by_user_id`, `closed_at`, `close_reason`); two to `payment_file_items` (`released_by_user_id`, `release_reason`); two to `payment_files` (`sent_at`, `sent_by_user_id`); five foreign keys to `users`; and four CHECK constraints (`invoices_closed_check`, `payment_files_sent_pair`, `payment_files_cancelled_pair`, `payment_files_sent_not_cancelled`). `invoices_closed_check` compares `status::text`, because a new enum value cannot be used in the file that adds it.
 - It drops the unique index `invoice_supplier_number_uq` and creates it again as a partial index over supplier and number where `closed_at IS NULL`: a rejected or voided document gives its number back.
 - Two `UPDATE` statements fill the new people columns from the audit log: `created_by_user_id` from the first audit row `CREATED` of the invoice, and `approved_by_user_id` from the last audit row `APPROVED` of an `APPROVED` invoice. A row with no such audit row (written straight into the table) keeps the column empty; the person rules then skip the rule that needs the missing fact, and the audit row of the approval or void says `enteredByUnknown` or `approverUnknown`.
 
@@ -205,7 +205,7 @@ Assigned via `users.role`. Rows marked "any user" are not role-checked by the AP
 | Approve a step of an invoice without an order (not the person who entered it, not a person who decided an earlier step) | – | steps naming MANAGER | steps naming FINANCE | any step |
 | Reject an invoice without an order | – | steps naming MANAGER | steps naming FINANCE | any step |
 | Reject a credit note that is not approved; void an approved one (not its recorded approver) | – | – | ✓ | ✓ |
-| Edit, withdraw (the requester only) or cancel a requisition (a draft: the requester or ADMIN; any other: ADMIN) | own | own | own | cancel any |
+| Edit, withdraw (the requester only) or cancel a requisition (a draft: the requester or ADMIN; any other: ADMIN) | own | own | own | own; cancel a requisition with no live purchase order and not `ORDERED` or `CANCELLED` |
 | Send PO to supplier | – | – | ✓* | ✓ (*UI shows the action to FINANCE and ADMIN only; the API accepts any authenticated user; SMTP must be configured) |
 | Aging report (a token with `analytics:read` owned by FINANCE or ADMIN also works) | – | – | ✓ | ✓ |
 | Set supplier bank details, export, download, cancel or mark as sent a payment file, release one invoice from a file marked as sent (session only) | – | – | ✓ | ✓ |
