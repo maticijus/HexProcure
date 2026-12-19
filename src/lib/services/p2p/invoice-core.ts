@@ -1,0 +1,257 @@
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import {
+  integrationEvents,
+  invoiceLines,
+  invoices,
+  poLines,
+  suppliers,
+  users,
+} from "@/lib/db/schema";
+import { type MatchException } from "@/domain/matching";
+import { type PaymentTerms } from "@/domain/dates";
+import { audit, DomainError, invoiceTaxMinor, invoiceTotalMinor, loadNetLines, pgErrorCode, type Tx } from "./shared";
+
+export interface CreateInvoiceInput {
+  /** Omit for an invoice. A credit note takes currency and purchase order from the invoice it credits. */
+  kind?: "INVOICE" | "CREDIT_NOTE";
+  /** On a credit note only, and required there. */
+  creditedInvoiceId?: string | null;
+  supplierId: string;
+  /** Omit for an invoice without a purchase order. */
+  purchaseOrderId?: string | null;
+  /** Without a purchase order only; with one the order's currency applies. */
+  currency?: string | null;
+  number: string;
+  /** Tax total as printed on the supplier invoice, in minor units. */
+  statedTaxMinor?: number | null;
+  /** ISO dates and days; the due date defaults to issue date plus terms. */
+  issueDate?: string | null;
+  dueDate?: string | null;
+  paymentTermsDays?: number | null;
+  /** taxRateBps: basis points, 0 to 10000; null or omitted means unknown, which is not 0. */
+  lines: {
+    poLineId?: string;
+    description?: string;
+    /** Without a purchase order only. */
+    costCenterId?: string;
+    quantity?: number;
+    unitPriceMinor?: number;
+    amountMinor?: number;
+    taxRateBps?: number | null;
+  }[];
+}
+
+export type InvoiceInputLine = CreateInvoiceInput["lines"][number];
+
+export type PoLineRow = typeof poLines.$inferSelect;
+
+export interface InvoiceHeader {
+  supplierId: string;
+  purchaseOrderId: string | null;
+  currency: string;
+  number: string;
+  status: "PENDING" | "MATCHED";
+  statedTaxMinor: number | null;
+  kind?: "CREDIT_NOTE";
+  creditedInvoiceId?: string;
+}
+
+export async function insertInvoiceWithLines(
+  tx: Tx,
+  header: InvoiceHeader,
+  lines: InvoiceInputLine[],
+  terms: PaymentTerms,
+  actorUserId: string,
+  auditPayload: Record<string, unknown> = {},
+) {
+  try {
+    const [invoice] = await tx
+      .insert(invoices)
+      .values({ ...header, ...terms, createdByUserId: actorUserId })
+      .returning();
+    await tx.insert(invoiceLines).values(
+      lines.map((l) => ({
+        invoiceId: invoice.id,
+        poLineId: l.poLineId ?? null,
+        description: l.description?.trim() ?? null,
+        costCenterId: l.costCenterId ?? null,
+        quantity: l.quantity!,
+        unitPriceMinor: l.unitPriceMinor!,
+        amountMinor: l.amountMinor ?? null,
+        taxRateBps: l.taxRateBps ?? null,
+      })),
+    );
+    await audit(tx, "invoice", invoice.id, "CREATED", actorUserId, { number: header.number, ...auditPayload });
+    return invoice;
+  } catch (error) {
+    if (pgErrorCode(error) === "23505") {
+      throw new DomainError("INVALID_STATE", "Invoice number already exists for this supplier");
+    }
+    throw error;
+  }
+}
+
+// PENDING and EXCEPTION invoices are not yet committed spend.
+export const COMMITTED_INVOICE_STATUSES: ("MATCHED" | "APPROVED")[] = ["MATCHED", "APPROVED"];
+
+export type BilledLine = Awaited<ReturnType<typeof loadNetLines>>[number];
+
+export type QtyByPoLine = Record<string, number>;
+
+/** The TypeScript side of CREDIT_SIGN, for rows that are already committed. */
+export function signed({ kind, status }: Pick<Invoice, "kind" | "status">, value: number) {
+  if (kind !== "CREDIT_NOTE") return value;
+  return status === "APPROVED" ? -value : 0;
+}
+
+export async function loadPriorInvoicedQty(
+  tx: Tx,
+  invoice: { id: string; purchaseOrderId: string },
+  poLineRows: PoLineRow[],
+): Promise<QtyByPoLine> {
+  const byPoLine: QtyByPoLine = {};
+  if (poLineRows.length === 0) return byPoLine;
+  const rows = await tx
+    .select({ poLineId: invoiceLines.poLineId, qty: invoiceLines.quantity, invoiceId: invoiceLines.invoiceId, kind: invoices.kind, status: invoices.status })
+    .from(invoiceLines)
+    .innerJoin(invoices, eq(invoiceLines.invoiceId, invoices.id))
+    .where(
+      and(
+        inArray(invoiceLines.poLineId, poLineRows.map((p) => p.id)),
+        eq(invoices.purchaseOrderId, invoice.purchaseOrderId),
+        inArray(invoices.status, COMMITTED_INVOICE_STATUSES),
+      ),
+    );
+  for (const l of rows) {
+    if (l.poLineId && l.invoiceId !== invoice.id) {
+      byPoLine[l.poLineId] = (byPoLine[l.poLineId] ?? 0) + signed(l, l.qty);
+    }
+  }
+  return byPoLine;
+}
+
+export async function loadPriorInvoicedAmount(
+  tx: Tx,
+  invoice: { id: string; purchaseOrderId: string },
+  poLineRows: PoLineRow[],
+): Promise<QtyByPoLine> {
+  const byPoLine: QtyByPoLine = {};
+  const serviceIds = poLineRows.filter((p) => p.kind === "SERVICE").map((p) => p.id);
+  if (serviceIds.length === 0) return byPoLine;
+  const rows = await tx
+    .select({
+      poLineId: invoiceLines.poLineId,
+      invoiceId: invoiceLines.invoiceId,
+      amountMinor: invoiceLines.amountMinor,
+      qty: invoiceLines.quantity,
+      unit: invoiceLines.unitPriceMinor,
+      kind: invoices.kind,
+      status: invoices.status,
+    })
+    .from(invoiceLines)
+    .innerJoin(invoices, eq(invoiceLines.invoiceId, invoices.id))
+    .where(
+      and(
+        inArray(invoiceLines.poLineId, serviceIds),
+        eq(invoices.purchaseOrderId, invoice.purchaseOrderId),
+        inArray(invoices.status, COMMITTED_INVOICE_STATUSES),
+      ),
+    );
+  for (const row of rows) {
+    if (!row.poLineId || row.invoiceId === invoice.id) continue;
+    byPoLine[row.poLineId] = (byPoLine[row.poLineId] ?? 0) + signed(row, row.amountMinor ?? row.qty * row.unit);
+  }
+  return byPoLine;
+}
+
+export async function loadPriorInvoicedByPoLine(
+  tx: Tx,
+  invoice: { id: string; purchaseOrderId: string },
+  poLineRows: PoLineRow[],
+) {
+  const qtyByPoLine = await loadPriorInvoicedQty(tx, invoice, poLineRows);
+  const amountByPoLine = await loadPriorInvoicedAmount(tx, invoice, poLineRows);
+  return { qtyByPoLine, amountByPoLine };
+}
+
+export async function notifyInvoiceException(
+  tx: Tx,
+  invoice: { id: string; number: string },
+  exceptions: MatchException[],
+) {
+  const financeUsers = await tx.select({ email: users.email }).from(users).where(and(eq(users.role, "FINANCE"), isNull(users.deactivatedAt)));
+  if (financeUsers.length === 0) return;
+  await tx.insert(integrationEvents).values({
+    eventType: "INVOICE_EXCEPTION",
+    payload: {
+      to: financeUsers.map((f) => f.email),
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.number,
+      exceptions,
+    },
+  });
+}
+
+/** Why a document in this status cannot be matched, or null while it can. APPROVED, REJECTED and VOIDED are final. */
+export function matchRefusal(status: Invoice["status"]): string | null {
+  if (status === "APPROVED") return "Approved invoice cannot be re-matched";
+  if (status === "REJECTED" || status === "VOIDED") return "A rejected or voided invoice cannot be re-matched";
+  return null;
+}
+
+/** Conditional on the status: an approve that committed while this match waited for a lock stays. */
+export async function writeMatchResult(tx: Tx, invoiceId: string, status: "MATCHED" | "EXCEPTION", exceptions: MatchException[]) {
+  const written = await tx
+    .update(invoices)
+    .set({ status, exceptions })
+    .where(and(eq(invoices.id, invoiceId), inArray(invoices.status, ["PENDING", "MATCHED", "EXCEPTION"])))
+    .returning({ id: invoices.id });
+  if (written.length === 0) {
+    const [row] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.id, invoiceId));
+    throw new DomainError("INVALID_STATE", (row && matchRefusal(row.status)) ?? "Invoice cannot be re-matched");
+  }
+}
+
+export async function recordMatch(
+  tx: Tx,
+  invoice: { id: string; number: string },
+  exceptions: MatchException[],
+  actorUserId: string,
+) {
+  const status = exceptions.length === 0 ? ("MATCHED" as const) : ("EXCEPTION" as const);
+  await writeMatchResult(tx, invoice.id, status, exceptions);
+  await audit(tx, "invoice", invoice.id, status, actorUserId, { exceptions });
+  if (status === "EXCEPTION") await notifyInvoiceException(tx, invoice, exceptions);
+  return { status, exceptions };
+}
+
+export type Invoice = typeof invoices.$inferSelect;
+
+/** Conditional update is the lock: a concurrent approver matches zero rows. */
+export async function claimMatched(tx: Tx, invoiceId: string, actorUserId: string) {
+  const claimed = await tx
+    .update(invoices)
+    .set({ status: "APPROVED", approvedByUserId: actorUserId })
+    .where(and(eq(invoices.id, invoiceId), eq(invoices.status, "MATCHED")))
+    .returning({ id: invoices.id });
+  if (claimed.length === 0) {
+    throw new DomainError("INVALID_STATE", "Only MATCHED invoices can be approved");
+  }
+  await audit(tx, "invoice", invoiceId, "APPROVED", actorUserId);
+}
+
+/** The supplier and money fields both approval events carry. Amounts are positive on both kinds. */
+export async function approvedTotals(tx: Tx, invoice: Invoice) {
+  const [invSupplier] = await tx.select().from(suppliers).where(eq(suppliers.id, invoice.supplierId));
+  const totalMinor = await invoiceTotalMinor(tx, invoice.id);
+  const taxMinor = await invoiceTaxMinor(tx, invoice.id, invoice.currency);
+  return {
+    supplier: invSupplier?.name ?? "",
+    supplierId: invoice.supplierId,
+    currency: invoice.currency,
+    totalMinor,
+    taxMinor,
+    grossMinor: taxMinor === null ? null : totalMinor + taxMinor,
+    purchaseOrderId: invoice.purchaseOrderId,
+  };
+}

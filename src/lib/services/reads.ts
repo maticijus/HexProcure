@@ -357,15 +357,22 @@ function taxableLine(l: Row) {
   };
 }
 
+const person = (id: unknown, name: unknown) => (id === null || id === undefined ? null : { id: id as string, name: name as string });
+
 export async function getInvoice(id: string, today: string = todayIso()) {
   const [h] = (
     await db.execute(sql`
       SELECT i.id, i.number, i.status, i.exceptions, i.created_at, i.purchase_order_id, i.supplier_id,
              i.stated_tax_minor, i.currency, s.name AS supplier, ${PAYMENT_COLUMNS},
-             i.kind::text AS kind, i.credited_invoice_id, ci.number AS credited_number
+             i.kind::text AS kind, i.credited_invoice_id, ci.number AS credited_number,
+             i.created_by_user_id, cu.name AS created_by, i.approved_by_user_id, au.name AS approved_by,
+             i.closed_at, i.closed_by_user_id, xu.name AS closed_by, i.close_reason
       FROM invoices i
       JOIN suppliers s ON s.id = i.supplier_id
       LEFT JOIN invoices ci ON ci.id = i.credited_invoice_id
+      LEFT JOIN users cu ON cu.id = i.created_by_user_id
+      LEFT JOIN users au ON au.id = i.approved_by_user_id
+      LEFT JOIN users xu ON xu.id = i.closed_by_user_id
       WHERE i.id = ${id}`)
   ).rows as Row[];
   if (!h) throw new DomainError("NOT_FOUND", "Invoice not found");
@@ -380,7 +387,7 @@ export async function getInvoice(id: string, today: string = todayIso()) {
   ).rows as Row[];
   const approvalSteps = (
     await db.execute(sql`
-      SELECT a.sequence, a.approver_role, u.name AS decided_by, a.decided_at
+      SELECT a.sequence, a.approver_role, a.decided_by_user_id, u.name AS decided_by, a.decided_at
       FROM invoice_approvals a LEFT JOIN users u ON u.id = a.decided_by_user_id
       WHERE a.invoice_id = ${id} ORDER BY a.sequence`)
   ).rows as Row[];
@@ -424,6 +431,11 @@ export async function getInvoice(id: string, today: string = todayIso()) {
     grossMinor: tax.grossMinor,
     statedTaxMinor: stated,
     taxDifferenceMinor: tax.differenceMinor,
+    enteredBy: person(h.created_by_user_id, h.created_by),
+    approvedBy: person(h.approved_by_user_id, h.approved_by),
+    closedAt: h.closed_at as string | Date | null,
+    closedBy: person(h.closed_by_user_id, h.closed_by),
+    closeReason: h.close_reason as string | null,
     ...paymentFields(h, today),
     exceptions: h.exceptions,
     lines: mapped,
@@ -431,6 +443,7 @@ export async function getInvoice(id: string, today: string = todayIso()) {
       sequence: num(a.sequence),
       role: a.approver_role as string,
       decidedBy: a.decided_by as string | null,
+      decidedById: a.decided_by_user_id as string | null,
       decidedAt: a.decided_at as string | Date | null,
     })),
   };

@@ -29,6 +29,8 @@ export const invoiceStatus = pgEnum("invoice_status", [
   "MATCHED",
   "EXCEPTION",
   "APPROVED",
+  "REJECTED",
+  "VOIDED",
 ]);
 
 export const invoicePaymentStatus = pgEnum("invoice_payment_status", ["UNPAID", "PAID", "SCHEDULED"]);
@@ -238,12 +240,24 @@ export const invoices = pgTable(
     /** A second column beside status: status is the matching state machine. Overdue is derived, never stored. */
     paymentStatus: invoicePaymentStatus("payment_status").notNull().default("UNPAID"),
     paidOn: date("paid_on", { mode: "string" }),
+    /** Who entered it and who approved it. null on rows from before 0029 that have no audit row. */
+    createdByUserId: uuid("created_by_user_id").references(() => users.id),
+    approvedByUserId: uuid("approved_by_user_id").references(() => users.id),
+    /** REJECTED and VOIDED are final. The three closed columns are set together, exactly in those states. */
+    closedByUserId: uuid("closed_by_user_id").references(() => users.id),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closeReason: text("close_reason"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (t) => [
-    uniqueIndex("invoice_supplier_number_uq").on(t.supplierId, t.number),
+    /** Open documents only: the number of a rejected or voided one is free again. */
+    uniqueIndex("invoice_supplier_number_uq").on(t.supplierId, t.number).where(sql`${t.closedAt} IS NULL`),
+    check(
+      "invoices_closed_check",
+      sql`(${t.status}::text IN ('REJECTED', 'VOIDED')) = (${t.closedAt} IS NOT NULL) AND (${t.closedAt} IS NULL) = (${t.closedByUserId} IS NULL) AND (${t.closedAt} IS NULL) = (${t.closeReason} IS NULL)`,
+    ),
     check("invoices_stated_tax_minor_check", sql`${t.statedTaxMinor} >= 0`),
     check("invoices_payment_terms_days_check", sql`${t.paymentTermsDays} >= 0 AND ${t.paymentTermsDays} <= 365`),
     check("invoices_paid_on_check", sql`(${t.paymentStatus} = 'PAID') = (${t.paidOn} IS NOT NULL)`),
@@ -508,9 +522,15 @@ export const paymentFiles = pgTable("payment_files", {
   sizeBytes: integer("size_bytes").notNull(),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
   cancelledByUserId: uuid("cancelled_by_user_id").references(() => users.id),
+  /** Marked as sent to the bank. Set once, never cleared; a sent file cannot be cancelled. */
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  sentByUserId: uuid("sent_by_user_id").references(() => users.id),
 }, (t) => [
   check("payment_files_total_positive", sql`${t.totalMinor} > 0`),
   check("payment_files_count_positive", sql`${t.itemCount} > 0`),
+  check("payment_files_sent_pair", sql`(${t.sentAt} IS NULL) = (${t.sentByUserId} IS NULL)`),
+  check("payment_files_cancelled_pair", sql`(${t.cancelledAt} IS NULL) = (${t.cancelledByUserId} IS NULL)`),
+  check("payment_files_sent_not_cancelled", sql`${t.sentAt} IS NULL OR ${t.cancelledAt} IS NULL`),
 ]);
 
 export const paymentFileItems = pgTable("payment_file_items", {
@@ -520,6 +540,8 @@ export const paymentFileItems = pgTable("payment_file_items", {
   amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
   ibanLast4: text("iban_last4").notNull(),
   releasedAt: timestamp("released_at", { withTimezone: true }),
+  releasedByUserId: uuid("released_by_user_id").references(() => users.id),
+  releaseReason: text("release_reason"),
 }, (t) => [
   check("payment_file_items_amount_positive", sql`${t.amountMinor} > 0`),
   uniqueIndex("payment_file_items_live_invoice_uq").on(t.invoiceId).where(sql`${t.releasedAt} IS NULL`),

@@ -14,7 +14,7 @@ export interface StatusFacts {
   requisitionStatus: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "ORDERED";
   /** The live (not cancelled) purchase order, if any. OPEN means goods or services are still outstanding. */
   purchaseOrder: { status: "OPEN" | "CLOSED" } | null;
-  invoiceStatuses: readonly ("PENDING" | "MATCHED" | "EXCEPTION" | "APPROVED")[];
+  invoiceStatuses: readonly ("PENDING" | "MATCHED" | "EXCEPTION" | "APPROVED" | "REJECTED" | "VOIDED")[];
 }
 
 /** The single next step that moves a request forward. WAIT_FOR_APPROVAL also covers an
@@ -35,8 +35,10 @@ export function nextAction(facts: StatusFacts): NextAction {
   }
 }
 
-function orderedAction({ purchaseOrder: po, invoiceStatuses }: StatusFacts): NextAction {
+function orderedAction({ purchaseOrder: po, invoiceStatuses: all }: StatusFacts): NextAction {
   if (!po) return "PLACE_ORDER";
+  // A rejected or voided invoice is closed for good: it neither holds the request nor counts as an invoice.
+  const invoiceStatuses = all.filter((s) => s !== "REJECTED" && s !== "VOIDED");
   if (invoiceStatuses.includes("EXCEPTION")) return "RESOLVE_INVOICE_EXCEPTION";
   if (po.status === "OPEN") return "RECEIVE_GOODS";
   if (invoiceStatuses.length === 0) return "WAIT_FOR_INVOICE";

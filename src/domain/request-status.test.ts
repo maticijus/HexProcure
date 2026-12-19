@@ -17,9 +17,16 @@ describe("nextAction", () => {
     ["invoice pending match", { ...base, requisitionStatus: "ORDERED", purchaseOrder: po({ status: "CLOSED" }), invoiceStatuses: ["PENDING"] }, "WAIT_FOR_APPROVAL"],
     ["received and invoice approved", { ...base, requisitionStatus: "ORDERED", purchaseOrder: po({ status: "CLOSED" }), invoiceStatuses: ["APPROVED"] }, "DONE"],
     ["one invoice approved, one exception", { ...base, requisitionStatus: "ORDERED", purchaseOrder: po({ status: "CLOSED" }), invoiceStatuses: ["APPROVED", "EXCEPTION"] }, "RESOLVE_INVOICE_EXCEPTION"],
+    ["only a voided invoice left", { ...base, requisitionStatus: "ORDERED", purchaseOrder: po({ status: "CLOSED" }), invoiceStatuses: ["VOIDED"] }, "WAIT_FOR_INVOICE"],
+    ["a rejected invoice does not hide an exception", { ...base, requisitionStatus: "ORDERED", purchaseOrder: po(), invoiceStatuses: ["REJECTED", "EXCEPTION"] }, "RESOLVE_INVOICE_EXCEPTION"],
     ["ordered but PO missing", { ...base, requisitionStatus: "ORDERED" }, "PLACE_ORDER"],
   ])("%s -> %s", (_name, facts, expected) => {
     expect(nextAction(facts)).toBe(expected);
+  });
+
+  it("a request with a rejected invoice and an approved one is DONE", () => {
+    const facts: StatusFacts = { ...base, requisitionStatus: "ORDERED", purchaseOrder: po({ status: "CLOSED" }), invoiceStatuses: ["REJECTED", "APPROVED"] };
+    expect(nextAction(facts)).toBe("DONE");
   });
 });
 

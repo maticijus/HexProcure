@@ -198,7 +198,7 @@ describe("revertInvoicePayment", () => {
 
 describe("payment status beside the matching status", () => {
   it("matching and approval ignore payment status", async () => {
-    expect(invoiceStatus.enumValues).toEqual(["PENDING", "MATCHED", "EXCEPTION", "APPROVED"]);
+    expect(invoiceStatus.enumValues).toEqual(["PENDING", "MATCHED", "EXCEPTION", "APPROVED", "REJECTED", "VOIDED"]);
     expect(invoicePaymentStatus.enumValues).toEqual(["UNPAID", "PAID", "SCHEDULED"]);
     const { s, inv } = await invoiceFor("MA-1", "PENDING", { issueDate: "2026-12-01", paymentTermsDays: 30 });
     await db.update(invoices).set({ paymentStatus: "PAID", paidOn: "2026-12-02" }).where(eq(invoices.id, inv.id));
