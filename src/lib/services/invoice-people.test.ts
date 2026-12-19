@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { approvals, invoices } from "@/lib/db/schema";
+import { approvals, invoices, users } from "@/lib/db/schema";
 import { apiRequest, idParams, sessionCookie } from "@/lib/testing/api";
 import { createRequisitionWithLine, seedOrg, truncateAll } from "@/lib/testing/seed";
 import {
@@ -67,8 +67,9 @@ describe("who entered and who approved", () => {
     const invoice = await createInvoice(noOrder(s, 50_000), s.finance.id);
     expect(await approveInvoice(invoice.id, s.manager.id)).toMatchObject({ status: "MATCHED", pendingSteps: 1 });
     expect(await stored(invoice.id)).toMatchObject({ status: "MATCHED", approvedByUserId: null });
-    expect(await approveInvoice(invoice.id, s.finance.id)).toEqual({ status: "APPROVED" });
-    expect(await stored(invoice.id)).toMatchObject({ status: "APPROVED", approvedByUserId: s.finance.id });
+    const [ada] = await db.insert(users).values({ name: "Ada Admin", email: `ada-${crypto.randomUUID()}@hex.test`, role: "ADMIN" }).returning();
+    expect(await approveInvoice(invoice.id, ada.id)).toEqual({ status: "APPROVED" });
+    expect(await stored(invoice.id)).toMatchObject({ status: "APPROVED", approvedByUserId: ada.id });
   });
 
   it("an approved credit note stores the approver", async () => {

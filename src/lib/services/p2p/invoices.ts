@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { budgetReservations, costCenters, integrationEvents, invoiceApprovals, invoiceLines, invoices, poLines, purchaseOrders, receiptLines, suppliers, users } from "@/lib/db/schema";
 import { matchInvoice } from "@/domain/matching";
+import { stepDecision } from "@/domain/invoice-approval";
 import { invoiceTaxSummary } from "@/domain/invoice-tax";
 import { guard as budgetGuard } from "@/domain/budget";
 import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
@@ -360,20 +361,62 @@ export async function approveInvoice(invoiceId: string, actorUserId: string) {
   });
 }
 
+const PERSON_RULE_SENTENCE = {
+  ENTERED_BY_ACTOR: "The person who entered an invoice cannot approve it",
+  DECIDED_EARLIER_STEP: "One person cannot decide two steps of one invoice",
+} as const;
+
+/** Active users who hold the role of the step or ADMIN and are not in the excluded list. */
+async function countEligibleApprovers(tx: Tx, role: string, excludedIds: string[]) {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(users)
+    .where(
+      and(
+        isNull(users.deactivatedAt),
+        or(eq(users.role, role as typeof users.$inferSelect.role), eq(users.role, "ADMIN")),
+        excludedIds.length > 0 ? notInArray(users.id, excludedIds) : undefined,
+      ),
+    );
+  return row.n;
+}
+
 async function approveStep(tx: Tx, invoice: Invoice, actorUserId: string) {
   if (invoice.status !== "MATCHED") {
     throw new DomainError("INVALID_STATE", "Only MATCHED invoices can be approved");
   }
-  const open = await tx
+  const rows = await tx
     .select()
     .from(invoiceApprovals)
-    .where(and(eq(invoiceApprovals.invoiceId, invoice.id), isNull(invoiceApprovals.decidedAt)))
+    .where(eq(invoiceApprovals.invoiceId, invoice.id))
     .orderBy(asc(invoiceApprovals.sequence));
+  const open = rows.filter((r) => r.decidedAt === null);
   const [step] = open;
   if (!step) throw new DomainError("INVALID_STATE", "No approval step is waiting");
   const [actor] = await tx.select({ role: users.role }).from(users).where(eq(users.id, actorUserId));
-  if (!actor || (actor.role !== step.approverRole && actor.role !== "ADMIN")) {
-    throw new DomainError("FORBIDDEN", `Requires ${step.approverRole} or ADMIN role`);
+  const decision = stepDecision(
+    {
+      kind: "INVOICE",
+      status: "MATCHED",
+      hasOrder: false,
+      enteredById: invoice.createdByUserId,
+      approvedById: invoice.approvedByUserId,
+      steps: rows.map((r) => ({ role: r.approverRole, decidedById: r.decidedAt === null ? null : r.decidedByUserId })),
+    },
+    { id: actorUserId, role: actor?.role ?? "" },
+  );
+  if (!decision.ok) {
+    if (decision.reason === "WRONG_ROLE") throw new DomainError("FORBIDDEN", `Requires ${step.approverRole} or ADMIN role`);
+    const excluded = [
+      ...(invoice.createdByUserId ? [invoice.createdByUserId] : []),
+      ...rows.filter((r) => r.sequence < step.sequence && r.decidedByUserId).map((r) => r.decidedByUserId!),
+    ];
+    const none = (await countEligibleApprovers(tx, step.approverRole, excluded)) === 0;
+    throw new DomainError(
+      "FORBIDDEN",
+      PERSON_RULE_SENTENCE[decision.reason] +
+        (none ? `. No other active user holds the role ${step.approverRole} or ADMIN: add one to approve this invoice` : ""),
+    );
   }
   const stamped = await tx
     .update(invoiceApprovals)
@@ -381,15 +424,22 @@ async function approveStep(tx: Tx, invoice: Invoice, actorUserId: string) {
     .where(and(eq(invoiceApprovals.id, step.id), isNull(invoiceApprovals.decidedAt)))
     .returning({ id: invoiceApprovals.id });
   if (stamped.length === 0) throw new DomainError("INVALID_STATE", "This approval step is already decided");
+  const unknown = invoice.createdByUserId === null ? { enteredByUnknown: true } : {};
   await audit(tx, "invoice", invoice.id, "APPROVAL_STEP_APPROVED", actorUserId, {
     sequence: step.sequence,
     approverRole: step.approverRole,
+    ...unknown,
   });
   if (open.length > 1) return { status: "MATCHED" as const, pendingSteps: open.length - 1 };
 
   await consumeBudget(tx, invoice);
-  await tx.update(invoices).set({ status: "APPROVED", approvedByUserId: actorUserId }).where(eq(invoices.id, invoice.id));
-  await audit(tx, "invoice", invoice.id, "APPROVED", actorUserId);
+  const approved = await tx
+    .update(invoices)
+    .set({ status: "APPROVED", approvedByUserId: actorUserId })
+    .where(and(eq(invoices.id, invoice.id), eq(invoices.status, "MATCHED")))
+    .returning({ id: invoices.id });
+  if (approved.length === 0) throw new DomainError("INVALID_STATE", "Only MATCHED invoices can be approved");
+  await audit(tx, "invoice", invoice.id, "APPROVED", actorUserId, unknown);
   await emitInvoiceApproved(tx, invoice);
   return { status: "APPROVED" as const };
 }

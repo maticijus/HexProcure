@@ -198,7 +198,7 @@ describe("approving an invoice without a purchase order", () => {
       }),
       s.finance.id,
     );
-    await approveInvoice(inv.id, s.finance.id);
+    await approveInvoice(inv.id, (await admin()).id);
     const reservations = await db.select().from(budgetReservations);
     const march = await db.select().from(budgets).where(eq(budgets.yearMonth, "2026-03"));
     expect(
@@ -222,21 +222,21 @@ describe("approving an invoice without a purchase order", () => {
       noOrder(s, { lines: [line(s), line(s, { unitPriceMinor: 500, costCenterId: other.id })] }),
       s.finance.id,
     );
-    await expect(approveInvoice(inv.id, s.finance.id)).rejects.toMatchObject({
+    await expect(approveInvoice(inv.id, (await admin()).id)).rejects.toMatchObject({
       code: "BUDGET_EXCEEDED",
       details: { availableMinor: 100, costCenterId: other.id, costCenter: "Facilities" },
     });
     await expectNothingApproved(inv.id);
 
     await db.update(budgets).set({ currency: "CZK", budgetedMinor: 100_000 }).where(eq(budgets.costCenterId, other.id));
-    await expect(approveInvoice(inv.id, s.finance.id)).rejects.toMatchObject({
+    await expect(approveInvoice(inv.id, (await admin()).id)).rejects.toMatchObject({
       code: "INVALID_STATE",
       message: expect.stringMatching(/CZK.*EUR/),
     });
     await expectNothingApproved(inv.id);
 
     await db.delete(budgets).where(eq(budgets.costCenterId, other.id));
-    await expect(approveInvoice(inv.id, s.finance.id)).rejects.toMatchObject({
+    await expect(approveInvoice(inv.id, (await admin()).id)).rejects.toMatchObject({
       code: "INVALID_STATE",
       message: `No budget set for Facilities in ${s.yearMonth}`,
     });
@@ -247,7 +247,7 @@ describe("approving an invoice without a purchase order", () => {
     const s = await seedOrg();
     const inv = await createInvoice(noOrder(s), s.finance.id);
     await setInvoiceTerms(inv.id, { issueDate: null }, s.finance.id);
-    await expect(approveInvoice(inv.id, s.finance.id)).rejects.toMatchObject({ code: "INVALID_STATE" });
+    await expect(approveInvoice(inv.id, (await admin()).id)).rejects.toMatchObject({ code: "INVALID_STATE" });
     await expectNothingApproved(inv.id);
   });
 
@@ -256,7 +256,7 @@ describe("approving an invoice without a purchase order", () => {
     const inv = await createInvoice(noOrder(s), s.finance.id);
     const second = await admin();
     const results = await Promise.allSettled([
-      approveInvoice(inv.id, s.finance.id),
+      approveInvoice(inv.id, (await admin()).id),
       approveInvoice(inv.id, second.id),
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
@@ -298,7 +298,7 @@ describe("reading an invoice without a purchase order", () => {
       }),
       s.finance.id,
     );
-    await approveInvoice(inv.id, s.finance.id);
+    await approveInvoice(inv.id, (await admin()).id);
     return { inv, other };
   }
 
