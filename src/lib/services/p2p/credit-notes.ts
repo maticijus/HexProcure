@@ -1,13 +1,12 @@
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { budgetReservations, costCenters, integrationEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, poLines, receiptLines, users } from "@/lib/db/schema";
+import { budgetReservations, budgets, costCenters, integrationEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, poLines, receiptLines, users } from "@/lib/db/schema";
 import { billedPerPoLine, checkCreditNote, type CreditNoteContext } from "@/domain/credit-note";
 import { voidCapacityProblems, voidRefusal, type VoidCapacityLine } from "@/domain/credit-note-void";
 import { guard as budgetGuard } from "@/domain/budget";
 import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
 import { type PaymentTerms } from "@/domain/dates";
-import { assertSession, audit, DomainError, loadConsumed, loadNetByCostCenter, loadNetLines, returnBudget, type Tx } from "./shared";
-import { loadBudgetStateWithin } from "./purchase-orders";
+import { assertSession, audit, DomainError, loadConsumed, loadNetLines, returnBudget, type Tx } from "./shared";
 import {
   approvedTotals,
   claimMatched,
@@ -181,20 +180,37 @@ async function loadVoidCapacity(tx: Tx, note: Invoice, orderId: string) {
   return { lines, names: new Map(rows.map((p) => [p.id, p.description])) };
 }
 
-/** Taking the returned amount again must fit the budget, through the guard and the row locks of consumeBudget. */
+/** Taking the returned amount again must fit the budget the note's own rows sit on (archived or not), locked
+ *  in ascending cost center id as consumeBudget does. A budget in another currency is refused, not guarded. */
 async function assertBudgetTakesBack(tx: Tx, note: Invoice, credited: Invoice) {
-  const month = credited.issueDate?.slice(0, 7);
-  if (!month) throw new DomainError("INVALID_STATE", "The credited invoice has no issue date");
-  const netByCostCenter = await loadNetByCostCenter(tx, note.id);
-  for (const costCenterId of [...netByCostCenter.keys()].sort()) {
-    const [{ name }] = await tx.select({ name: costCenters.name }).from(costCenters).where(eq(costCenters.id, costCenterId));
-    const loaded = await loadBudgetStateWithin(tx, costCenterId, month);
-    if (!loaded) throw new DomainError("INVALID_STATE", `No budget set for ${name} in ${month}`);
-    const result = budgetGuard(loaded.state, costCenterId, month, Money.of(netByCostCenter.get(costCenterId)!, credited.currency));
+  const own = await tx
+    .select({
+      budgetId: budgetReservations.budgetId,
+      amountMinor: budgetReservations.amountMinor,
+      costCenterId: budgets.costCenterId,
+      yearMonth: budgets.yearMonth,
+      currency: budgets.currency,
+    })
+    .from(budgetReservations)
+    .innerJoin(budgets, eq(budgetReservations.budgetId, budgets.id))
+    .where(eq(budgetReservations.invoiceId, note.id))
+    .orderBy(budgets.costCenterId);
+  for (const r of own) {
+    const [{ name }] = await tx.select({ name: costCenters.name }).from(costCenters).where(eq(costCenters.id, r.costCenterId));
+    if (r.currency !== credited.currency) {
+      throw new DomainError("INVALID_STATE", `The budget for ${name} is in ${r.currency}, the invoice is in ${credited.currency}`);
+    }
+    await tx.execute(sql`SELECT id FROM budgets WHERE id = ${r.budgetId} FOR UPDATE`);
+    const reservations = await tx.select().from(budgetReservations).where(eq(budgetReservations.budgetId, r.budgetId));
+    const [{ budgetedMinor }] = await tx.select({ budgetedMinor: budgets.budgetedMinor }).from(budgets).where(eq(budgets.id, r.budgetId));
+    const state = {
+      entries: new Map([[`${r.costCenterId}::${r.yearMonth}`, { budgetedMinor, currency: r.currency, reservations: new Map(reservations.map((x) => [x.id, x.amountMinor])) }]]),
+    };
+    const result = budgetGuard(state, r.costCenterId, r.yearMonth, Money.of(-r.amountMinor, r.currency));
     if (result.status === "exceeded") {
       throw new DomainError("BUDGET_EXCEEDED", `Budget exceeded for ${name}: available ${result.availableMinor}`, {
         availableMinor: result.availableMinor,
-        costCenterId,
+        costCenterId: r.costCenterId,
         costCenter: name,
       });
     }

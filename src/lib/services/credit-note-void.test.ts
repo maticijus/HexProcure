@@ -348,11 +348,13 @@ describe("voiding a credit note", () => {
     await db.update(budgets).set({ archivedAt: new Date() }).where(eq(budgets.costCenterId, s.cc.id));
     await voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id);
     expect((await row(note.id)).status).toBe("VOIDED");
+  });
 
-    const again = await noOrderInvoice();
-    const second = await approvedNote(again.s, again.invoice.id, [centerLine(again.s, 10_000)]);
-    await db.update(budgets).set({ archivedAt: new Date(), budgetedMinor: 20_000 }).where(eq(budgets.costCenterId, again.s.cc.id));
-    await expect(voidCreditNote(second.id, { reason: REASON }, (await person("ADMIN")).id)).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+  it("a void is refused with BUDGET_EXCEEDED on an archived budget whose returned amount was spent", async () => {
+    const { s, invoice } = await noOrderInvoice();
+    const note = await approvedNote(s, invoice.id, [centerLine(s, 10_000)]);
+    await db.update(budgets).set({ archivedAt: new Date(), budgetedMinor: 20_000 }).where(eq(budgets.costCenterId, s.cc.id));
+    await expect(voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id)).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
   });
 
   it("a void is refused with INVALID_STATE, not a crash, when the budget is in another currency", async () => {
