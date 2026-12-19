@@ -5,9 +5,9 @@ import { json, ok, registerRead, uuid } from "./shared.js";
 
 const limit = z.number().int().min(1).max(100).optional().describe("Max rows, 1 to 100 (default 50)");
 
-const REQUISITION_STATUS = ["DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "ORDERED"] as const;
-const PO_STATUS = ["OPEN", "CLOSED", "CANCELLED"] as const;
-const INVOICE_STATUS = ["PENDING", "MATCHED", "EXCEPTION", "APPROVED"] as const;
+export const REQUISITION_STATUS = ["DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "ORDERED", "CANCELLED"] as const;
+export const PO_STATUS = ["OPEN", "CLOSED", "CANCELLED"] as const;
+export const INVOICE_STATUS = ["PENDING", "MATCHED", "EXCEPTION", "APPROVED", "REJECTED", "VOIDED"] as const;
 
 export function registerReadTools(server: McpServer, client: ApiClient) {
   const read = <S extends z.ZodRawShape>(
@@ -19,7 +19,7 @@ export function registerReadTools(server: McpServer, client: ApiClient) {
 
   read(
     "list_requisitions",
-    "List purchase requisitions, newest first. Amounts are minor units plus a formatted string in the row currency.",
+    "List purchase requisitions, newest first. status is one of DRAFT, SUBMITTED, APPROVED, REJECTED, ORDERED, CANCELLED (CANCELLED is final). Amounts are minor units plus a formatted string in the row currency.",
     {
       status: z.enum(REQUISITION_STATUS).optional(),
       cost_center_id: uuid.optional(),
@@ -30,7 +30,7 @@ export function registerReadTools(server: McpServer, client: ApiClient) {
   );
   read(
     "get_requisition",
-    "Get one requisition with its lines, approval steps and linked purchase order id.",
+    "Get one requisition with its lines, its approvals and the linked purchase order id. approvals lists every approval round: a decision replaced by a later round carries supersededAt, an empty supersededAt marks the current round.",
     { id: uuid },
     (a) => client.get(`/requisitions/${a.id}`),
   );
@@ -48,13 +48,13 @@ export function registerReadTools(server: McpServer, client: ApiClient) {
   );
   read(
     "list_invoices",
-    "List supplier invoices, newest first.",
+    "List invoices and credit notes from suppliers in one list, newest first; kind says which (INVOICE or CREDIT_NOTE, a credit note names the invoice it credits). status is one of PENDING, MATCHED, EXCEPTION, APPROVED, REJECTED, VOIDED; REJECTED and VOIDED are closed for good. Each row has totals, tax and payment fields.",
     { status: z.enum(INVOICE_STATUS).optional(), limit },
     (a) => client.get("/invoices", { status: a.status, limit: a.limit }),
   );
   read(
     "get_invoice",
-    "Get one invoice with its lines and three-way match exceptions.",
+    "Get one invoice or credit note with its lines, three-way match exceptions and approvalSteps. enteredBy is the person who entered it and approvedBy the person who approved it; a REJECTED or VOIDED document carries closedAt, closedBy and closeReason.",
     { id: uuid },
     (a) => client.get(`/invoices/${a.id}`),
   );

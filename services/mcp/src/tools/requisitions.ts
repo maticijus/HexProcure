@@ -4,7 +4,7 @@ import { fail, idempotencyKey, json, ok, registerRead, registerWrite, requestId,
 
 const REJECTION_STATUSES = new Set([400, 422]);
 
-const NEXT_ACTION_HINT: Record<string, string> = {
+export const NEXT_ACTION_HINT: Record<string, string> = {
   SUBMIT: "A draft nobody has submitted. Confirm the details with the human, then call submit_requisition.",
   WAIT_FOR_APPROVAL: "Waiting on a human: the approver named in pendingApproval, or finance approving an invoice. Nothing for you to do except tell the human who is blocking.",
   PLACE_ORDER: "Approved, but no purchase order exists yet. A human with ordering rights has to order it.",
@@ -12,7 +12,8 @@ const NEXT_ACTION_HINT: Record<string, string> = {
   WAIT_FOR_INVOICE: "Everything is received. Waiting for the supplier's invoice.",
   RESOLVE_INVOICE_EXCEPTION: "An invoice failed matching. A human has to resolve it.",
   DONE: "Ordered, received and the invoice approved. Nothing left to do.",
-  REJECTED: "A human rejected this requisition. Do not resubmit it; ask the human what to change.",
+  REJECTED: "A human rejected this requisition. The requester can edit it in the app in a signed-in session, which returns it to DRAFT; after that it can be submitted again. This server cannot edit it: tell the human what was rejected and let them decide.",
+  CANCELLED: "A person cancelled this requisition. It is final. Nothing for you to do except tell the human.",
 };
 
 interface SubmitResponse {
@@ -89,6 +90,9 @@ async function resolveConflict(client: ApiClient, id: string, error: ApiError) {
       message: `This requisition was already submitted earlier (status ${state}${po ? `, purchase order ${po}` : ""}). Do not submit or order again; use get_request_status to follow it.`,
     });
   }
+  if (error.code === "IDEMPOTENCY_UNCERTAIN" && (state === "REJECTED" || state === "CANCELLED")) {
+    return uncertain(id, `An earlier attempt with this request_id never reported back, and the requisition is ${state}, so it did not go through. Do not submit it again. Hand it to the human: only a person in a signed-in session can change it.`);
+  }
   if (error.code === "IDEMPOTENCY_UNCERTAIN") {
     return uncertain(id, "An earlier attempt with this request_id never reported back, and the requisition is still a DRAFT, so it apparently did not go through. Check get_request_status once more; submitting is guarded by the requisition's state, so one further submit cannot double-order.");
   }
@@ -104,6 +108,7 @@ export function registerRequisitionTools(server: McpServer, client: ApiClient) {
       "(1) AUTO_APPROVED_AND_ORDERED: the total is inside this token's auto-approve limits and the budget allows it, so it is approved and a purchase order is created at once; " +
       "(2) WAITING_FOR_HUMAN_APPROVAL: it is routed to the human approvers, nothing is ordered yet; " +
       "(3) REJECTED: the app refused it (for example a budget or validation problem), with the reason. " +
+      "A requisition that already had an approval round (withdrawn, or rejected and edited) is never approved automatically; it always goes to a human. A new round needs a new request_id, because the old one replays the first answer. " +
       "The limits and rules are enforced by the app, not here. Only submit after the human agreed to the draft. This tool never approves, rejects or cancels anything and cannot override a limit.",
     { requisition_id: uuid, request_id: requestId },
     async (a) => {
@@ -124,7 +129,7 @@ export function registerRequisitionTools(server: McpServer, client: ApiClient) {
   registerRead(
     server,
     "get_request_status",
-    "One answer to \"what is blocking this request\" for a requisition id: its status, the approver role that must act and since when, the budget state, the linked purchase order, receipts and invoices with their match status, and a next_action (SUBMIT, WAIT_FOR_APPROVAL, PLACE_ORDER, RECEIVE_GOODS, WAIT_FOR_INVOICE, RESOLVE_INVOICE_EXCEPTION, DONE, REJECTED). Read-only. Sections your token may not read (purchase order, receipts, invoices) come back as \"not_permitted\"; the budget is only a budgetBlocked true/false, never figures. next_action is still correct, and it may therefore reveal that a purchase order or invoice exists, without ids or amounts.",
+    "One answer to \"what is blocking this request\" for a requisition id: its status, the approver role that must act and since when, the budget state, the linked purchase order, receipts and invoices with their match status, and a next_action (SUBMIT, WAIT_FOR_APPROVAL, PLACE_ORDER, RECEIVE_GOODS, WAIT_FOR_INVOICE, RESOLVE_INVOICE_EXCEPTION, DONE, REJECTED, CANCELLED). Read-only. Sections your token may not read (purchase order, receipts, invoices) come back as \"not_permitted\"; the budget is only a budgetBlocked true/false, never figures. next_action is still correct, and it may therefore reveal that a purchase order or invoice exists, without ids or amounts.",
     { requisition_id: uuid },
     async (a) => {
       const status = (await client.get(`/requisitions/${a.requisition_id}/status`)) as { nextAction?: string };
