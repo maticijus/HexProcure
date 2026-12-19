@@ -56,6 +56,13 @@ test("FINANCE marks a file as sent, cannot cancel it, and releases one invoice w
 
   await fiona.goto(`/invoices/${invoiceId}`);
   await expect(fiona.getByTestId("payment-status")).toHaveText("UNPAID");
+
+  // payment-file.spec.ts waits for the first file row to appear after its export, so this spec leaves no file row behind.
+  const files = (await dbQuery<{ payment_file_id: string }>("SELECT DISTINCT payment_file_id FROM payment_file_items WHERE invoice_id = $1", [invoiceId])).rows;
+  for (const f of files) {
+    await dbQuery("DELETE FROM payment_file_items WHERE payment_file_id = $1", [f.payment_file_id]);
+    await dbQuery("DELETE FROM payment_files WHERE id = $1", [f.payment_file_id]);
+  }
 });
 
 test("a REQUESTER sees no payment file controls", async ({ browser }) => {
