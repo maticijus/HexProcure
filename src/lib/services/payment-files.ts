@@ -135,6 +135,7 @@ export async function createPaymentFile(input: CreatePaymentFileInput, actorUser
       const { locked, problems: lockProblems } = await lockInvoices(tx, [...ids].sort());
 
       const { items: open } = await loadOpenInvoices(tx, { invoiceIds: [...locked], limit: MAX_INVOICES });
+      if (open.length !== locked.size) throw new Error("payment file: locked invoice not loaded");
       const openById = new Map(open.map((i) => [i.id, i]));
       const { archived, bank } = await supplierState(tx, [...new Set(open.map((i) => i.supplierId))]);
 
@@ -193,7 +194,7 @@ export async function createPaymentFile(input: CreatePaymentFileInput, actorUser
       };
     });
   } catch (error) {
-    if (key) await store().delete(key).catch(() => {});
+    if (key) await store().delete(key).catch(() => console.error("[payment-files] stored file not deleted", key));
     throw error;
   }
 }

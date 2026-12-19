@@ -5,6 +5,7 @@ import { db, pool } from "@/lib/db";
 import { auditEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, supplierBankDetails, suppliers, users } from "@/lib/db/schema";
 import { seedOrg, truncateAll } from "@/lib/testing/seed";
 import { testIban } from "@/lib/testing/iban";
+import { loadOpenInvoices } from "./payables";
 import { validatePain001 } from "@/lib/payments/xsd-check";
 import { runWithToken } from "@/lib/services/actor-context";
 import { DomainError } from "@/lib/services/p2p";
@@ -21,6 +22,11 @@ import {
   listPaymentFiles,
   setPaymentFileStoreForTesting,
 } from "./payment-files";
+
+vi.mock("./payables", async (orig) => {
+  const m = await orig<typeof import("./payables")>();
+  return { ...m, loadOpenInvoices: vi.fn(m.loadOpenInvoices) };
+});
 
 const IBAN = testIban("DE", "000000000000000001");
 const DEBTOR_IBAN = testIban("DE", "000000000000000002");
@@ -313,6 +319,30 @@ describe("createPaymentFile", () => {
     const err = await refused(createPaymentFile({ invoiceIds: [inv.id], executionDate: DATE }, o.finance.id));
     expect(rulesOf(err)).toEqual(["INVOICE_ALREADY_SCHEDULED"]);
     expect(store.files.size).toBe(0);
+  });
+
+  it("a stored file that cannot be deleted is logged with its key and the export error is kept", async () => {
+    const o = await setup();
+    const inv = await ready(o);
+    await db.insert(paymentFileItems).values({ id: crypto.randomUUID(), paymentFileId: (await db.insert(paymentFiles).values({ id: crypto.randomUUID(), createdByUserId: o.finance.id, executionDate: DATE, currency: "EUR", totalMinor: 1, itemCount: 1, storageKey: "k", sha256: "h", sizeBytes: 1 }).returning())[0].id, invoiceId: inv.id, amountMinor: 1, ibanLast4: "0001" });
+    store.delete = async () => {
+      throw new Error("disk gone");
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const err = await refused(createPaymentFile({ invoiceIds: [inv.id], executionDate: DATE }, o.finance.id));
+    expect(rulesOf(err)).toEqual(["INVOICE_ALREADY_SCHEDULED"]);
+    const [key] = [...store.files.keys()];
+    expect(log).toHaveBeenCalledWith("[payment-files] stored file not deleted", key);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(IBAN.slice(-8));
+  });
+
+  it("an export fails when a locked invoice is not loaded", async () => {
+    const o = await setup();
+    const inv = await ready(o);
+    vi.mocked(loadOpenInvoices).mockResolvedValueOnce({ items: [], truncated: false });
+    await expect(createPaymentFile({ invoiceIds: [inv.id], executionDate: DATE }, o.finance.id)).rejects.toThrow("payment file: locked invoice not loaded");
+    expect(await counts()).toEqual({ files: 0, items: 0, stored: 0 });
+    expect((await db.select().from(invoices).where(eq(invoices.id, inv.id)))[0].paymentStatus).toBe("UNPAID");
   });
 });
 

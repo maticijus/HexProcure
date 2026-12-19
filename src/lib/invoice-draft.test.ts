@@ -78,10 +78,10 @@ describe("applyExtracted", () => {
 describe("unmatchedNote", () => {
   const hit = { description: "x", quantity: 1, unitPriceMinor: 1, amountMinor: 1, poLineId: "g1", confidence: "HIGH" as const, warnings: [] };
 
-  it("counts PO lines missing from the extraction", () => {
+  it("the line note names quantity 0 for goods and amount 0 for a service", () => {
     const base = prefillLines([goods, service], "EUR");
-    expect(unmatchedNote(base, [hit])).toBe("1 line not found on the invoice, quantity set to 0");
-    expect(unmatchedNote(base, [])).toBe("2 lines not found on the invoice, quantity set to 0");
+    expect(unmatchedNote(base, [hit])).toBe("1 line not found on the invoice: a goods line is set to quantity 0, a service line to amount 0");
+    expect(unmatchedNote(base, [])).toBe("2 lines not found on the invoice: a goods line is set to quantity 0, a service line to amount 0");
   });
 
   it("returns null when every line matched", () => {
