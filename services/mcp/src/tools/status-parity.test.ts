@@ -13,7 +13,7 @@ const read = (rel: string) => {
   // A missing app file fails the test; it never skips.
   return readFileSync(resolve(ROOT, rel), "utf8");
 };
-const quoted = (s: string) => [...s.matchAll(/"([A-Z_]+)"/g)].map((m) => m[1]);
+const quoted = (s: string) => [...s.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 const must = (m: RegExpMatchArray | null, what: string) => {
   if (!m) throw new Error(`parser cannot find ${what}`);
   const found = quoted(m[1]);

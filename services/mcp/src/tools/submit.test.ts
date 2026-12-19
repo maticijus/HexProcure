@@ -87,7 +87,29 @@ describe("submit_requisition", () => {
         expect(out.message, status).not.toMatch(/DRAFT/);
         expect(out.message, status).toContain(status);
         expect(out.message, status).toMatch(/human/i);
+        expect(out.message, status).not.toMatch(/did not go through/);
       }
+    });
+
+    it("a conflict on a cancelled requisition says it is final", async () => {
+      const { client } = await connectTo(conflict("IDEMPOTENCY_UNCERTAIN", { status: "CANCELLED", purchaseOrder: null, pendingApproval: null }));
+      expect(parsed(await submit(client)).message).toMatch(/final/i);
+    });
+
+    it("a conflict on a rejected requisition points to an edit and a new request_id", async () => {
+      const { client } = await connectTo(conflict("IDEMPOTENCY_UNCERTAIN", { status: "REJECTED", purchaseOrder: null, pendingApproval: null }));
+      const message = parsed(await submit(client)).message;
+      expect(message).toMatch(/requester/i);
+      expect(message).toMatch(/new request_id/);
+    });
+
+    it("a conflict whose status body has no status does not say DRAFT", async () => {
+      const { client } = await connectTo(conflict("IDEMPOTENCY_UNCERTAIN", { purchaseOrder: null, pendingApproval: null }));
+      const out = parsed(await submit(client));
+      expect(out.outcome).toBe("UNCERTAIN_CHECK_STATUS");
+      expect(out.message).not.toMatch(/DRAFT/);
+      expect(out.message).toMatch(/unknown/i);
+      expect(out.message).toMatch(/get_request_status/);
     });
 
     it("is UNCERTAIN_CHECK_STATUS when the status cannot be read", async () => {

@@ -152,6 +152,7 @@ describe("status filters and hints", () => {
     expect(d.get("get_request_status")).toMatch(/CANCELLED/);
     expect(d.get("list_invoices")).toMatch(/credit notes/i);
     expect(d.get("list_invoices")).toMatch(/REJECTED/);
+    expect(d.get("list_invoices")).not.toMatch(/for good/);
     expect(d.get("get_invoice")).toMatch(/enteredBy/);
     expect(d.get("get_invoice")).toMatch(/closeReason/);
     expect(d.get("get_requisition")).toMatch(/supersededAt/);
