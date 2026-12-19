@@ -80,6 +80,16 @@ describe("submit_requisition", () => {
       }
     });
 
+    it("a conflict on a cancelled requisition does not say DRAFT", async () => {
+      for (const status of ["CANCELLED", "REJECTED"]) {
+        const { client } = await connectTo(conflict("IDEMPOTENCY_UNCERTAIN", { status, purchaseOrder: null, pendingApproval: null }));
+        const out = parsed(await submit(client));
+        expect(out.message, status).not.toMatch(/DRAFT/);
+        expect(out.message, status).toContain(status);
+        expect(out.message, status).toMatch(/human/i);
+      }
+    });
+
     it("is UNCERTAIN_CHECK_STATUS when the status cannot be read", async () => {
       const { client } = await connectTo(conflict("INVALID_STATE", new ApiError(500, "INTERNAL", "x")));
       const res = await submit(client);
@@ -106,6 +116,14 @@ describe("submit_requisition", () => {
       const { client } = await connectTo(conflict("INVALID_STATE", { status: "ORDERED", purchaseOrder: "not_permitted", pendingApproval: null }));
       expect(parsed(await submit(client))).toMatchObject({ outcome: "ALREADY_SUBMITTED", purchase_order_id: null });
     });
+  });
+
+  it("says a requisition with an earlier approval round is never approved automatically and needs a new request_id", async () => {
+    const { client } = await connectTo({});
+    const d = (await client.listTools()).tools.find((t) => t.name === "submit_requisition")?.description ?? "";
+    expect(d).toMatch(/already had an approval round/i);
+    expect(d).toMatch(/never approved automatically/i);
+    expect(d).toMatch(/new request_id/i);
   });
 
   it("does not report ORDERED without autoApproved as auto-approved", async () => {
