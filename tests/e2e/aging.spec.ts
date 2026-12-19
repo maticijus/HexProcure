@@ -37,7 +37,10 @@ test("an approved invoice 45 days past due ages under 31 to 60 days and an appro
   const invoiceId = (await created.json()).id as string;
   await dbQuery("UPDATE invoices SET due_date = $1 WHERE id = $2", [daysBack(45), invoiceId]);
   await apiPost(fiona, `/api/v1/invoices/${invoiceId}/match`);
-  const ap = await apiPost(fiona, `/api/v1/invoices/${invoiceId}/approve`);
+  const ada = await browser.newPage();
+  await login(ada, "admin@hexprocure.dev");
+  const ap = await apiPost(ada, `/api/v1/invoices/${invoiceId}/approve`);
+  await ada.close();
   expect(ap.ok()).toBe(true);
   const afterInvoice = await acme31to60(fiona);
   expect(afterInvoice - before).toBe(60_000);

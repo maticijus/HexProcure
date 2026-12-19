@@ -7,6 +7,7 @@ export const enums = {
   "status.OPEN": "OPEN",
   "status.CLOSED": "CLOSED",
   "status.CANCELLED": "CANCELLED",
+  "status.VOIDED": "VOIDED",
   "status.PENDING": "PENDING",
   "status.MATCHED": "MATCHED",
   "status.EXCEPTION": "EXCEPTION",

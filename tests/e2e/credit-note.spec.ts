@@ -16,9 +16,16 @@ test("fiona approves an invoice, credits part of it and reads the open amount", 
   await line.getByLabel("Cost center").selectOption({ label: "IT" });
   await page.getByRole("button", { name: "Save invoice" }).click();
   await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/);
+  // Fiona entered it, so Ada approves it; Fiona carries on.
+  const invoiceUrl = page.url();
+  await page.context().clearCookies();
+  await login(page, "admin@hexprocure.dev");
+  await page.goto(invoiceUrl);
   await page.getByRole("button", { name: "Approve invoice" }).click();
   await expect(page.getByTestId("status")).toHaveText("APPROVED");
-  const invoiceUrl = page.url();
+  await page.context().clearCookies();
+  await login(page, "fiona@hexprocure.dev");
+  await page.goto(invoiceUrl);
 
   await page.getByRole("link", { name: "Create credit note" }).click();
   await page.getByLabel("Credit note number").fill(`${NUMBER}-CN`);

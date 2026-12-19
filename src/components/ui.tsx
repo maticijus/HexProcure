@@ -25,6 +25,7 @@ const STATUS_STYLES: Record<string, string> = {
   EXCEPTION: PILL_WARN,
   REJECTED: PILL_DANGER,
   CANCELLED: PILL_DANGER,
+  VOIDED: PILL_DANGER,
 };
 
 export function StatusPill({ status }: { status: string }) {

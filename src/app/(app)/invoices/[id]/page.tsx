@@ -4,7 +4,9 @@ import { sql } from "drizzle-orm";
 import { BTN_SECONDARY, Card, Fact, StatusPill, TABLE_HEAD, PageHeader } from "@/components/ui";
 import type { MatchException } from "@/domain/matching";
 import { formatBps } from "@/domain/invoice-tax";
+import { invoiceActions, type InvoiceStatusValue } from "@/domain/invoice-approval";
 import { InvoiceActions } from "@/components/InvoiceActions";
+import { CreditNoteVoid } from "@/components/CreditNoteVoid";
 import { InvoicePayment } from "./InvoicePayment";
 import { db } from "@/lib/db";
 import { formatDate, formatDateValue, formatMoney } from "@/lib/format";
@@ -51,9 +53,18 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const day = (iso: string | null) => (iso === null ? t("invoices.not_set") : formatDate(iso));
   const orNotGiven = (n: number | null) => (n === null ? t("invoices.tax_not_given") : money(n));
   const orderId = invoice.purchaseOrderId;
-  // An invoice with an order is approved by FINANCE or ADMIN, one without by the role of its next step.
-  const nextRole = invoice.approvalSteps.find((s) => s.decidedAt === null)?.role;
-  const mayApprove = orderId || creditNote ? finance : nextRole !== undefined && (user.role === nextRole || user.role === "ADMIN");
+  const closed = invoice.status === "REJECTED" || invoice.status === "VOIDED";
+  const actions = invoiceActions(
+    {
+      kind: invoice.kind as "INVOICE" | "CREDIT_NOTE",
+      status: invoice.status as InvoiceStatusValue,
+      hasOrder: orderId !== null,
+      enteredById: invoice.enteredBy?.id ?? null,
+      approvedById: invoice.approvedBy?.id ?? null,
+      steps: invoice.approvalSteps.map((s) => ({ role: s.role, decidedById: s.decidedById })),
+    },
+    { id: user.id, role: user.role },
+  );
 
   return (
     <div>
@@ -80,6 +91,8 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           <Fact label={t("invoices.gross_total")}><span data-testid="gross-total">{orNotGiven(invoice.grossMinor)}</span></Fact>
           <Fact label={t("invoices.stated_tax_total")}><span data-testid="stated-tax">{orNotGiven(invoice.statedTaxMinor)}</span></Fact>
           <Fact label={t("invoices.tax_difference")}><span data-testid="tax-difference">{orNotGiven(invoice.taxDifferenceMinor)}</span></Fact>
+          <Fact label={t("invoices.entered_by")}><span data-testid="entered-by">{invoice.enteredBy?.name ?? "-"}</span></Fact>
+          <Fact label={t("invoices.approved_by")}><span data-testid="approved-by">{invoice.approvedBy?.name ?? "-"}</span></Fact>
           {creditNote && (
             <Fact label={t("invoices.credits_invoice")}>
               <Link href={`/invoices/${invoice.creditedInvoiceId}`} className="text-[var(--brand)] hover:underline">{invoice.creditedInvoiceNumber}</Link>
@@ -89,10 +102,20 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             <>
               <Fact label={t("invoices.credited_amount")}><span data-testid="credited">{money(invoice.creditedMinor ?? 0)}</span></Fact>
               <Fact label={t("invoices.open_amount")}><span data-testid="open-amount">{money(invoice.openMinor ?? 0)}</span></Fact>
+              <Fact label={t("invoices.open_amount_gross")}><span data-testid="open-gross">{orNotGiven(invoice.openGrossMinor)}</span></Fact>
             </>
           )}
         </div>
       </Card>
+      {closed && invoice.closedAt && (
+        <Card title={t("invoices.closed")}>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-5">
+            <Fact label={t("invoices.closed_on")}>{formatDateValue(invoice.closedAt)}</Fact>
+            <Fact label={t("invoices.closed_by")}><span data-testid="closed-by">{invoice.closedBy?.name ?? "-"}</span></Fact>
+            <Fact label={t("invoices.close_reason")}><span data-testid="close-reason">{invoice.closeReason}</span></Fact>
+          </div>
+        </Card>
+      )}
       {invoice.paymentStatus !== null && <Card title={t("invoices.payment")}>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4 p-5">
           <Fact label={t("invoices.payment_status")}>
@@ -181,11 +204,8 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           </table>
         </Card>
       )}
-      <InvoiceActions
-        invoiceId={id}
-        canMatch={invoice.status === "PENDING" || invoice.status === "EXCEPTION"}
-        canApprove={invoice.status === "MATCHED" && mayApprove}
-      />
+      <CreditNoteVoid invoiceId={id} facts={{ kind: invoice.kind as "INVOICE" | "CREDIT_NOTE", status: invoice.status as InvoiceStatusValue, approvedById: invoice.approvedBy?.id ?? null }} viewer={{ id: user.id, role: user.role }} />
+      <InvoiceActions invoiceId={id} actions={actions} />
     </div>
   );
 }

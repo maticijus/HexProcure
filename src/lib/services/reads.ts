@@ -5,6 +5,7 @@ import { isUuid } from "@/lib/ids";
 import { billingNetMinor, invoiceTaxSummary } from "@/domain/invoice-tax";
 import { isInvoiceOverdue } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
+import { loadOpenInvoices } from "./payables";
 import { BILLING_NET, DomainError, CREDIT_SIGN } from "./p2p/shared";
 
 export const DEFAULT_LIMIT = 50;
@@ -134,9 +135,9 @@ export async function getRequisition(id: string) {
   ).rows as Row[];
   const approvals = (
     await db.execute(sql`
-      SELECT a.id, a.sequence, a.approver_role, a.decision, a.comment, a.decided_at, u.name AS decider
+      SELECT a.id, a.sequence, a.approver_role, a.decision, a.comment, a.decided_at, a.superseded_at, u.name AS decider
       FROM approvals a LEFT JOIN users u ON u.id = a.decided_by_user_id
-      WHERE a.requisition_id = ${id} ORDER BY a.sequence`)
+      WHERE a.requisition_id = ${id} ORDER BY a.superseded_at NULLS LAST, a.sequence`)
   ).rows as Row[];
   const [po] = (
     await db.execute(sql`
@@ -171,6 +172,7 @@ export async function getRequisition(id: string) {
       comment: a.comment,
       decidedAt: a.decided_at,
       decidedBy: a.decider,
+      supersededAt: a.superseded_at ?? null,
     })),
     purchaseOrderId: po?.id ?? null,
   };
@@ -357,15 +359,29 @@ function taxableLine(l: Row) {
   };
 }
 
+/** The amount the aging report and the payment export use, from the same loader and the same domain rule. */
+async function openGross(id: string, kind: string) {
+  if (kind !== "INVOICE") return { openGrossMinor: null, openTaxKnown: null };
+  const [item] = (await loadOpenInvoices(db, { invoiceIds: [id], anyState: true })).items;
+  return { openGrossMinor: item.taxKnown ? item.openMinor : null, openTaxKnown: item.taxKnown };
+}
+
+const person = (id: unknown, name: unknown) => (id === null || id === undefined ? null : { id: id as string, name: name as string });
+
 export async function getInvoice(id: string, today: string = todayIso()) {
   const [h] = (
     await db.execute(sql`
       SELECT i.id, i.number, i.status, i.exceptions, i.created_at, i.purchase_order_id, i.supplier_id,
              i.stated_tax_minor, i.currency, s.name AS supplier, ${PAYMENT_COLUMNS},
-             i.kind::text AS kind, i.credited_invoice_id, ci.number AS credited_number
+             i.kind::text AS kind, i.credited_invoice_id, ci.number AS credited_number,
+             i.created_by_user_id, cu.name AS created_by, i.approved_by_user_id, au.name AS approved_by,
+             i.closed_at, i.closed_by_user_id, xu.name AS closed_by, i.close_reason
       FROM invoices i
       JOIN suppliers s ON s.id = i.supplier_id
       LEFT JOIN invoices ci ON ci.id = i.credited_invoice_id
+      LEFT JOIN users cu ON cu.id = i.created_by_user_id
+      LEFT JOIN users au ON au.id = i.approved_by_user_id
+      LEFT JOIN users xu ON xu.id = i.closed_by_user_id
       WHERE i.id = ${id}`)
   ).rows as Row[];
   if (!h) throw new DomainError("NOT_FOUND", "Invoice not found");
@@ -380,7 +396,7 @@ export async function getInvoice(id: string, today: string = todayIso()) {
   ).rows as Row[];
   const approvalSteps = (
     await db.execute(sql`
-      SELECT a.sequence, a.approver_role, u.name AS decided_by, a.decided_at
+      SELECT a.sequence, a.approver_role, a.decided_by_user_id, u.name AS decided_by, a.decided_at
       FROM invoice_approvals a LEFT JOIN users u ON u.id = a.decided_by_user_id
       WHERE a.invoice_id = ${id} ORDER BY a.sequence`)
   ).rows as Row[];
@@ -413,6 +429,8 @@ export async function getInvoice(id: string, today: string = todayIso()) {
     creditedInvoiceNumber: h.credited_number as string | null,
     creditedMinor,
     openMinor: creditedMinor === null ? null : totalMinor - creditedMinor,
+    openNetMinor: creditedMinor === null ? null : totalMinor - creditedMinor,
+    ...(await openGross(id, h.kind as string)),
     status: h.status as string,
     currency: h.currency as string,
     createdAt: h.created_at,
@@ -424,6 +442,11 @@ export async function getInvoice(id: string, today: string = todayIso()) {
     grossMinor: tax.grossMinor,
     statedTaxMinor: stated,
     taxDifferenceMinor: tax.differenceMinor,
+    enteredBy: person(h.created_by_user_id, h.created_by),
+    approvedBy: person(h.approved_by_user_id, h.approved_by),
+    closedAt: h.closed_at as string | Date | null,
+    closedBy: person(h.closed_by_user_id, h.closed_by),
+    closeReason: h.close_reason as string | null,
     ...paymentFields(h, today),
     exceptions: h.exceptions,
     lines: mapped,
@@ -431,6 +454,7 @@ export async function getInvoice(id: string, today: string = todayIso()) {
       sequence: num(a.sequence),
       role: a.approver_role as string,
       decidedBy: a.decided_by as string | null,
+      decidedById: a.decided_by_user_id as string | null,
       decidedAt: a.decided_at as string | Date | null,
     })),
   };

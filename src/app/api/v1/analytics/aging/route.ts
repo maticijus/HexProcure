@@ -15,7 +15,7 @@ export async function GET(request: Request) {
       throw new DomainError("VALIDATION", "format must be csv");
     }
     const report = await agingReport();
-    if (format !== "csv") return NextResponse.json(report);
+    if (format !== "csv") return NextResponse.json(report, { headers: { "cache-control": "no-store" } });
     return new Response(agingToCsv(report.currencies), {
       headers: {
         "content-type": "text/csv; charset=utf-8",

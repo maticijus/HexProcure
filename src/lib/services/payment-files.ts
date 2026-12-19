@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invoices, paymentFileItems, paymentFiles, supplierBankDetails, suppliers } from "@/lib/db/schema";
 import { addDaysIso, isValidIsoDate } from "@/domain/dates";
 import { isValidIban, normalizeIban } from "@/domain/iban";
 import { buildPain001 } from "@/domain/pain001";
+import { fileState } from "@/domain/payment-file";
 import { sepaText } from "@/domain/sepa-text";
 import { readDebtorConfig } from "@/lib/payments/debtor-config";
 import { isUuid } from "@/lib/ids";
@@ -135,6 +136,7 @@ export async function createPaymentFile(input: CreatePaymentFileInput, actorUser
       const { locked, problems: lockProblems } = await lockInvoices(tx, [...ids].sort());
 
       const { items: open } = await loadOpenInvoices(tx, { invoiceIds: [...locked], limit: MAX_INVOICES });
+      if (open.length !== locked.size) throw new Error("payment file: locked invoice not loaded");
       const openById = new Map(open.map((i) => [i.id, i]));
       const { archived, bank } = await supplierState(tx, [...new Set(open.map((i) => i.supplierId))]);
 
@@ -193,7 +195,7 @@ export async function createPaymentFile(input: CreatePaymentFileInput, actorUser
       };
     });
   } catch (error) {
-    if (key) await store().delete(key).catch(() => {});
+    if (key) await store().delete(key).catch(() => console.error("[payment-files] stored file not deleted", key));
     throw error;
   }
 }
@@ -207,6 +209,8 @@ const listed = {
   itemCount: paymentFiles.itemCount,
   sha256: paymentFiles.sha256,
   cancelledAt: paymentFiles.cancelledAt,
+  sentAt: paymentFiles.sentAt,
+  liveItemCount: sql<number>`(SELECT count(*)::int FROM payment_file_items pfi WHERE pfi.payment_file_id = payment_files.id AND pfi.released_at IS NULL)`,
 };
 
 export async function listPaymentFiles(page: { limit: number; offset: number }, actorUserId: string) {
@@ -221,16 +225,19 @@ export async function getPaymentFile(id: string, actorUserId: string) {
   assertSession(SESSION_ONLY);
   return db.transaction(async (tx) => {
     await assertFinanceOrAdmin(tx, actorUserId);
-    const [file] = await tx.select(listed).from(paymentFiles).where(eq(paymentFiles.id, id));
+    const [file] = await tx.select({ ...listed, sentByUserId: paymentFiles.sentByUserId }).from(paymentFiles).where(eq(paymentFiles.id, id));
     if (!file) throw new DomainError("NOT_FOUND", "Payment file not found");
     const items = await tx
       .select({
+        id: paymentFileItems.id,
         invoiceId: paymentFileItems.invoiceId,
         invoiceNumber: invoices.number,
         supplierName: suppliers.name,
         amountMinor: paymentFileItems.amountMinor,
         ibanLast4: paymentFileItems.ibanLast4,
         releasedAt: paymentFileItems.releasedAt,
+        releasedByUserId: paymentFileItems.releasedByUserId,
+        releaseReason: paymentFileItems.releaseReason,
         paymentStatus: invoices.paymentStatus,
       })
       .from(paymentFileItems)
@@ -264,6 +271,7 @@ export async function cancelPaymentFile(id: string, actorUserId: string) {
     const [file] = await tx.select().from(paymentFiles).where(eq(paymentFiles.id, id)).for("update");
     if (!file) throw new DomainError("NOT_FOUND", "Payment file not found");
     if (file.cancelledAt) return { id, cancelledAt: file.cancelledAt };
+    if (file.sentAt) throw new DomainError("INVALID_STATE", "This file is marked as sent to the bank. Release its invoices one by one", { rule: "PAYMENT_FILE_SENT" });
     const items = await tx.select({ invoiceId: paymentFileItems.invoiceId }).from(paymentFileItems).where(and(eq(paymentFileItems.paymentFileId, id), isNull(paymentFileItems.releasedAt)));
     const invoiceIds = items.map((i) => i.invoiceId);
     const rows = await tx.select({ id: invoices.id, paymentStatus: invoices.paymentStatus }).from(invoices).where(inArray(invoices.id, invoiceIds)).for("update");
@@ -274,5 +282,55 @@ export async function cancelPaymentFile(id: string, actorUserId: string) {
     await tx.update(invoices).set({ paymentStatus: "UNPAID" }).where(and(inArray(invoices.id, invoiceIds), eq(invoices.paymentStatus, "SCHEDULED")));
     await audit(tx, "payment_file", id, "PAYMENT_FILE_CANCELLED", actorUserId, { itemCount: invoiceIds.length });
     return { id, cancelledAt: now };
+  });
+}
+
+/** The mark has no undo: it exists to stop a cancel of bytes the bank may already hold. */
+export async function markPaymentFileSent(id: string, actorUserId: string) {
+  assertSession(SESSION_ONLY);
+  return db.transaction(async (tx) => {
+    await assertFinanceOrAdmin(tx, actorUserId);
+    const [file] = await tx.select().from(paymentFiles).where(eq(paymentFiles.id, id)).for("update");
+    if (!file) throw new DomainError("NOT_FOUND", "Payment file not found");
+    const state = fileState(file);
+    if (state === "CANCELLED") throw new DomainError("INVALID_STATE", "A cancelled payment file cannot be marked as sent", { rule: "PAYMENT_FILE_CANCELLED" });
+    if (state === "SENT") throw new DomainError("INVALID_STATE", "This file is already marked as sent to the bank", { rule: "PAYMENT_FILE_ALREADY_SENT" });
+    const now = new Date();
+    await tx.update(paymentFiles).set({ sentAt: now, sentByUserId: actorUserId }).where(eq(paymentFiles.id, id));
+    await audit(tx, "payment_file", id, "PAYMENT_FILE_SENT", actorUserId, { from: "LIVE", to: "SENT" });
+    return { id, sentAt: now };
+  });
+}
+
+const MAX_REASON = 500;
+
+/** Locks in the order of the cancel: the file row, then the invoice row. The file, its bytes and its totals stay as they were. */
+export async function releasePaymentFileItem(fileId: string, itemId: string, input: { reason: string }, actorUserId: string) {
+  assertSession(SESSION_ONLY);
+  return db.transaction(async (tx) => {
+    await assertFinanceOrAdmin(tx, actorUserId);
+    const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+    if (reason.length < 1 || reason.length > MAX_REASON) throw invalid("REASON_INVALID", `A reason of 1 to ${MAX_REASON} characters is required`);
+    const [file] = await tx.select().from(paymentFiles).where(eq(paymentFiles.id, fileId)).for("update");
+    if (!file) throw new DomainError("NOT_FOUND", "Payment file item not found");
+    const [item] = await tx.select().from(paymentFileItems).where(and(eq(paymentFileItems.id, itemId), eq(paymentFileItems.paymentFileId, fileId)));
+    if (!item) throw new DomainError("NOT_FOUND", "Payment file item not found");
+    const state = fileState(file);
+    if (state === "CANCELLED") throw new DomainError("INVALID_STATE", "A cancelled payment file has nothing to release", { rule: "PAYMENT_FILE_CANCELLED" });
+    if (state !== "SENT") throw new DomainError("INVALID_STATE", "Cancel the file instead; a single invoice is released only from a file marked as sent", { rule: "PAYMENT_FILE_NOT_SENT" });
+    if (item.releasedAt) throw new DomainError("INVALID_STATE", "This item is already released", { rule: "ITEM_ALREADY_RELEASED" });
+    const [inv] = await tx.select({ paymentStatus: invoices.paymentStatus }).from(invoices).where(eq(invoices.id, item.invoiceId)).for("update");
+    if (inv?.paymentStatus === "PAID") throw new DomainError("INVALID_STATE", "The invoice is paid. Undo the payment first", { rule: "INVOICE_PAID" });
+    const [moved] = await tx
+      .update(invoices)
+      .set({ paymentStatus: "UNPAID" })
+      .where(and(eq(invoices.id, item.invoiceId), eq(invoices.paymentStatus, "SCHEDULED")))
+      .returning({ id: invoices.id });
+    if (!moved) throw new DomainError("INVALID_STATE", "The invoice is not scheduled for payment", { rule: "INVOICE_NOT_SCHEDULED" });
+    const now = new Date();
+    await tx.update(paymentFileItems).set({ releasedAt: now, releasedByUserId: actorUserId, releaseReason: reason }).where(eq(paymentFileItems.id, itemId));
+    await audit(tx, "payment_file", fileId, "PAYMENT_FILE_ITEM_RELEASED", actorUserId, { itemId, invoiceId: item.invoiceId, reason, from: "LIVE", to: "RELEASED" });
+    await audit(tx, "invoice", item.invoiceId, "PAYMENT_RELEASED", actorUserId, { from: "SCHEDULED", to: "UNPAID", paymentFileId: fileId });
+    return { id: itemId, paymentFileId: fileId, invoiceId: item.invoiceId, releasedAt: now };
   });
 }

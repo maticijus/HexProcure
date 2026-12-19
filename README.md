@@ -71,11 +71,11 @@ Clean invoices become `MATCHED`; anything else lands in `EXCEPTION` with a struc
 
 ### Invoices without a purchase order
 
-FINANCE or ADMIN enters rent, utilities or subscriptions with a currency, an issue date and, per line, a description and a cost center. There is nothing to match, so the invoice is stored as `MATCHED` and waits for the approval steps of its amount band. Each approve call decides one step (the step's role, or ADMIN). The last step consumes the cost center budget of the issue month and sets `APPROVED`. A missing, too small or other-currency budget refuses that approval and changes nothing.
+FINANCE or ADMIN enters rent, utilities or subscriptions with a currency, an issue date and, per line, a description and a cost center. There is nothing to match, so the invoice is stored as `MATCHED` and waits for the approval steps of its amount band. Each approve call decides one step (the step's role, or ADMIN), by a user who did not enter the invoice and did not decide an earlier step of it. The role of the current step or an ADMIN can reject it with a reason; `REJECTED` is final. The last step consumes the cost center budget of the issue month and sets `APPROVED`. A missing, too small or other-currency budget refuses that approval and changes nothing.
 
 ### Credit notes
 
-A credit note is an invoice of kind `CREDIT_NOTE` with positive amounts that names one `APPROVED` invoice of the same supplier. It is created, matched, then approved in one step by FINANCE or ADMIN. Matching raises `OVER_CREDITED` when this and other matched or approved credit notes of that invoice exceed what it billed: in net total, per goods order line and billed unit price (by quantity), per service order line (by amount), or per cost center for an invoice without an order. Only an `APPROVED` credit note lowers spend and invoiced quantity or amount on the order, so the line can be billed again. For an invoice without an order it also returns the amount to the same budget.
+A credit note is an invoice of kind `CREDIT_NOTE` with positive amounts that names one `APPROVED` invoice of the same supplier. It is created, matched, then approved in one step by FINANCE or ADMIN. Matching raises `OVER_CREDITED` when this and other matched or approved credit notes of that invoice exceed what it billed: in net total, per goods order line and billed unit price (by quantity), per service order line (by amount), or per cost center for an invoice without an order. Only an `APPROVED` credit note lowers spend and invoiced quantity or amount on the order, so the line can be billed again. For an invoice without an order it also returns the amount to the same budget. FINANCE or ADMIN can reject a credit note that is not approved. An approved one is voided with a reason by a FINANCE or ADMIN user other than its approver; the void sets `VOIDED`, takes the note out of every sum again and deletes the budget rows it wrote.
 
 ### Aging report
 
@@ -85,7 +85,7 @@ A credit note is an invoice of kind `CREDIT_NOTE` with positive amounts that nam
 
 A FINANCE or ADMIN session can export open invoices as one ISO 20022 `pain.001.001.09` credit transfer file at `/invoices/payments` or through `POST /api/v1/payment-files`. The tests validate the file against the ISO 20022 XSD. The file has not been sent to a bank, and the app sends nothing.
 
-- Payment status has three values. `UNPAID` is the default. `SCHEDULED` is set when an invoice goes into a file. `PAID` is set by recording the payment, which is allowed from `UNPAID` and from `SCHEDULED`. Undoing a payment gives `SCHEDULED` while the invoice is still in a live file, otherwise `UNPAID`. Cancelling a file puts its `SCHEDULED` invoices back to `UNPAID`.
+- Payment status has three values. `UNPAID` is the default. `SCHEDULED` is set when an invoice goes into a file. `PAID` is set by recording the payment, which is allowed from `UNPAID` and from `SCHEDULED`. Undoing a payment gives `SCHEDULED` while the invoice is still in a live file, otherwise `UNPAID`. Cancelling a file puts its `SCHEDULED` invoices back to `UNPAID`. A FINANCE or ADMIN user can mark a file as sent; the mark has no undo and a marked file cannot be cancelled, only released invoice by invoice (`POST /payment-files/:id/items/:itemId/release`, with a reason).
 - A file holds 1 to 500 invoices in EUR, one transaction per invoice for its open amount, with the execution date from today to 365 days ahead. The export refuses the whole request and writes nothing when any invoice has a problem, and lists the problems of every invoice.
 - The supplier needs bank details: an IBAN that FINANCE or ADMIN enters and a different ADMIN confirms. A change of the IBAN clears the confirmation. Only FINANCE and ADMIN sessions can read or change bank details and payment files (ADMIN alone confirms), and every API token is refused.
 - The paying account comes from `PAYMENT_DEBTOR_NAME` and `PAYMENT_DEBTOR_IBAN`. Without them the app starts and the export refuses.
@@ -98,7 +98,7 @@ The UI formats every amount in its own row's currency with `formatMoney` in `src
 
 ### Integrations (ERP/AP connectivity)
 
-Domain events are `PO_CREATED`, `PO_CANCELLED`, `INVOICE_APPROVED`, `CREDIT_NOTE_APPROVED`, plus the notification events `APPROVAL_REQUESTED`, `REQUISITION_DECIDED`, `INVOICE_EXCEPTION` and `INTEGRATION_ERROR`. Each is written to a **transactional outbox** in the same database transaction as the business change, so a failed delivery does not lose the event. A dispatch loop drains pending events through registered connectors:
+Domain events are `PO_CREATED`, `PO_CANCELLED`, `INVOICE_APPROVED`, `CREDIT_NOTE_APPROVED`, `CREDIT_NOTE_VOIDED`, plus the notification events `APPROVAL_REQUESTED`, `REQUISITION_DECIDED`, `INVOICE_EXCEPTION` and `INTEGRATION_ERROR`. Each is written to a **transactional outbox** in the same database transaction as the business change, so a failed delivery does not lose the event. A dispatch loop drains pending events through registered connectors:
 
 | Connector | Target | Delivery semantics |
 |---|---|---|
@@ -356,9 +356,9 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (166 files, 1753 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 1742 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
+npx vitest run             # unit + integration tests (183 files, 2153 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 2142 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
 npx vitest run --coverage  # with coverage gate on business logic
-npm run test:e2e           # Playwright suite, 48 tests in 23 files (builds, boots on :3100, DB from .env.e2e)
+npm run test:e2e           # Playwright suite, 53 tests in 27 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
 ```
 
@@ -403,6 +403,9 @@ flowchart LR
   subgraph REQ[Requisition]
     R1[DRAFT] --> R2[SUBMITTED] --> R3[APPROVED]
     R2 --> R4[REJECTED]
+    R2 -->|withdraw| R1
+    R4 -->|edit| R1
+    R1 & R2 & R3 & R4 -->|cancel| R6[CANCELLED]
     R3 --> R5[ORDERED]
   end
   subgraph PO[Purchase order]
@@ -414,6 +417,8 @@ flowchart LR
     I1 --> I3[EXCEPTION]
     I2 --> I4[APPROVED]
     I3 -->|re-match| I2
+    I1 & I2 & I3 -->|"reject: credit note from PENDING, EXCEPTION or MATCHED; invoice without an order from MATCHED only"| I5[REJECTED]
+    I4 -->|void, credit note| I6[VOIDED]
   end
   R5 -->|PO created| P1
   P1 -->|all lines received| P2
@@ -440,10 +445,23 @@ flowchart LR
 - Payment file: a live file keeps the IBAN of the moment of the export; a later change of the bank details does not change a file already written. A file stays stored when cancelled: the app has no delete path. A crash between storing a file and the commit can leave a stored file that no row points to.
 - Payment file: a credit note can be approved on a `PAID` invoice that is still in a live file, and undoing that payment returns the invoice to `SCHEDULED` at the amount of the file.
 - Bank details: the IBAN check is the pattern and the mod 97 digits, with no country length and no check that the country takes part in SEPA. The app records no blocked supplier and does no sanctions screening. There is no history table beyond the audit log, which keeps the last four characters. The debtor comes from two environment variables. The IBAN is stored as plain text in the database and inside stored payment files. Confirming needs an ADMIN who is not the user who last changed the details, so an install with one ADMIN and no FINANCE user cannot confirm bank details and cannot export a payment file.
-- XML e-invoice import and the invoice form: the line note "quantity set to 0" still names quantity 0, but an unmatched service line now starts at quantity 1 with amount 0 and is left out of the save until an amount is typed.
 - Aging report: it is the state of today, with no history. An invoice whose tax is unknown (no stated tax and a line without a rate, on the invoice or on one of its `APPROVED` credit notes): the document whose tax is unknown counts at net, and the invoice cannot go into a payment file; no route or page edits the tax data of an invoice once it is created. A credit note on a paid invoice is not in the report, because the app stores no paid amount.
 - API tokens created before migration 0014 (`legacy:full`) still pass the null-scope routes that do not refuse tokens in code, including revoking a user's sessions. Listing, creating and changing users, sending an invitation, payment terms, payments and invoice approval refuse every token.
-- An invoice without a purchase order has no reject step, and there is no second-approver rule: the person who entered it may approve it, and one ADMIN may decide every step. A matched credit note cannot be rejected or voided either, and it keeps counting toward the credit cap of its invoice.
+- Invoice without a purchase order: the person who entered it cannot approve it, and no person decides two steps of one invoice; an ADMIN is bound by both rules. A reject by the role of the current step or an ADMIN is not bound by them. The rule covers invoices without an order only: an invoice with an order and a credit note are still approved by one FINANCE or ADMIN user, and the user who entered them may approve them. An ADMIN can add a second ADMIN account in `/admin/users` and use it as the second person; no control stops that.
+- An install where only one active user holds the role of the next step (or ADMIN) cannot approve an invoice that user entered. The refusal is 403 and the message names the role ("No other active user holds the role ... add one to approve this invoice").
+- A row from before migration 0029 that has no recorded creator or approver (no audit row `CREATED` or `APPROVED` to fill it from) is not held by the person rules: the rule that needs the missing fact is skipped, and the audit row of the approval says `enteredByUnknown`, the one of a void `approverUnknown`.
+- `REJECTED` and `VOIDED` are final: no route reopens or resubmits such a document. `PATCH /invoices/:id` still changes the issue date, due date and terms of a closed invoice; only `PAID` is refused there. The document is entered again under the same number, because the unique index on supplier and number covers only documents with no `closed_at`; two rows of one supplier can therefore show one number, one of them closed.
+- An invoice with an order cannot be rejected (409). A credit note can be rejected by FINANCE or ADMIN from `PENDING`, `MATCHED` or `EXCEPTION`.
+- A voided credit note that already left through the CSV connector is not reversed there: the CSV export writes no row for `CREDIT_NOTE_VOIDED`, which only the webhook connector handles, so books fed by the CSV are corrected by hand. QuickBooks gets neither the note nor the void.
+- A malformed id on `POST /invoices/:id/reject` and on `POST /invoices/:id/approve` answers 500 `INTERNAL`, not 400: neither route checks the id.
+- A void of a credit note is refused while the credited invoice is `SCHEDULED` or in a live payment file (409), when the order quantity the note freed was invoiced again (409), and, for a note on an invoice without an order, when the budget the note returned was spent (422 `BUDGET_EXCEEDED`). A budget in another currency than the credited invoice also refuses (409). A credited invoice that was marked paid by hand with no file does not stop a void; the audit row says `creditedInvoicePaid`.
+- Payment file: the "sent" mark is set by a FINANCE or ADMIN session, cannot be removed, and the app does not know what the bank did with a file. A file marked as sent cannot be cancelled. A file with no live item left stays marked and downloadable, with its bytes unchanged.
+- Payment file: a single invoice is released only from a file marked as sent (409 `PAYMENT_FILE_NOT_SENT` otherwise), and not while it is `PAID`. The same FINANCE or ADMIN user can release an invoice from a file marked as sent and put it into a new file; no rule compares the two users.
+- Payment file: a file that is not marked as sent can still be cancelled after a download. The confirm text of the page tells the user to mark the file as sent instead if it was already sent.
+- Requisition withdraw, edit and cancel, invoice reject and void, and the payment file "sent" and release routes are for signed-in sessions: every API token is refused, `legacy:full` included. The MCP server has no tool for them, the closed status filters of `list_requisitions` and `list_invoices` do not name `CANCELLED`, `REJECTED` and `VOIDED`, `get_request_status` answers `UNKNOWN` for the next action `CANCELLED`, and its hint for `REJECTED` still says "Do not resubmit it", although the requester can now edit a rejected requisition and submit it again.
+- Requisition edit and cancel: a draft made from an awarded RFQ can be edited away from the awarded quote, and cancelling an awarded requisition leaves its RFQ in `AWARDED`. After an ADMIN cancels an `APPROVED` requisition, its decided approval rows show "earlier round" on the detail page.
+- A cancelled auto-approved requisition still counts toward the agent token's daily cap for 24 hours: the sum reads every requisition auto-approved by that token in the window, whatever its status.
+- Invoice reads: `openMinor`, `openNetMinor` and `openGrossMinor` subtract approved credit notes only, never payments. A `PAID` invoice still shows its open amount.
 - A credit note is not sent to QuickBooks. Book the vendor credit there by hand.
 - A goods credit line must carry a unit price that the credited invoice billed on that order line, so a price-only rebate on order goods cannot be entered.
 - Returns to supplier are not built.

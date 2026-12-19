@@ -46,6 +46,12 @@ describe("GET /api/v1/analytics/aging", () => {
     expect((await GET(bearerRequest(await mint(org.requester.id, ["analytics:read"]), "GET", undefined, url()))).status).toBe(403);
   });
 
+  it("the aging JSON answer is not cached", async () => {
+    const res = await GET(apiRequest(await sessionCookie("FINANCE"), "GET", undefined, url()));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("rejects any format other than csv with 400, json included", async () => {
     const cookie = await sessionCookie("FINANCE");
     for (const q of ["?format=xml", "?format=json", "?format="]) {

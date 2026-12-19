@@ -104,7 +104,10 @@ test("a credit note file lands on the invoice it names and saves against it", as
     lines: [{ description: "Desk lamp", quantity: 4, unitPriceMinor: 15_000, costCenterId }],
   });
   const billed = (await created.json()).id as string;
-  const approved = await apiPost(page, `/api/v1/invoices/${billed}/approve`);
+  const ada = await page.context().browser()!.newPage();
+  await login(ada, "admin@hexprocure.dev");
+  const approved = await apiPost(ada, `/api/v1/invoices/${billed}/approve`);
+  await ada.close();
   expect(approved.ok()).toBe(true);
   const xml = fixture("ubl-credit-note.xml")
     .replace("FX-CN-007", `${NUMBER}-CN`)

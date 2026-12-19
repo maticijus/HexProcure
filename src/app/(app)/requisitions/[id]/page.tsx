@@ -6,6 +6,7 @@ import { RequisitionDetailActions } from "@/components/RequisitionDetailActions"
 import { db } from "@/lib/db";
 import { formatDateValue, formatMoney } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
+import { mayCancel, mayEdit, mayWithdraw, type LifecycleStatus } from "@/domain/requisition-lifecycle";
 import { getCurrentUser } from "@/lib/session";
 import { sumLinesMinor } from "@/lib/ui-text";
 import { enumLabel, t } from "@/lib/i18n";
@@ -20,7 +21,7 @@ interface Header {
 interface Line { description: string; kind: string; quantity: number; unit_price_minor: number; category: string | null }
 interface ApprovalRow {
   id: string; approver_role: string; decision: string | null; comment: string | null;
-  decided_at: string | null; decider: string | null;
+  decided_at: string | null; superseded_at: string | null; decider: string | null;
 }
 
 async function load(id: string) {
@@ -39,9 +40,9 @@ async function load(id: string) {
     LEFT JOIN categories cp ON cp.id = c.parent_id
     WHERE rl.requisition_id = ${id} ORDER BY rl.description`)).rows as unknown as Line[];
   const approvals = (await db.execute(sql`
-    SELECT a.id, a.approver_role, a.decision, a.comment, a.decided_at, u.name AS decider
+    SELECT a.id, a.approver_role, a.decision, a.comment, a.decided_at, a.superseded_at, u.name AS decider
     FROM approvals a LEFT JOIN users u ON u.id = a.decided_by_user_id
-    WHERE a.requisition_id = ${id} ORDER BY a.sequence`)).rows as unknown as ApprovalRow[];
+    WHERE a.requisition_id = ${id} ORDER BY a.superseded_at NULLS LAST, a.sequence`)).rows as unknown as ApprovalRow[];
   const [po] = (await db.execute(sql`
     SELECT id FROM purchase_orders WHERE requisition_id = ${id} AND status <> 'CANCELLED' LIMIT 1`)).rows as { id: string }[];
   const [rfq] = (await db.execute(sql`SELECT id, number FROM rfqs WHERE requisition_id = ${id}`)).rows as { id: string; number: string }[];
@@ -58,7 +59,9 @@ export default async function RequisitionDetailPage({ params }: { params: Promis
   if (!data) notFound();
   const { header, lines, approvals, poId, rfq, agentPrices, submittedByAgent } = data;
   const total = sumLinesMinor(lines.map((l) => ({ quantity: l.quantity, unitPriceMinor: l.unit_price_minor })));
-  const pending = approvals.find((a) => a.decision === null && (a.approver_role === user.role || user.role === "ADMIN"));
+  const status = header.status as LifecycleStatus;
+  const who = { role: user.role, isRequester: user.id === header.requester_id };
+  const pending = approvals.find((a) => a.decision === null && a.superseded_at === null && (a.approver_role === user.role || user.role === "ADMIN"));
 
   return (
     <div>
@@ -105,7 +108,10 @@ export default async function RequisitionDetailPage({ params }: { params: Promis
         <ul className="divide-y divide-gray-100 text-[13px]">
           {approvals.map((a) => (
             <li key={a.id} className="px-5 py-3 flex justify-between">
-              <span>{enumLabel("role", a.approver_role)}{a.decider ? `: ${a.decider}` : ""}{a.comment ? ` (${a.comment})` : ""}</span>
+              <span className={a.superseded_at ? "text-gray-400" : undefined}>
+                {enumLabel("role", a.approver_role)}{a.decider ? `: ${a.decider}` : ""}{a.comment ? ` (${a.comment})` : ""}
+                {a.superseded_at ? ` (${t("requisitions.earlier_round")})` : ""}
+              </span>
               <span className="text-gray-500">
                 {a.decision ? enumLabel("decision", a.decision) : t("requisitions.pending")}
                 {a.decided_at ? `, ${formatDateValue(a.decided_at)}` : ""}
@@ -118,6 +124,9 @@ export default async function RequisitionDetailPage({ params }: { params: Promis
       <RequisitionDetailActions
         requisitionId={id}
         canSubmit={header.status === "DRAFT" && (user.id === header.requester_id || user.role === "ADMIN")}
+        canWithdraw={mayWithdraw(status, who)}
+        canEdit={mayEdit(status, who)}
+        canCancel={mayCancel(status, who, poId !== null)}
         pendingApprovalId={pending?.id ?? null}
         canOrder={header.status === "APPROVED" && ["MANAGER", "FINANCE", "ADMIN"].includes(user.role)}
         poId={poId}

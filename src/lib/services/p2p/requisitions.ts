@@ -152,6 +152,9 @@ async function tryAutoApprove(
   token: TokenContext,
 ) {
   if (!token.limits || !token.scopes.includes("purchase-orders:write")) return null;
+  // A second round (withdrawn, edited or rejected earlier) always goes to a human.
+  const [earlier] = await tx.select({ id: approvals.id }).from(approvals).where(eq(approvals.requisitionId, req.id)).limit(1);
+  if (earlier) return null;
   // roles change after minting: an owner who may no longer order gets the human path
   if (!(await actorMayOrder(tx, actorUserId))) return null;
   const spentTodayMinor = await autoApprovedSpendLast24h(tx, token.id);
@@ -193,6 +196,9 @@ async function loadDecidableApproval(tx: Tx, approvalId: string, actorUserId: st
   }
   const [req] = await tx.select().from(requisitions).where(eq(requisitions.id, approval.requisitionId)).for("update");
   const [fresh] = await tx.select().from(approvals).where(eq(approvals.id, approvalId));
+  if (fresh.supersededAt) {
+    throw new DomainError("INVALID_STATE", "This approval belongs to an earlier round");
+  }
   if (fresh.decision) {
     throw new DomainError("INVALID_STATE", "Approval already decided");
   }
@@ -237,11 +243,11 @@ async function approveStep(
   const remaining = await tx
     .select()
     .from(approvals)
-    .where(and(eq(approvals.requisitionId, approval.requisitionId), eq(approvals.decision, "APPROVE")));
+    .where(and(eq(approvals.requisitionId, approval.requisitionId), isNull(approvals.supersededAt), eq(approvals.decision, "APPROVE")));
   const all = await tx
     .select()
     .from(approvals)
-    .where(eq(approvals.requisitionId, approval.requisitionId));
+    .where(and(eq(approvals.requisitionId, approval.requisitionId), isNull(approvals.supersededAt)));
 
   if (remaining.length !== all.length) return { requisitionStatus: "SUBMITTED" as const };
   await tx.update(requisitions).set({ status: "APPROVED" }).where(eq(requisitions.id, approval.requisitionId));
