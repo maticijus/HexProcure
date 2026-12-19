@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, max, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invoiceRuleSets, users } from "@/lib/db/schema";
 import { INVOICE_RULE_TEMPLATES } from "@/domain/invoice-rules/templates";
@@ -67,24 +67,28 @@ function checkVersion(row: Row, version: unknown) {
 
 const snap = (r: Rule) => ({ level: r.level, params: r.params, label: r.label });
 
-async function save(tx: Tx, row: Row, rules: Rule[]) {
+async function save(tx: Tx, row: Row, rules: Rule[], extra: Partial<Pick<Row, "templateVersion" | "templateAsOf">> = {}) {
   const [next] = await tx
     .update(invoiceRuleSets)
-    .set({ rules, version: row.version + 1 })
+    .set({ ...extra, rules, version: row.version + 1 })
     .where(eq(invoiceRuleSets.id, row.id))
     .returning();
   return next;
 }
 
 /** One write on the active set: ADMIN session, row locked, version compared, one audit row. */
-async function write(actorUserId: string, version: unknown, change: (row: Row) => { rules: Rule[]; action: string; payload: Record<string, unknown> }) {
+async function write(
+  actorUserId: string,
+  version: unknown,
+  change: (row: Row) => { rules: Rule[]; action: string; payload: Record<string, unknown>; extra?: Partial<Pick<Row, "templateVersion" | "templateAsOf">> },
+) {
   assertSession(SESSION_ONLY);
   return db.transaction(async (tx) => {
     await requireRole(tx, actorUserId, ["ADMIN"]);
     const row = await lockActive(tx);
     checkVersion(row, version);
-    const { rules, action, payload } = change(row);
-    const next = await save(tx, row, rules);
+    const { rules, action, payload, extra } = change(row);
+    const next = await save(tx, row, rules, extra);
     await audit(tx, "invoice_rule_set", row.id, action, actorUserId, payload);
     return present(next);
   });
@@ -138,9 +142,12 @@ export async function applyRuleTemplate(templateKey: unknown, opts: { replace?: 
         .set({ isActive: null, deactivatedAt: sql`now()`, deactivatedByUserId: actorUserId })
         .where(eq(invoiceRuleSets.id, current.id));
     }
+    // A version number is never reused across sets: a stale edit from an old set must not match the new one.
+    const [{ top }] = await tx.select({ top: max(invoiceRuleSets.version) }).from(invoiceRuleSets);
     const [row] = await tx
       .insert(invoiceRuleSets)
       .values({
+        version: (top ?? 0) + 1,
         templateKey,
         templateVersion,
         templateAsOf: template.asOf,
@@ -193,7 +200,9 @@ export async function resetRuleSet(input: { version: unknown }, actorUserId: str
     const before = new Map(stored(row).map((r) => [r.key, r]));
     const differs = new Set(diffFromTemplate(stored(row), template).changed.map((c) => c.key));
     const changed = rules.filter((r) => differs.has(r.key)).map((r) => ({ ruleKey: r.key, old: snap(before.get(r.key)!), new: snap(r) }));
-    return { rules, action: "SET_RESET", payload: { changed } };
+    const diff = diffFromTemplate(stored(row), template);
+    const extra = { templateVersion: Number(template.version), templateAsOf: template.asOf };
+    return { rules, action: "SET_RESET", payload: { changed, added: diff.missing, removed: diff.extra }, extra };
   });
 }
 
