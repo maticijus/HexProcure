@@ -145,7 +145,7 @@ export const EU_TEMPLATE: RuleTemplate = {
         kind: "LAW",
         cite: "Directive 2006/112/EC, Article 226(8)",
         quote:
-          "[...] only the following details are required for VAT purposes on invoices issued pursuant to Articles 220 and 221: [...] (8) the taxable amount per rate or exemption, the unit price exclusive of VAT and any discounts or rebates i\u0066 they are not included in the unit price;",
+          "[...] only the following details are required for VAT purposes on invoices issued pursuant to Articles 220 and 221: [...] (8) the taxable amount per rate or exemption, the unit price exclusive of VAT and any discounts or rebates if they are not included in the unit price;",
       },
     },
     {
