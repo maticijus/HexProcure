@@ -5,6 +5,7 @@ import { isUuid } from "@/lib/ids";
 import { billingNetMinor, invoiceTaxSummary } from "@/domain/invoice-tax";
 import { isInvoiceOverdue } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
+import { loadOpenInvoices } from "./payables";
 import { BILLING_NET, DomainError, CREDIT_SIGN } from "./p2p/shared";
 
 export const DEFAULT_LIMIT = 50;
@@ -358,6 +359,13 @@ function taxableLine(l: Row) {
   };
 }
 
+/** The amount the aging report and the payment export use, from the same loader and the same domain rule. */
+async function openGross(id: string, kind: string) {
+  if (kind !== "INVOICE") return { openGrossMinor: null, openTaxKnown: null };
+  const [item] = (await loadOpenInvoices(db, { invoiceIds: [id], anyState: true })).items;
+  return { openGrossMinor: item.taxKnown ? item.openMinor : null, openTaxKnown: item.taxKnown };
+}
+
 const person = (id: unknown, name: unknown) => (id === null || id === undefined ? null : { id: id as string, name: name as string });
 
 export async function getInvoice(id: string, today: string = todayIso()) {
@@ -421,6 +429,8 @@ export async function getInvoice(id: string, today: string = todayIso()) {
     creditedInvoiceNumber: h.credited_number as string | null,
     creditedMinor,
     openMinor: creditedMinor === null ? null : totalMinor - creditedMinor,
+    openNetMinor: creditedMinor === null ? null : totalMinor - creditedMinor,
+    ...(await openGross(id, h.kind as string)),
     status: h.status as string,
     currency: h.currency as string,
     createdAt: h.created_at,

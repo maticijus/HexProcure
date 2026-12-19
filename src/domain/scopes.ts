@@ -140,6 +140,8 @@ export const ROUTE_SCOPES: readonly RouteEntry[] = [
   R("GET", "/payment-files/:id", null),
   R("GET", "/payment-files/:id/download", null),
   R("POST", "/payment-files/:id/cancel", null),
+  R("POST", "/payment-files/:id/sent", null),
+  R("POST", "/payment-files/:id/items/:id/release", null),
   R("GET", "/purchase-orders", "purchase-orders:read"),
   R("GET", "/purchase-orders/:id", "purchase-orders:read"),
   R("POST", "/purchase-orders/:id/cancel", null),
