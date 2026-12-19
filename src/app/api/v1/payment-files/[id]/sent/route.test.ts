@@ -10,7 +10,7 @@ import { addDaysIso } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
 import { setPaymentFileStoreForTesting } from "@/lib/services/payment-files";
 import type { FileStore } from "@/lib/storage/file-store";
-import { POST as exportFile } from "../route";
+import { POST as exportFile } from "../../route";
 import { POST as cancel } from "../cancel/route";
 import { POST as sent } from "./route";
 

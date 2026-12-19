@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { invoiceLines, invoices, supplierBankDetails } from "@/lib/db/schema";
+
+import { invoiceLines, invoices, supplierBankDetails, users } from "@/lib/db/schema";
 import { seedOrg, truncateAll } from "@/lib/testing/seed";
 import { testIban } from "@/lib/testing/iban";
 import { addDaysIso } from "@/domain/dates";
@@ -16,7 +17,8 @@ afterAll(() => pool.end());
 let seq = 0;
 async function setup() {
   const o = await seedOrg();
-  await db.insert(supplierBankDetails).values({ supplierId: o.supplier.id, iban: testIban("DE", "000000000000000001"), changedByUserId: o.finance.id, confirmedByUserId: o.finance.id, confirmedAt: new Date() });
+  const [admin] = await db.insert(users).values({ name: "Ada", email: `ada-${crypto.randomUUID()}@hex.test`, role: "ADMIN" }).returning();
+  await db.insert(supplierBankDetails).values({ supplierId: o.supplier.id, iban: testIban("DE", "000000000000000001"), changedByUserId: o.finance.id, confirmedByUserId: admin.id, confirmedAt: new Date() });
   return o;
 }
 

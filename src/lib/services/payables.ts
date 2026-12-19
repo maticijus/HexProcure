@@ -19,8 +19,8 @@ export interface OpenInvoices {
   truncated: boolean;
 }
 
-/** Invoices still to pay: kind INVOICE, APPROVED, not PAID (written as <> so a later status counts as open). */
-export async function loadOpenInvoices(dbOrTx: DbOrTx, filter: { invoiceIds?: string[]; limit?: number } = {}): Promise<OpenInvoices> {
+/** Invoices still to pay: kind INVOICE, APPROVED, not PAID (written as <> so a later status counts as open). `anyState` drops both state filters: the open amount of one invoice in any state. */
+export async function loadOpenInvoices(dbOrTx: DbOrTx, filter: { invoiceIds?: string[]; limit?: number; anyState?: boolean } = {}): Promise<OpenInvoices> {
   const cap = filter.limit ?? MAX_OPEN_INVOICES;
   if (filter.invoiceIds && filter.invoiceIds.length === 0) return { items: [], truncated: false };
   const rows = await dbOrTx
@@ -39,8 +39,8 @@ export async function loadOpenInvoices(dbOrTx: DbOrTx, filter: { invoiceIds?: st
     .where(
       and(
         eq(invoices.kind, "INVOICE"),
-        eq(invoices.status, "APPROVED"),
-        sql`${invoices.paymentStatus} <> 'PAID'`,
+        filter.anyState ? undefined : eq(invoices.status, "APPROVED"),
+        filter.anyState ? undefined : sql`${invoices.paymentStatus} <> 'PAID'`,
         filter.invoiceIds ? inArray(invoices.id, filter.invoiceIds) : undefined,
       ),
     )
