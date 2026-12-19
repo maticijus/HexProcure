@@ -31,7 +31,7 @@ test("fiona enters an invoice without a purchase order, approves it and reads AP
   // Fiona entered it, so Ada approves it.
   const invoiceUrl = page.url();
   await page.context().clearCookies();
-  await login(page, "ada@hexprocure.dev");
+  await login(page, "admin@hexprocure.dev");
   await page.goto(invoiceUrl);
   await page.getByRole("button", { name: "Approve invoice" }).click();
   await expect(page.getByTestId("status")).toHaveText("APPROVED");

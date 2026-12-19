@@ -19,8 +19,12 @@ async function approvedInvoice(page: Page, supplierName: string, number: string)
   expect(created.status()).toBe(201);
   const invoiceId = (await created.json()).id as string;
   await apiPost(page, `/api/v1/invoices/${invoiceId}/match`);
-  const approved = await apiPost(page, `/api/v1/invoices/${invoiceId}/approve`);
-  expect(await approved.text()).toContain("APPROVED");
+  const ada = await page.context().browser()!.newPage();
+  await login(ada, "admin@hexprocure.dev");
+  const approved = await apiPost(ada, `/api/v1/invoices/${invoiceId}/approve`);
+  const approvedText = await approved.text();
+  await ada.close();
+  expect(approvedText).toContain("APPROVED");
   return { supplierId, invoiceId };
 }
 

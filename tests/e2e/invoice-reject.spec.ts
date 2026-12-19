@@ -28,7 +28,7 @@ test("the person who entered an invoice cannot approve it, an ADMIN rejects it w
 
   // Ada rejects with a reason.
   await page.context().clearCookies();
-  await login(page, "ada@hexprocure.dev");
+  await login(page, "admin@hexprocure.dev");
   await page.goto(`/invoices/${id}`);
   await page.getByTestId("reject-open").click();
   await page.getByTestId("reject-reason").fill("wrong supplier");
