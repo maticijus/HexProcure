@@ -229,4 +229,7 @@ export const invoices = {
   "invoices.payment_rule_PAYMENT_FILE_HAS_PAID_INVOICE": "A payment of this file is recorded. Undo the payment first.",
   "invoices.void_credit_note": "Void credit note",
   "invoices.void_reason": "Reason for the void",
+  "invoices.rule_check_title": "Checks against your rule list",
+  "invoices.rule_check_lines": "Lines: ",
+  "invoices.rule_check_blocked": "Approval is blocked until the rules marked Block approval pass.",
 } as const;

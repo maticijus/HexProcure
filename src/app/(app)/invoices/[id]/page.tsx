@@ -6,6 +6,7 @@ import type { MatchException } from "@/domain/matching";
 import { formatBps } from "@/domain/invoice-tax";
 import { invoiceActions, type InvoiceStatusValue } from "@/domain/invoice-approval";
 import { InvoiceActions } from "@/components/InvoiceActions";
+import { InvoiceRuleCheck } from "@/components/InvoiceRuleCheck";
 import { CreditNoteVoid } from "@/components/CreditNoteVoid";
 import { InvoicePayment } from "./InvoicePayment";
 import { db } from "@/lib/db";
@@ -184,6 +185,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           </table>
         </Card>
       )}
+      <InvoiceRuleCheck ruleCheck={invoice.ruleCheck} />
       {exceptions.length > 0 && (
         <Card title={t("invoices.match_exceptions")}>
           <table className="w-full text-[13px]">

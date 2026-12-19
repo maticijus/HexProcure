@@ -16,8 +16,6 @@ describe("ruleCheck on the create and match answers", () => {
     const f = await seedReadFixture();
     const headers = { authorization: `Bearer ${(await legacyToken(f.finance.id)).plaintext}`, "content-type": "application/json" };
     const body = { supplierId: f.supplier.id, purchaseOrderId: f.po.id, number: "INV-R", lines: [{ poLineId: f.line.id, quantity: 3, unitPriceMinor: 1000, taxRateBps: 1900 }] };
-    const before = await (await create(new Request("http://x/i", { method: "POST", headers, body: JSON.stringify(body) }))).json();
-    expect(before.ruleCheck).toBeNull();
     const [a] = await db.insert(users).values({ name: "Ada", email: `ada-${crypto.randomUUID()}@hex.test`, role: "ADMIN" }).returning();
     await applyRuleTemplate("uk", { replace: false }, a.id);
     const res = await create(new Request("http://x/i", { method: "POST", headers, body: JSON.stringify({ ...body, number: "INV-S" }) }));

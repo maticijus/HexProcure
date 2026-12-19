@@ -224,4 +224,7 @@ export const invoices: Messages = {
   "invoices.payment_rule_PAYMENT_FILE_HAS_PAID_INVOICE": "A payment of this file is recorded. Undo the payment first.",
   "invoices.void_credit_note": "Scuttle credit note",
   "invoices.void_reason": "Why ye be scuttlin' it",
+  "invoices.rule_check_title": "Checks against yer rule list",
+  "invoices.rule_check_lines": "Lines: ",
+  "invoices.rule_check_blocked": "Approval be blocked till the rules marked Block approval pass.",
 };
