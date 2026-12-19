@@ -218,6 +218,13 @@
       "when": 1797683448583,
       "tag": "0030_requisition_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797713432067,
+      "tag": "0031_invoice_rule_sets",
+      "breakpoints": true
     }
   ]
 }

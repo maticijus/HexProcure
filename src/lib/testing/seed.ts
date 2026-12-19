@@ -16,6 +16,7 @@ export const TRUNCATE_TABLES = [
   "payment_file_items",
   "payment_files",
   "supplier_bank_details",
+  "invoice_rule_sets",
   "llm_usage",
   "integration_events",
   "qbo_sync_map",

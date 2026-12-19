@@ -549,3 +549,24 @@ export const paymentFileItems = pgTable("payment_file_items", {
   uniqueIndex("payment_file_items_live_invoice_uq").on(t.invoiceId).where(sql`${t.releasedAt} IS NULL`),
   index("payment_file_items_file_idx").on(t.paymentFileId),
 ]);
+
+/** The rule set an install owns. One row is active (`is_active` true); a turned-off or replaced row keeps `is_active` NULL.
+ *  Postgres allows many NULLs and one true in a unique index, so the database refuses a second active set. */
+export const invoiceRuleSets = pgTable("invoice_rule_sets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  templateKey: text("template_key").notNull(),
+  templateVersion: integer("template_version").notNull(),
+  templateAsOf: date("template_as_of").notNull(),
+  rules: jsonb("rules").notNull(),
+  version: integer("version").notNull().default(1),
+  appliedByUserId: uuid("applied_by_user_id").references(() => users.id),
+  appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
+  isActive: boolean("is_active"),
+  deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
+  deactivatedByUserId: uuid("deactivated_by_user_id").references(() => users.id),
+}, (t) => [
+  check("invoice_rule_sets_template_key", sql`${t.templateKey} IN ('eu', 'uk', 'us')`),
+  check("invoice_rule_sets_active_true_or_null", sql`${t.isActive} IS NULL OR ${t.isActive} = true`),
+  check("invoice_rule_sets_deactivation", sql`(${t.isActive} IS NULL) = (${t.deactivatedAt} IS NOT NULL) AND (${t.deactivatedAt} IS NULL) = (${t.deactivatedByUserId} IS NULL)`),
+  uniqueIndex("invoice_rule_sets_one_active").on(t.isActive),
+]);
