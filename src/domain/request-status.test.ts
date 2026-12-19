@@ -5,6 +5,10 @@ const base: StatusFacts = { requisitionStatus: "DRAFT", purchaseOrder: null, inv
 const po = (over: Partial<NonNullable<StatusFacts["purchaseOrder"]>> = {}) => ({ status: "OPEN" as const, ...over });
 
 describe("nextAction", () => {
+  it("the next action of a cancelled requisition is CANCELLED", () => {
+    expect(nextAction({ ...base, requisitionStatus: "CANCELLED" })).toBe("CANCELLED");
+  });
+
   it.each<[string, StatusFacts, string]>([
     ["draft", base, "SUBMIT"],
     ["submitted", { ...base, requisitionStatus: "SUBMITTED" }, "WAIT_FOR_APPROVAL"],

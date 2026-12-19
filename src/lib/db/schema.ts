@@ -18,6 +18,7 @@ export const requisitionStatus = pgEnum("requisition_status", [
   "APPROVED",
   "REJECTED",
   "ORDERED",
+  "CANCELLED",
 ]);
 
 export const poStatus = pgEnum("po_status", ["OPEN", "CLOSED", "CANCELLED"]);
@@ -153,6 +154,7 @@ export const approvals = pgTable("approvals", {
   decision: text("decision"),
   comment: text("comment"),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
+  supersededAt: timestamp("superseded_at", { withTimezone: true }),
 });
 
 export const purchaseOrders = pgTable(

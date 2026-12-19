@@ -134,9 +134,9 @@ export async function getRequisition(id: string) {
   ).rows as Row[];
   const approvals = (
     await db.execute(sql`
-      SELECT a.id, a.sequence, a.approver_role, a.decision, a.comment, a.decided_at, u.name AS decider
+      SELECT a.id, a.sequence, a.approver_role, a.decision, a.comment, a.decided_at, a.superseded_at, u.name AS decider
       FROM approvals a LEFT JOIN users u ON u.id = a.decided_by_user_id
-      WHERE a.requisition_id = ${id} ORDER BY a.sequence`)
+      WHERE a.requisition_id = ${id} ORDER BY a.superseded_at NULLS LAST, a.sequence`)
   ).rows as Row[];
   const [po] = (
     await db.execute(sql`
@@ -171,6 +171,7 @@ export async function getRequisition(id: string) {
       comment: a.comment,
       decidedAt: a.decided_at,
       decidedBy: a.decider,
+      supersededAt: a.superseded_at ?? null,
     })),
     purchaseOrderId: po?.id ?? null,
   };
