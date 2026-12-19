@@ -255,6 +255,34 @@ describe("invoice rule sets", () => {
     expect(changed.map((c) => c.ruleKey).sort()).toEqual(["uk.due_date", "uk.issue_date"]);
   });
 
+  it("a version number is never reused across sets", async () => {
+    const a = await actors();
+    const first = await applyRuleTemplate("uk", { replace: false }, a.admin);
+    await editRule("uk.due_date", { version: first.version, level: "BLOCK" }, a.admin);
+    const old = await editRule("uk.issue_date", { version: 2, level: "BLOCK" }, a.admin);
+    expect(old.version).toBe(3);
+    const second = await applyRuleTemplate("eu", { replace: true }, a.admin);
+    expect(second.version).toBe(4);
+    const ruleKey = second.rules.find((r) => r.level !== "OFF")!.key;
+    expect(await code(editRule(ruleKey, { version: old.version, level: "WARN" }, a.admin))).toBe("INVALID_STATE");
+    expect((await editRule(ruleKey, { version: second.version, level: "WARN" }, a.admin)).version).toBe(5);
+  });
+
+  it("reset of all rules brings back a removed rule and names it in added", async () => {
+    const a = await actors();
+    const set = await applyRuleTemplate("uk", { replace: false }, a.admin);
+    await db.update(invoiceRuleSets).set({ rules: set.rules.filter((r) => r.key !== "uk.due_date"), templateVersion: 0, templateAsOf: "2020-01-01" }).where(eq(invoiceRuleSets.id, set.id));
+    const back = await resetRuleSet({ version: 1 }, a.admin);
+    expect(back.rules.some((r) => r.key === "uk.due_date")).toBe(true);
+    expect(back.templateVersion).toBe(INVOICE_RULE_TEMPLATES.uk.version);
+    expect(back.templateAsOf).toBe(INVOICE_RULE_TEMPLATES.uk.asOf);
+    const ev = (await audits(set.id)).find((e) => e.action === "SET_RESET")!;
+    const p = ev.payload as { changed: unknown[]; added: string[]; removed: string[] };
+    expect(p.added).toEqual(["uk.due_date"]);
+    expect(p.removed).toEqual([]);
+    expect(p.changed).toEqual([]);
+  });
+
   it("turn off leaves no active set and keeps the row", async () => {
     const a = await actors();
     const set = await applyRuleTemplate("uk", { replace: false }, a.admin);

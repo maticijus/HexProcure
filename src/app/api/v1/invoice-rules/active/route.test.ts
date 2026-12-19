@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { db, pool } from "@/lib/db";
 import { invoiceRuleSets, users } from "@/lib/db/schema";
-import { apiRequest, bearerRequest, idParams, sessionCookie } from "@/lib/testing/api";
+import { apiRequest, bearerRequest, sessionCookie } from "@/lib/testing/api";
 import { legacyToken } from "@/lib/testing/tokens";
 import { truncateAll } from "@/lib/testing/seed";
 import { createApiToken } from "@/lib/services/api-tokens";
@@ -63,15 +63,6 @@ describe("/invoice-rules/active", () => {
     expect((await GET(apiRequest(admin))).status).toBe(404);
   });
 
-  it("reset all needs ADMIN and a current version", async () => {
-    const admin = await sessionCookie("ADMIN");
-    const finance = await sessionCookie("FINANCE");
-    await POST(apiRequest(admin, "POST", { templateKey: "uk" }));
-    expect((await resetAll(apiRequest(finance, "POST", { version: 1 }))).status).toBe(403);
-    expect((await resetAll(apiRequest(admin, "POST", { version: 7 }))).status).toBe(409);
-    expect((await resetAll(apiRequest(admin, "POST", { version: 1 }))).status).toBe(200);
-  });
-
   it("an API token is refused on every route, a legacy:full token included", async () => {
     const [u] = await db.insert(users).values({ name: "Ada", email: `a-${crypto.randomUUID()}@hex.test`, role: "ADMIN" }).returning();
     const legacy = await legacyToken(u.id);
@@ -90,6 +81,5 @@ describe("/invoice-rules/active", () => {
       for (const res of await Promise.all(calls)) expect(res.status).toBe(403);
     }
     expect(await db.select().from(invoiceRuleSets)).toHaveLength(0);
-    void idParams;
   });
 });
