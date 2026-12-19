@@ -1,0 +1,31 @@
+import type { Messages } from "../../index";
+
+export const invoiceRules: Messages = {
+  "invoice_rules.disclaimer":
+    "These templates are a starting point, not tax or legal advice. The EU template takes its legal rules from the VAT Directive only and leaves out the national rules of the member states. Check every rule with your tax advisor before you rely on it.",
+  "invoice_rules.level.OFF": "Off",
+  "invoice_rules.level.WARN": "Warn",
+  "invoice_rules.level.BLOCK": "Block approval",
+  "invoice_rules.source.LAW": "Law",
+  "invoice_rules.source.GUIDANCE": "Guidance",
+  "invoice_rules.source.PRACTICE": "Practice",
+  "invoice_rules.outcome.PASS": "Passes",
+  "invoice_rules.outcome.FAIL": "Fails",
+  "invoice_rules.outcome.NOT_CONFIGURED": "Not set up",
+  "invoice_rules.outcome.NOT_APPLICABLE": "Does not apply",
+  "invoice_rules.outcome.NOT_CHECKED": "Not checked, the app does not hold this field yet",
+  "invoice_rules.field.invoice.issueDate": "Invoice issue date",
+  "invoice_rules.field.invoice.dueDate": "Invoice due date",
+  "invoice_rules.field.invoice.number": "Invoice number",
+  "invoice_rules.field.invoice.currency": "Invoice currency",
+  "invoice_rules.field.invoice.statedTaxMinor": "Stated tax total",
+  "invoice_rules.field.line.description": "Line description",
+  "invoice_rules.field.line.quantity": "Line quantity",
+  "invoice_rules.field.line.unitPriceMinor": "Line unit price",
+  "invoice_rules.field.line.taxRateBps": "Line tax rate",
+  "invoice_rules.field.invoice.supplyDate": "Invoice supply date",
+  "invoice_rules.field.supplier.taxId": "Supplier tax number",
+  "invoice_rules.field.supplier.legalName": "Supplier legal name",
+  "invoice_rules.field.supplier.address": "Supplier address",
+  "invoice_rules.field.supplier.country": "Supplier country",
+};

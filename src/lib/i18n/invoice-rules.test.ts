@@ -21,8 +21,8 @@ describe("invoice rules catalog", () => {
       ...Object.keys(FACT_FIELDS).map((f) => `invoice_rules.field.${f}`),
     ];
     for (const k of keys) {
-      expect(en[k as keyof typeof en], k).toBeTruthy();
-      expect(locales.pirate.messages[k], k).toBeTruthy();
+      expect((en as Record<string, string>)[k], k).toBeTruthy();
+      expect((locales.pirate.messages as Record<string, string>)[k], k).toBeTruthy();
     }
   });
 });

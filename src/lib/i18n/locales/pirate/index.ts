@@ -12,6 +12,7 @@ import { contracts } from "./contracts";
 import { dashboard } from "./dashboard";
 import { enums } from "./enums";
 import { invoices } from "./invoices";
+import { invoiceRules } from "./invoice-rules";
 import { login } from "./login";
 import { nav } from "./nav";
 import { poDocument } from "./po-document";
@@ -36,6 +37,7 @@ export const pirate = definePack("en-x-pirate", {
   ...dashboard,
   ...enums,
   ...invoices,
+  ...invoiceRules,
   ...login,
   ...nav,
   ...poDocument,

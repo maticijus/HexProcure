@@ -11,6 +11,7 @@ import { contracts } from "./en/contracts";
 import { dashboard } from "./en/dashboard";
 import { enums } from "./en/enums";
 import { invoices } from "./en/invoices";
+import { invoiceRules } from "./en/invoice-rules";
 import { login } from "./en/login";
 import { nav } from "./en/nav";
 import { poDocument } from "./en/po-document";
@@ -36,6 +37,7 @@ export const en = {
   ...dashboard,
   ...enums,
   ...invoices,
+  ...invoiceRules,
   ...login,
   ...nav,
   ...poDocument,
