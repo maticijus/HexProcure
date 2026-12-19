@@ -6,6 +6,7 @@ import type { MatchException } from "@/domain/matching";
 import { formatBps } from "@/domain/invoice-tax";
 import { invoiceActions, type InvoiceStatusValue } from "@/domain/invoice-approval";
 import { InvoiceActions } from "@/components/InvoiceActions";
+import { CreditNoteVoid } from "@/components/CreditNoteVoid";
 import { InvoicePayment } from "./InvoicePayment";
 import { db } from "@/lib/db";
 import { formatDate, formatDateValue, formatMoney } from "@/lib/format";
@@ -203,6 +204,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           </table>
         </Card>
       )}
+      <CreditNoteVoid invoiceId={id} facts={{ kind: invoice.kind as "INVOICE" | "CREDIT_NOTE", status: invoice.status as InvoiceStatusValue, approvedById: invoice.approvedBy?.id ?? null }} viewer={{ id: user.id, role: user.role }} />
       <InvoiceActions invoiceId={id} actions={actions} />
     </div>
   );

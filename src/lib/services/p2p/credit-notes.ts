@@ -1,14 +1,18 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { integrationEvents, invoiceLines, invoices } from "@/lib/db/schema";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { budgetReservations, budgets, costCenters, integrationEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, poLines, receiptLines, users } from "@/lib/db/schema";
 import { billedPerPoLine, checkCreditNote, type CreditNoteContext } from "@/domain/credit-note";
-import { MAX_MINOR_AMOUNT } from "@/domain/money";
+import { voidCapacityProblems, voidRefusal, type VoidCapacityLine } from "@/domain/credit-note-void";
+import { guard as budgetGuard } from "@/domain/budget";
+import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
 import { type PaymentTerms } from "@/domain/dates";
-import { DomainError, loadConsumed, loadNetLines, returnBudget, type Tx } from "./shared";
+import { assertSession, audit, DomainError, loadConsumed, loadNetLines, returnBudget, type Tx } from "./shared";
 import {
   approvedTotals,
   claimMatched,
   COMMITTED_INVOICE_STATUSES,
   insertInvoiceWithLines,
+  loadPriorInvoicedByPoLine,
   matchRefusal,
   recordMatch,
   type BilledLine,
@@ -142,4 +146,141 @@ export async function approveCreditNote(tx: Tx, note: Invoice, actorUserId: stri
     },
   });
   return { status: "APPROVED" as const };
+}
+
+const VOID_SESSION_ONLY = "A credit note can only be voided in a signed-in session, not with an API token";
+
+function voidReason(input: { reason?: unknown } | null | undefined) {
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (reason.length < 1 || reason.length > 500) throw new DomainError("VALIDATION", "reason must be 1 to 500 characters");
+  return reason;
+}
+
+/** The order lines the note touches, each with what is invoiced without the note and the caps of matching.ts. */
+async function loadVoidCapacity(tx: Tx, note: Invoice, orderId: string) {
+  const touched = await tx.select({ poLineId: invoiceLines.poLineId }).from(invoiceLines).where(eq(invoiceLines.invoiceId, note.id));
+  const ids = [...new Set(touched.flatMap((l) => (l.poLineId ? [l.poLineId] : [])))];
+  if (ids.length === 0) return { lines: [] as VoidCapacityLine[], names: new Map<string, string>() };
+  const rows = await tx.select().from(poLines).where(and(inArray(poLines.id, ids), eq(poLines.purchaseOrderId, orderId)));
+  const prior = await loadPriorInvoicedByPoLine(tx, { id: note.id, purchaseOrderId: orderId }, rows);
+  const received = await tx
+    .select({ poLineId: receiptLines.poLineId, qty: receiptLines.quantityReceived })
+    .from(receiptLines)
+    .where(inArray(receiptLines.poLineId, ids));
+  const receivedQty = new Map<string, number>();
+  for (const r of received) receivedQty.set(r.poLineId, (receivedQty.get(r.poLineId) ?? 0) + r.qty);
+  const lines = rows.map((p): VoidCapacityLine => {
+    // addReceipt records service acceptance as a receipt line, so any receipt accepts the whole line.
+    const orderedAmount = p.quantityOrdered * p.unitPriceMinor;
+    if (p.kind === "SERVICE") {
+      return { poLineId: p.id, kind: "SERVICE", invoiced: prior.amountByPoLine[p.id] ?? 0, ordered: orderedAmount, limit: receivedQty.has(p.id) ? orderedAmount : 0 };
+    }
+    return { poLineId: p.id, kind: "GOODS", invoiced: prior.qtyByPoLine[p.id] ?? 0, ordered: p.quantityOrdered, limit: receivedQty.get(p.id) ?? 0 };
+  });
+  return { lines, names: new Map(rows.map((p) => [p.id, p.description])) };
+}
+
+/** Taking the returned amount again must fit the budget the note's own rows sit on (archived or not), locked
+ *  in ascending cost center id as consumeBudget does. A budget in another currency is refused, not guarded. */
+async function assertBudgetTakesBack(tx: Tx, note: Invoice, credited: Invoice) {
+  const own = await tx
+    .select({
+      budgetId: budgetReservations.budgetId,
+      amountMinor: budgetReservations.amountMinor,
+      costCenterId: budgets.costCenterId,
+      yearMonth: budgets.yearMonth,
+      currency: budgets.currency,
+    })
+    .from(budgetReservations)
+    .innerJoin(budgets, eq(budgetReservations.budgetId, budgets.id))
+    .where(eq(budgetReservations.invoiceId, note.id))
+    .orderBy(budgets.costCenterId);
+  for (const r of own) {
+    const [{ name }] = await tx.select({ name: costCenters.name }).from(costCenters).where(eq(costCenters.id, r.costCenterId));
+    if (r.currency !== credited.currency) {
+      throw new DomainError("INVALID_STATE", `The budget for ${name} is in ${r.currency}, the invoice is in ${credited.currency}`);
+    }
+    await tx.execute(sql`SELECT id FROM budgets WHERE id = ${r.budgetId} FOR UPDATE`);
+    const reservations = await tx.select().from(budgetReservations).where(eq(budgetReservations.budgetId, r.budgetId));
+    const [{ budgetedMinor }] = await tx.select({ budgetedMinor: budgets.budgetedMinor }).from(budgets).where(eq(budgets.id, r.budgetId));
+    const state = {
+      entries: new Map([[`${r.costCenterId}::${r.yearMonth}`, { budgetedMinor, currency: r.currency, reservations: new Map(reservations.map((x) => [x.id, x.amountMinor])) }]]),
+    };
+    const result = budgetGuard(state, r.costCenterId, r.yearMonth, Money.of(-r.amountMinor, r.currency));
+    if (result.status === "exceeded") {
+      throw new DomainError("BUDGET_EXCEEDED", `Budget exceeded for ${name}: available ${result.availableMinor}`, {
+        availableMinor: result.availableMinor,
+        costCenterId: r.costCenterId,
+        costCenter: name,
+      });
+    }
+  }
+}
+
+/** FINANCE or ADMIN, not the approver. Lock order as matchCreditNote and approveCreditNote: note, credited invoice, order. */
+export async function voidCreditNote(noteId: string, input: { reason?: unknown } | null, actorUserId: string) {
+  assertSession(VOID_SESSION_ONLY);
+  const reason = voidReason(input);
+  return db.transaction(async (tx) => {
+    const [note] = await tx.select().from(invoices).where(eq(invoices.id, noteId)).for("update");
+    if (!note) throw new DomainError("NOT_FOUND", "Credit note not found");
+    const [actor] = await tx.select({ role: users.role }).from(users).where(eq(users.id, actorUserId));
+    const refusal = voidRefusal({ kind: note.kind, status: note.status, approvedById: note.approvedByUserId }, { id: actorUserId, role: actor?.role ?? "" });
+    if (refusal === "WRONG_ROLE") throw new DomainError("FORBIDDEN", "Requires FINANCE or ADMIN role");
+    if (refusal === "APPROVER") throw new DomainError("FORBIDDEN", "A credit note is voided by a second person, not by the one who approved it");
+    if (refusal === "NOT_A_CREDIT_NOTE") throw new DomainError("INVALID_STATE", "Only a credit note can be voided");
+    if (refusal === "NOT_APPROVED") throw new DomainError("INVALID_STATE", "Only an approved credit note can be voided");
+
+    const [credited] = await tx.select().from(invoices).where(eq(invoices.id, note.creditedInvoiceId!)).for("update");
+    if (note.purchaseOrderId) {
+      await tx.execute(sql`SELECT id FROM purchase_orders WHERE id = ${note.purchaseOrderId} FOR UPDATE`);
+    }
+    const [live] = await tx
+      .select({ id: paymentFileItems.id })
+      .from(paymentFileItems)
+      .innerJoin(paymentFiles, eq(paymentFileItems.paymentFileId, paymentFiles.id))
+      .where(and(eq(paymentFileItems.invoiceId, credited.id), isNull(paymentFileItems.releasedAt), isNull(paymentFiles.cancelledAt)))
+      .limit(1);
+    if (live || credited.paymentStatus === "SCHEDULED") {
+      throw new DomainError("INVALID_STATE", "Release the invoice from its payment file first");
+    }
+
+    if (credited.purchaseOrderId) {
+      const { lines, names } = await loadVoidCapacity(tx, note, credited.purchaseOrderId);
+      const problems = voidCapacityProblems(lines);
+      if (problems.length > 0) {
+        const named = problems.map((p) => `${names.get(p.poLineId) ?? p.poLineId} (invoiced ${p.invoiced}, allowed ${p.allowed})`).join(", ");
+        throw new DomainError("INVALID_STATE", `The order quantity this credit note freed has been invoiced again: ${named}`, { problems });
+      }
+    } else {
+      await assertBudgetTakesBack(tx, note, credited);
+    }
+
+    const closed = await tx
+      .update(invoices)
+      .set({ status: "VOIDED", closedAt: new Date(), closedByUserId: actorUserId, closeReason: reason })
+      .where(and(eq(invoices.id, note.id), eq(invoices.status, "APPROVED")))
+      .returning({ id: invoices.id });
+    if (closed.length === 0) throw new DomainError("INVALID_STATE", "Only an approved credit note can be voided");
+    await tx.delete(budgetReservations).where(eq(budgetReservations.invoiceId, note.id));
+    await audit(tx, "invoice", note.id, "VOIDED", actorUserId, {
+      from: "APPROVED",
+      to: "VOIDED",
+      reason,
+      creditedInvoiceId: credited.id,
+      ...(note.approvedByUserId === null ? { approverUnknown: true } : {}),
+      ...(credited.paymentStatus === "PAID" ? { creditedInvoicePaid: true } : {}),
+    });
+    await tx.insert(integrationEvents).values({
+      eventType: "CREDIT_NOTE_VOIDED",
+      payload: {
+        creditNoteId: note.id,
+        creditNoteNumber: note.number,
+        creditedInvoiceId: credited.id,
+        creditedInvoiceNumber: credited.number,
+        ...(await approvedTotals(tx, note)),
+      },
+    });
+    return { status: "VOIDED" as const };
+  });
 }
