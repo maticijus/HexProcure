@@ -28,9 +28,14 @@ test("fiona enters an invoice without a purchase order, approves it and reads AP
   await expect(page.getByRole("cell", { name: "Marketing" })).toBeVisible();
 
   // EUR 800 is above the MANAGER band, so FINANCE holds the only step.
+  // Fiona entered it, so Ada approves it.
+  const invoiceUrl = page.url();
+  await page.context().clearCookies();
+  await login(page, "ada@hexprocure.dev");
+  await page.goto(invoiceUrl);
   await page.getByRole("button", { name: "Approve invoice" }).click();
   await expect(page.getByTestId("status")).toHaveText("APPROVED");
-  await expect(page.getByRole("cell", { name: "Fiona Finance" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Ada Admin" })).toBeVisible();
 
   const reserved = await dbQuery<{ name: string; amount_minor: number }>(
     `SELECT cc.name, r.amount_minor FROM budget_reservations r
