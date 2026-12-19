@@ -312,7 +312,7 @@ describe("reading an invoice without a purchase order", () => {
       ["Cleaning", other.id, "Facilities", 2_000],
     ]);
     expect(detail.approvalSteps).toEqual([
-      { sequence: 0, role: "FINANCE", decidedBy: "Finance Fiona", decidedById: expect.any(String), decidedAt: expect.anything() },
+      { sequence: 0, role: "FINANCE", decidedBy: "Ada Admin", decidedById: expect.any(String), decidedAt: expect.anything() },
     ]);
     const [listed] = await listInvoices(parseListQuery("http://x/i", "invoice"));
     expect(listed).toMatchObject({ currency: "EUR", purchaseOrderId: null, totalMinor: 82_000, grossMinor: 90_200 });
