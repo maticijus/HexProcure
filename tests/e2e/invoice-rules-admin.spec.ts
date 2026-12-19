@@ -32,12 +32,12 @@ test("admin applies the UK template, edits a rule, sees the template value, rese
 
   // A rule that needs a field the app does not hold: the options above its highest level are disabled.
   const inert = page.getByTestId("rule-uk.time_of_supply");
-  await expect(inert.getByLabel("Level").locator('option[value="WARN"]')).toBeDisabled();
-  await expect(inert.getByLabel("Level").locator('option[value="BLOCK"]')).toBeDisabled();
+  await expect(inert.getByLabel("Level").locator('option[value="WARN"]')).toHaveJSProperty("disabled", true);
+  await expect(inert.getByLabel("Level").locator('option[value="BLOCK"]')).toHaveJSProperty("disabled", true);
   // A field that cannot be corrected after the invoice is saved: WARN at most.
   const warnOnly = page.getByTestId("rule-uk.unit_price");
-  await expect(warnOnly.getByLabel("Level").locator('option[value="BLOCK"]')).toBeDisabled();
-  await expect(warnOnly.getByLabel("Level").locator('option[value="WARN"]')).toBeEnabled();
+  await expect(warnOnly.getByLabel("Level").locator('option[value="BLOCK"]')).toHaveJSProperty("disabled", true);
+  await expect(warnOnly.getByLabel("Level").locator('option[value="WARN"]')).toHaveJSProperty("disabled", false);
 
   await row.getByRole("button", { name: "Reset" }).click();
   await expect(row).not.toContainText("Changed");

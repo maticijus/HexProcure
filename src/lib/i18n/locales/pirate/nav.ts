@@ -20,4 +20,5 @@ export const nav: Messages = {
   "nav.users": "The Crew",
   "nav.contracts": "Ship's Articles",
   "nav.audit_log": "Ship's Log",
+  "nav.invoice_rules": "Invoice rules",
 };
