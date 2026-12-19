@@ -5,7 +5,7 @@ import { resolveCategory } from "./categories.js";
 import { loadOptions, type MissingField, notCreated, resolveField } from "./resolve.js";
 import { currencyCode, idempotencyKey, MAX_PG_INT, ok, registerRead, registerWrite, requestId, uuid } from "./shared.js";
 
-const CONTRACT_STATUS = ["DRAFT", "ACTIVE", "EXPIRING", "EXPIRED", "TERMINATED"] as const;
+export const CONTRACT_STATUS = ["DRAFT", "ACTIVE", "EXPIRING", "EXPIRED", "TERMINATED"] as const;
 const CONTRACT_TYPE = ["MSA", "SUPPLY", "SERVICE", "LICENCE", "LEASE", "NDA", "OTHER"] as const;
 const text = (max: number) => z.string().trim().min(1).max(max);
 
