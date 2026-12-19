@@ -40,16 +40,17 @@ const isLetters = (s: string) => s !== "" && [...s].every((c) => c >= "A" && c <
 /** Literal comparison only: a prefix is text, never a pattern. */
 const format: Check = (fields, params, facts) => {
   const fmt = params.idFormat;
-  if (!fmt || (!fmt.prefixes && fmt.prefixLetters === undefined && fmt.digits === undefined)) return NC;
+  const prefixes = fmt?.prefixes?.length ? fmt.prefixes : undefined;
+  if (!fmt || (!prefixes && fmt.prefixLetters === undefined && fmt.digits === undefined)) return NC;
   const raw = invoiceValue(facts, fields[0]);
   if (!isSet(raw)) return NA;
   const value = String(raw).toUpperCase().replace(IGNORED, "");
   const restOk = (rest: string) => (fmt.digits === undefined ? true : rest.length === fmt.digits && isDigits(rest));
-  const byPrefix = (fmt.prefixes ?? (fmt.prefixLetters === undefined ? [""] : [])).some(
+  const byPrefix = (prefixes ?? (fmt.prefixLetters === undefined ? [""] : [])).some(
     (p) => value.startsWith(p) && restOk(value.slice(p.length)),
   );
   const n = fmt.prefixLetters;
-  const byLetters = n !== undefined && isLetters(value.slice(0, n)) && restOk(value.slice(n));
+  const byLetters = n !== undefined && value.length >= n && isLetters(value.slice(0, n)) && restOk(value.slice(n));
   return pass(byPrefix || byLetters);
 };
 
@@ -63,16 +64,22 @@ const taxMatchesLines: Check = (_f, params, facts) => {
   return pass(Math.abs(s.differenceMinor) <= (params.toleranceMinor ?? 0));
 };
 
+/** NaN unless the text is an existing calendar day written YYYY-MM-DD. */
 function dayNumber(iso: string): number {
   const [y, m, d] = iso.split("-").map(Number);
-  return Date.UTC(y, m - 1, d) / 86_400_000;
+  const ms = Date.UTC(y, m - 1, d);
+  const plain = iso.length === 10 && new Date(ms).toISOString().slice(0, 10) === iso;
+  return plain ? ms / 86_400_000 : NaN;
 }
 
 const issueDateWindow: Check = (_f, params, facts) => {
   const { maxAgeDays, maxFutureDays } = params;
   if (maxAgeDays === undefined && maxFutureDays === undefined) return NC;
-  if (!facts.issueDate) return NA;
-  const age = dayNumber(facts.today) - dayNumber(facts.issueDate);
+  const today = dayNumber(facts.today);
+  if (Number.isNaN(today)) throw new Error(`today must be a YYYY-MM-DD date, got "${facts.today}"`);
+  const issued = facts.issueDate ? dayNumber(facts.issueDate) : NaN;
+  if (Number.isNaN(issued)) return NA;
+  const age = today - issued;
   const tooOld = maxAgeDays !== undefined && age > maxAgeDays;
   const tooNew = maxFutureDays !== undefined && -age > maxFutureDays;
   return pass(!tooOld && !tooNew);
