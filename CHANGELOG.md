@@ -5,6 +5,43 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 ## [Unreleased]
 
+Closes the invoice without an order, the credit note, the requisition and the
+payment file in the ways the Known gaps of the last release listed. Apply migrations `0029`
+and `0030` with `scripts/migrate.mjs` (see `docs/deployment.md`).
+
+### Added
+
+- **Reject an invoice**: `POST /api/v1/invoices/:id/reject` with a `reason` (1 to 500 characters). An invoice without an order is rejected from `MATCHED` by the role of its current approval step or an ADMIN; a credit note is rejected from `PENDING`, `MATCHED` or `EXCEPTION` by FINANCE or ADMIN. An invoice with an order cannot be rejected. Session only; every API token is refused. Audited as `REJECTED`.
+- **Void a credit note**: `POST /api/v1/invoices/:id/void` with a `reason`, for an `APPROVED` credit note, by FINANCE or ADMIN and not by the user recorded as its approver. The note stops counting for the credit cap, order quantities, `creditedMinor`, aging and analytics, and the budget rows it wrote are deleted. Refused while the credited invoice is `SCHEDULED` or in a live payment file, when the freed order quantity was invoiced again, and (without an order) when the returned budget was spent. Session only. Audited as `VOIDED`. The invoice page has a "Void credit note" button.
+- **Second approver on an invoice without an order**: the person who entered the invoice cannot approve it, and no person decides two steps of one invoice. An ADMIN is bound by both rules. The refusal is 403 and names the role when no other active user holds it.
+- **Who entered and who approved**: `enteredBy`, `approvedBy`, `closedAt`, `closedBy` and `closeReason` on `GET /api/v1/invoices/:id`, and `decidedById` on each approval step. The invoice page shows them.
+- **Requisition lifecycle**: `PATCH /api/v1/requisitions/:id` (the requester edits a `DRAFT` or `REJECTED` requisition, which becomes `DRAFT`), `POST /api/v1/requisitions/:id/withdraw` (the requester, from `SUBMITTED` to `DRAFT`) and `POST /api/v1/requisitions/:id/cancel` (a draft by its requester or an ADMIN, any other open requisition by an ADMIN while no purchase order is live). Session only. A new submit starts a new approval round from step one; earlier rows get `supersededAt` and show as "earlier round". A requisition with any earlier approval row is never auto-approved by an agent token. The edit page is `/requisitions/:id/edit`.
+- **Payment file "sent" mark**: `POST /api/v1/payment-files/:id/sent` (FINANCE or ADMIN, no undo). A file marked as sent cannot be cancelled. `GET /api/v1/payment-files` adds `sentAt` and `liveItemCount`; the detail adds `sentByUserId` and, per item, `id`, `releasedByUserId` and `releaseReason`. The app does not know what the bank did with a file.
+- **Release one invoice from a payment file**: `POST /api/v1/payment-files/:id/items/:itemId/release` with a `reason`, only from a file marked as sent. The invoice goes back to `UNPAID` and can be exported again; the file, its bytes and its totals stay as they were.
+- `openNetMinor`, `openGrossMinor` and `openTaxKnown` on `GET /api/v1/invoices/:id`. `openMinor` is the net figure and equals `openNetMinor`; none of them subtracts payments.
+- Migrations `0029_invoice_close` and `0030_requisition_lifecycle`.
+- Webhook event `CREDIT_NOTE_VOIDED`.
+
+### Changed
+
+For integrators:
+
+- Invoice status has two new values, `REJECTED` and `VOIDED`. Both are final. List filters accept them, and a client with a closed list of invoice statuses must add them.
+- Requisition status has a new value, `CANCELLED`, and the next action of `GET /api/v1/requisitions/:id/status` has a new value, `CANCELLED`. A rejected or voided invoice no longer holds a request and does not count as an invoice for the next action.
+- The integration event `CREDIT_NOTE_VOIDED` is new. The webhook connector handles it; the CSV connector writes no row for it, and QuickBooks gets neither the note nor the void. An install with no webhook leaves it `PENDING`.
+- The person who entered an invoice without an order can no longer approve it, and no person decides two steps of one invoice. Installs, seeds and scripts that approved as the person who entered the invoice must approve as another user.
+- A document with a `REJECTED` or `VOIDED` status no longer takes part in the unique index on supplier and number: the number can be entered again, so two rows of one supplier can show one number, one of them closed.
+- A file marked as sent can no longer be cancelled (409 `PAYMENT_FILE_SENT`).
+- The MCP server was not changed: its status filters do not name the new values, `get_request_status` answers `UNKNOWN` for the next action `CANCELLED`, and its hint for `REJECTED` still says not to resubmit.
+- Invoice detail labels: "Open (net)" on the invoice page and "Open amount (gross)" on the payments page.
+- The confirm text of a payment file cancel tells the user to mark the file as sent instead if it was already sent.
+
+### Fixed
+
+- `GET /api/v1/analytics/aging` answers JSON with `cache-control: no-store`, as the CSV answer did.
+- The line note of an XML import or an extracted invoice says that a goods line is set to quantity 0 and a service line to amount 0.
+- A payment file export fails and rolls back when a locked invoice was not loaded, and a stored file that could not be deleted after a failed export is logged by its key.
+
 ## [0.3.0] - 2026-12-18
 
 The payment side of the loop: invoices without a purchase order, tax on invoice

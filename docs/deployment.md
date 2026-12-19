@@ -119,9 +119,19 @@ Migration 0028 also sets `lock_timeout` to 5 seconds:
 
 - `0028_payment_files` adds the enum value `SCHEDULED` to `invoice_payment_status`, creates the tables `supplier_bank_details`, `payment_files` and `payment_file_items` (empty) with foreign keys to `users`, `suppliers` and `invoices`, and a unique index on live payment file items per invoice. Apply it with `scripts/migrate.mjs` like the others.
 
-The releases with the XML e-invoice import and the aging report add no database migration. An install that has not run `0026`, `0027` and `0028` still has those three pending: run them in order, with the app stopped for `0026`.
+Migration 0029 sets `lock_timeout` to 5 seconds, and the script sends the file as one query, so the locks it takes are held to its end. Run it in a quiet window on a large `invoices` table. Apply it with `scripts/migrate.mjs` like the others:
 
-**Payment files.** A payment file is written to the same store as uploads: `DATA_DIR`, or the bucket when `S3_BUCKET` is set. It is listed in `payment_files.storage_key`, not in `attachments`. The app does not delete a payment file once the export has committed, not even when the file is cancelled, so back it up with the uploads (§8). The schema test `src/lib/payments/pain001-xsd.test.ts` needs `xmllint` (package `libxml2-utils`) on the machine that runs the tests; the CI job installs it. The file has not been sent to a bank.
+- `0029_invoice_close` adds the enum values `REJECTED` and `VOIDED` to `invoice_status`; five nullable columns to `invoices` (`created_by_user_id`, `approved_by_user_id`, `closed_by_user_id`, `closed_at`, `close_reason`); two to `payment_file_items` (`released_by_user_id`, `release_reason`); two to `payment_files` (`sent_at`, `sent_by_user_id`); five foreign keys to `users`; and four CHECK constraints (`invoices_closed_check`, `payment_files_sent_pair`, `payment_files_cancelled_pair`, `payment_files_sent_not_cancelled`). The CHECKs compare `status::text`, because a new enum value cannot be used in the file that adds it.
+- It drops the unique index `invoice_supplier_number_uq` and creates it again as a partial index over supplier and number where `closed_at IS NULL`: a rejected or voided document gives its number back.
+- Two `UPDATE` statements fill the new people columns from the audit log: `created_by_user_id` from the first audit row `CREATED` of the invoice, and `approved_by_user_id` from the last audit row `APPROVED` of an `APPROVED` invoice. A row with no such audit row (written straight into the table) keeps the column empty; the person rules then skip the rule that needs the missing fact, and the audit row of the approval or void says `enteredByUnknown` or `approverUnknown`.
+
+Migration 0030 also sets `lock_timeout` to 5 seconds:
+
+- `0030_requisition_lifecycle` adds the enum value `CANCELLED` to `requisition_status` and the nullable column `approvals.superseded_at`. Apply it with `scripts/migrate.mjs`, after 0029.
+
+The releases with the XML e-invoice import and the aging report add no database migration. An install that has not run `0026` to `0030` still has them pending: run them in order, with the app stopped for `0026`.
+
+**Payment files.** A payment file is written to the same store as uploads: `DATA_DIR`, or the bucket when `S3_BUCKET` is set. It is listed in `payment_files.storage_key`, not in `attachments`. The app does not delete a payment file once the export has committed, not even when the file is cancelled, so back it up with the uploads (§8). The schema test `src/lib/payments/pain001-xsd.test.ts` needs `xmllint` (package `libxml2-utils`) on the machine that runs the tests; the CI job installs it. The file has not been sent to a bank. The "sent" mark is set by a person and has no undo; it stops a cancel of the file, and the app does not know what the bank did with a file.
 
 ### 3.3 First login & first admin
 
@@ -192,10 +202,13 @@ Assigned via `users.role`. Rows marked "any user" are not role-checked by the AP
 | Enter invoices and credit notes | – | – | ✓ | ✓ |
 | Match invoices | ✓ | ✓ | ✓ | ✓ (any user) |
 | Approve order invoices and credit notes | – | – | ✓ | ✓ |
-| Approve a step of an invoice without an order | – | steps naming MANAGER | steps naming FINANCE | any step |
+| Approve a step of an invoice without an order (not the person who entered it, not a person who decided an earlier step) | – | steps naming MANAGER | steps naming FINANCE | any step |
+| Reject an invoice without an order | – | steps naming MANAGER | steps naming FINANCE | any step |
+| Reject a credit note that is not approved; void an approved one (not its recorded approver) | – | – | ✓ | ✓ |
+| Edit, withdraw (the requester only) or cancel a requisition (a draft: the requester or ADMIN; any other: ADMIN) | own | own | own | cancel any |
 | Send PO to supplier | – | – | ✓* | ✓ (*UI shows the action to FINANCE and ADMIN only; the API accepts any authenticated user; SMTP must be configured) |
 | Aging report (a token with `analytics:read` owned by FINANCE or ADMIN also works) | – | – | ✓ | ✓ |
-| Set supplier bank details, export, download or cancel a payment file (session only) | – | – | ✓ | ✓ |
+| Set supplier bank details, export, download, cancel or mark as sent a payment file, release one invoice from a file marked as sent (session only) | – | – | ✓ | ✓ |
 | Confirm supplier bank details (not the user who changed them) | – | – | – | ✓ |
 | Dispatch integrations | – | – | ✓ | ✓ |
 | Run recurring-order generation | – | – | ✓ | ✓ |
