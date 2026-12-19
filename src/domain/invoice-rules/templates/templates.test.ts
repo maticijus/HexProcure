@@ -28,8 +28,16 @@ interface Case {
 
 /** One case per rule that the app checks today, found by the part of the key after the template key. */
 const CASES: Record<string, Case> = {
-  issue_date: { pass: facts(), fail: facts({ issueDate: null }), edges: [["blank date", facts({ issueDate: "  " }), "FAIL"]] },
-  invoice_number: { pass: facts(), fail: facts({ number: null }), edges: [["blank number", facts({ number: "   " }), "FAIL"]] },
+  issue_date: {
+    pass: facts(),
+    fail: facts({ issueDate: null }),
+    edges: [["blank date", facts({ issueDate: "  " }), "FAIL"]],
+  },
+  invoice_number: {
+    pass: facts(),
+    fail: facts({ number: null }),
+    edges: [["blank number", facts({ number: "   " }), "FAIL"]],
+  },
   line_description: {
     pass: facts(),
     fail: withLine({ description: null }),
@@ -136,7 +144,8 @@ describe.each(KEYS)("template %s", (tk) => {
   });
 
   it("every PRACTICE label starts with Practice:", () => {
-    for (const r of tpl.rules.filter((x) => x.source.kind === "PRACTICE")) expect(r.label.startsWith("Practice:"), r.key).toBe(true);
+    for (const r of tpl.rules.filter((x) => x.source.kind === "PRACTICE"))
+      expect(r.label.startsWith("Practice:"), r.key).toBe(true);
   });
 
   it("every rule names at least one field and has a label", () => {
@@ -190,7 +199,8 @@ describe.each(KEYS)("template %s", (tk) => {
 });
 
 describe("shipped parameters", () => {
-  const find = (tk: (typeof KEYS)[number], k: string) => INVOICE_RULE_TEMPLATES[tk].rules.find((r) => r.key === `${tk}.${k}`) as Rule;
+  const find = (tk: (typeof KEYS)[number], k: string) =>
+    INVOICE_RULE_TEMPLATES[tk].rules.find((r) => r.key === `${tk}.${k}`) as Rule;
 
   it("the EU rate list and currency are empty until an ADMIN sets them", () => {
     expect(outcomeOf(find("eu", "allowed_rates"), facts())).toBe("NOT_CONFIGURED");
@@ -210,7 +220,8 @@ describe("shipped parameters", () => {
   });
 
   it("no rule carries an amount threshold", () => {
-    for (const tk of KEYS) for (const r of INVOICE_RULE_TEMPLATES[tk].rules) expect(r.params.thresholdMinor, r.key).toBeUndefined();
+    for (const tk of KEYS)
+      for (const r of INVOICE_RULE_TEMPLATES[tk].rules) expect(r.params.thresholdMinor, r.key).toBeUndefined();
   });
 });
 
