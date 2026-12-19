@@ -274,7 +274,7 @@ describe("invoice rule sets", () => {
     await db.update(invoiceRuleSets).set({ rules: set.rules.filter((r) => r.key !== "uk.due_date"), templateVersion: 0, templateAsOf: "2020-01-01" }).where(eq(invoiceRuleSets.id, set.id));
     const back = await resetRuleSet({ version: 1 }, a.admin);
     expect(back.rules.some((r) => r.key === "uk.due_date")).toBe(true);
-    expect(back.templateVersion).toBe(INVOICE_RULE_TEMPLATES.uk.version);
+    expect(back.templateVersion).toBe(Number(INVOICE_RULE_TEMPLATES.uk.version));
     expect(back.templateAsOf).toBe(INVOICE_RULE_TEMPLATES.uk.asOf);
     const ev = (await audits(set.id)).find((e) => e.action === "SET_RESET")!;
     const p = ev.payload as { changed: unknown[]; added: string[]; removed: string[] };
