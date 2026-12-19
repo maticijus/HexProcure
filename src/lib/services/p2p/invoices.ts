@@ -13,7 +13,7 @@ import { loadApprovalChain } from "./approval-chain";
 import { loadBudgetStateWithin } from "./purchase-orders";
 import { assertSession, audit, DomainError, loadNetByCostCenter, type Tx } from "./shared";
 import { createCreditNote, matchCreditNote, approveCreditNote } from "./credit-notes";
-import { approvedTotals, claimMatched, insertInvoiceWithLines, loadPriorInvoicedByPoLine, recordMatch, type CreateInvoiceInput, type Invoice, type InvoiceInputLine, type PoLineRow, type QtyByPoLine } from "./invoice-core";
+import { approvedTotals, claimMatched, insertInvoiceWithLines, loadPriorInvoicedByPoLine, matchRefusal, recordMatch, type CreateInvoiceInput, type Invoice, type InvoiceInputLine, type PoLineRow, type QtyByPoLine } from "./invoice-core";
 
 export { COMMITTED_INVOICE_STATUSES } from "./invoice-core";
 export type { CreateInvoiceInput } from "./invoice-core";
@@ -306,9 +306,8 @@ export async function matchInvoiceById(invoiceId: string, actorUserId: string) {
     if (!purchaseOrderId) {
       throw new DomainError("INVALID_STATE", "An invoice without a purchase order has nothing to match");
     }
-    if (invoice.status === "APPROVED") {
-      throw new DomainError("INVALID_STATE", "Approved invoice cannot be re-matched");
-    }
+    const refusal = matchRefusal(invoice.status);
+    if (refusal) throw new DomainError("INVALID_STATE", refusal);
 
     // PO row lock serializes matches so the prior-invoiced caps see committed sibling invoices.
     await tx.execute(sql`SELECT id FROM purchase_orders WHERE id = ${purchaseOrderId} FOR UPDATE`);
@@ -389,7 +388,7 @@ async function approveStep(tx: Tx, invoice: Invoice, actorUserId: string) {
   if (open.length > 1) return { status: "MATCHED" as const, pendingSteps: open.length - 1 };
 
   await consumeBudget(tx, invoice);
-  await tx.update(invoices).set({ status: "APPROVED" }).where(eq(invoices.id, invoice.id));
+  await tx.update(invoices).set({ status: "APPROVED", approvedByUserId: actorUserId }).where(eq(invoices.id, invoice.id));
   await audit(tx, "invoice", invoice.id, "APPROVED", actorUserId);
   await emitInvoiceApproved(tx, invoice);
   return { status: "APPROVED" as const };

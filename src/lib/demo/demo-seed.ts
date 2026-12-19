@@ -188,7 +188,7 @@ let historySeq = 0;
 const historyInvoiceNumber = (supplier: string, when: Date) =>
   `${INVOICE_PREFIX[supplier]}-${when.getUTCFullYear()}-${String(600 + ++historySeq * 37).padStart(4, "0")}`;
 
-async function seedHistory(ids: { supplier: Ids; cc: Ids }, cat: Ids, ctx: Ctx) {
+async function seedHistory(who: Who, ids: { supplier: Ids; cc: Ids }, cat: Ids, ctx: Ctx) {
   historySeq = 0;
   for (let back = 1; back <= 2; back++) {
     // Mid-month, so a backdated row never lands in the wrong month near a boundary.
@@ -203,7 +203,7 @@ async function seedHistory(ids: { supplier: Ids; cc: Ids }, cat: Ids, ctx: Ctx) 
       }).returning();
       const [inv] = await db.insert(invoices).values({
         supplierId: po.supplierId, purchaseOrderId: po.id, currency: po.currency, number: historyInvoiceNumber(row.supplier, when),
-        status: "APPROVED", createdAt: when,
+        status: "APPROVED", createdAt: when, createdByUserId: who.fiona, approvedByUserId: who.ada,
       }).returning();
       await db.insert(invoiceLines).values({ invoiceId: inv.id, poLineId: line.id, quantity: qty, unitPriceMinor: eur(row.unit) });
     }
@@ -219,6 +219,7 @@ async function seedHistory(ids: { supplier: Ids; cc: Ids }, cat: Ids, ctx: Ctx) 
     }).returning();
     const [inv] = await db.insert(invoices).values({
       supplierId: po.supplierId, purchaseOrderId: po.id, currency: po.currency, number: historyInvoiceNumber(row.supplier, when), status: "APPROVED", createdAt: when,
+      createdByUserId: who.fiona, approvedByUserId: who.ada,
     }).returning();
     await db.insert(invoiceLines).values({ invoiceId: inv.id, poLineId: line.id, quantity: row.qty[0], unitPriceMinor: eur(row.unit) });
   }
@@ -306,7 +307,7 @@ export async function runDemoSeed(opts: { password: string }): Promise<DemoSeedR
   const who = await seedUsers(ctx.password);
   const ids = await seedMasterData(who, ctx);
   const cat = await seedCategories(who, ids.supplier);
-  await seedHistory(ids, cat, ctx);
+  await seedHistory(who, ids, cat, ctx);
   await seedCoreFlow(who, ids, cat);
   await seedSourcing(who, ids, cat, ctx);
   await seedContracts(who, ids, cat, ctx);

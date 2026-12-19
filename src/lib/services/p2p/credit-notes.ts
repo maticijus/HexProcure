@@ -9,6 +9,7 @@ import {
   claimMatched,
   COMMITTED_INVOICE_STATUSES,
   insertInvoiceWithLines,
+  matchRefusal,
   recordMatch,
   type BilledLine,
   type CreateInvoiceInput,
@@ -111,7 +112,8 @@ export async function loadCreditContext(tx: Tx, creditNoteId: string, credited: 
 /** Lock order: credit note, credited invoice, purchase order. Two notes of one invoice take turns. */
 export async function matchCreditNote(tx: Tx, creditNoteId: string, actorUserId: string) {
   const [note] = await tx.select().from(invoices).where(eq(invoices.id, creditNoteId)).for("update");
-  if (note.status === "APPROVED") throw new DomainError("INVALID_STATE", "Approved invoice cannot be re-matched");
+  const refusal = matchRefusal(note.status);
+  if (refusal) throw new DomainError("INVALID_STATE", refusal);
   const [credited] = await tx.select().from(invoices).where(eq(invoices.id, note.creditedInvoiceId!)).for("update");
   if (note.purchaseOrderId) {
     await tx.execute(sql`SELECT id FROM purchase_orders WHERE id = ${note.purchaseOrderId} FOR UPDATE`);

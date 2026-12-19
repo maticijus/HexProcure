@@ -21,7 +21,7 @@ async function main() {
   const [rita] = ritaRows;
   const maxRows = await db.insert(users).values({ name: "Max Manager", email: "max@hexprocure.dev", role: "MANAGER", passwordHash: pw }).returning();
   const [max] = maxRows;
-  await db.insert(users).values({ name: "Fiona Finance", email: "fiona@hexprocure.dev", role: "FINANCE", passwordHash: pw });
+  const [fiona] = await db.insert(users).values({ name: "Fiona Finance", email: "fiona@hexprocure.dev", role: "FINANCE", passwordHash: pw }).returning();
   await db.insert(users).values({ name: "Ada Admin", email: "admin@hexprocure.dev", role: "ADMIN", passwordHash: pw });
 
   const [acme] = await db.insert(suppliers).values({ name: "Acme Office GmbH", email: "orders@acme.de" }).returning();
@@ -54,7 +54,7 @@ async function main() {
   await db.insert(poLines).values({ purchaseOrderId: po.id, description: "Standing desk", quantityOrdered: 4, unitPriceMinor: 44_900 });
 
   const [inv] = await db.insert(invoices).values({
-    supplierId: acme.id, purchaseOrderId: po.id, currency: po.currency, number: "ACME-2026-001",
+    supplierId: acme.id, purchaseOrderId: po.id, currency: po.currency, number: "ACME-2026-001", createdByUserId: fiona.id,
   }).returning();
   await db.insert(invoiceLines).values({ invoiceId: inv.id, poLineId: (await db.select().from(poLines).where(eq(poLines.purchaseOrderId, po.id)))[0].id, quantity: 4, unitPriceMinor: 44_900 });
 

@@ -9,6 +9,7 @@ export const enums: Messages = {
   "status.OPEN": "Open waters",
   "status.CLOSED": "Anchored",
   "status.CANCELLED": "Scuttled",
+  "status.VOIDED": "Struck from the log",
   "status.PENDING": "Becalmed",
   "status.MATCHED": "Shipshape",
   "status.EXCEPTION": "Foul winds",

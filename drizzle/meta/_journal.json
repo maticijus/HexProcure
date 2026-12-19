@@ -204,6 +204,13 @@
       "when": 1797603363101,
       "tag": "0028_payment_files",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797679873431,
+      "tag": "0029_invoice_close",
+      "breakpoints": true
     }
   ]
 }

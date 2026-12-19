@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
   integrationEvents,
   invoiceLines,
@@ -67,7 +67,7 @@ export async function insertInvoiceWithLines(
   try {
     const [invoice] = await tx
       .insert(invoices)
-      .values({ ...header, ...terms })
+      .values({ ...header, ...terms, createdByUserId: actorUserId })
       .returning();
     await tx.insert(invoiceLines).values(
       lines.map((l) => ({
@@ -192,14 +192,24 @@ export async function notifyInvoiceException(
   });
 }
 
+/** Why a document in this status cannot be matched, or null while it can. APPROVED, REJECTED and VOIDED are final. */
+export function matchRefusal(status: Invoice["status"]): string | null {
+  if (status === "APPROVED") return "Approved invoice cannot be re-matched";
+  if (status === "REJECTED" || status === "VOIDED") return "A rejected or voided invoice cannot be re-matched";
+  return null;
+}
+
 /** Conditional on the status: an approve that committed while this match waited for a lock stays. */
 export async function writeMatchResult(tx: Tx, invoiceId: string, status: "MATCHED" | "EXCEPTION", exceptions: MatchException[]) {
   const written = await tx
     .update(invoices)
     .set({ status, exceptions })
-    .where(and(eq(invoices.id, invoiceId), ne(invoices.status, "APPROVED")))
+    .where(and(eq(invoices.id, invoiceId), inArray(invoices.status, ["PENDING", "MATCHED", "EXCEPTION"])))
     .returning({ id: invoices.id });
-  if (written.length === 0) throw new DomainError("INVALID_STATE", "Approved invoice cannot be re-matched");
+  if (written.length === 0) {
+    const [row] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.id, invoiceId));
+    throw new DomainError("INVALID_STATE", (row && matchRefusal(row.status)) ?? "Invoice cannot be re-matched");
+  }
 }
 
 export async function recordMatch(
@@ -221,7 +231,7 @@ export type Invoice = typeof invoices.$inferSelect;
 export async function claimMatched(tx: Tx, invoiceId: string, actorUserId: string) {
   const claimed = await tx
     .update(invoices)
-    .set({ status: "APPROVED" })
+    .set({ status: "APPROVED", approvedByUserId: actorUserId })
     .where(and(eq(invoices.id, invoiceId), eq(invoices.status, "MATCHED")))
     .returning({ id: invoices.id });
   if (claimed.length === 0) {
