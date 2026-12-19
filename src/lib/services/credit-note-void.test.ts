@@ -28,6 +28,8 @@ import {
 } from "@/lib/services/p2p";
 import { voidCreditNote } from "@/lib/services/p2p/credit-notes";
 import { getInvoice, getPurchaseOrder } from "@/lib/services/reads";
+import { analyticsSummary } from "@/lib/services/analytics";
+import { accrualsReport } from "@/lib/services/accruals";
 import { loadOpenInvoices } from "@/lib/services/payables";
 import { createPaymentFile, setPaymentFileStoreForTesting } from "@/lib/services/payment-files";
 import { runWithToken } from "@/lib/services/actor-context";
@@ -257,6 +259,45 @@ describe("voiding a credit note", () => {
     expect(await auditOf(note.id, "VOIDED")).toHaveLength(0);
   });
 
+  it("a live item in a file that is not cancelled refuses the void of a PAID, not SCHEDULED, invoice", async () => {
+    const { s, invoice, poLineId } = await orderInvoice();
+    const note = await approvedNote(s, invoice.id, [goods(poLineId, 4)]);
+    await liveItem(s, invoice.id);
+    await db.update(invoices).set({ paymentStatus: "PAID", paidOn: todayIso() }).where(eq(invoices.id, invoice.id));
+    await expect(voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id)).rejects.toMatchObject({
+      code: "INVALID_STATE",
+      message: expect.stringContaining("Release the invoice from its payment file first"),
+    });
+    expect((await row(note.id)).status).toBe("APPROVED");
+  });
+
+  it("an unreleased item in a cancelled file does not block the void of an UNPAID invoice", async () => {
+    const { s, invoice, poLineId } = await orderInvoice();
+    const note = await approvedNote(s, invoice.id, [goods(poLineId, 4)]);
+    await liveItem(s, invoice.id);
+    await db.update(paymentFiles).set({ cancelledAt: new Date(), cancelledByUserId: s.finance.id });
+    await db.update(invoices).set({ paymentStatus: "UNPAID" }).where(eq(invoices.id, invoice.id));
+    await voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id);
+    expect((await row(note.id)).status).toBe("VOIDED");
+  });
+
+  it("openMinor, analytics spend and received-not-invoiced return to their values before the note", async () => {
+    const { s, invoice, poLineId } = await orderInvoice();
+    const seen = async () => ({
+      open: (await getInvoice(invoice.id)).openMinor,
+      spend: (await analyticsSummary()).totals[0].totalMinor,
+      notInvoiced: (await accrualsReport({ groupBy: "supplier" })).totals[0]?.receivedNotInvoicedMinor ?? 0,
+    });
+    const before = await seen();
+    const note = await approvedNote(s, invoice.id, [goods(poLineId, 4)]);
+    const during = await seen();
+    expect(during.open).toBeLessThan(before.open!);
+    expect(during.spend).toBe(before.spend - 7_996);
+    expect(during.notInvoiced).toBe(before.notInvoiced + 7_996);
+    await voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id);
+    expect(await seen()).toEqual(before);
+  });
+
   it("a void is allowed after the invoice is released from the file", async () => {
     const { s, invoice, poLineId } = await orderInvoice();
     const note = await approvedNote(s, invoice.id, [goods(poLineId, 4)]);
@@ -299,6 +340,28 @@ describe("voiding a credit note", () => {
     expect((await row(note.id)).status).toBe("APPROVED");
     expect((await reservationsOf(note.id)).map((r) => r.amountMinor)).toEqual([-10_000]);
     expect(await events("CREDIT_NOTE_VOIDED")).toHaveLength(0);
+  });
+
+  it("a void checks the budget the note's own rows sit on, even when that budget is archived", async () => {
+    const { s, invoice } = await noOrderInvoice();
+    const note = await approvedNote(s, invoice.id, [centerLine(s, 10_000)]);
+    await db.update(budgets).set({ archivedAt: new Date() }).where(eq(budgets.costCenterId, s.cc.id));
+    await voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id);
+    expect((await row(note.id)).status).toBe("VOIDED");
+
+    const again = await noOrderInvoice();
+    const second = await approvedNote(again.s, again.invoice.id, [centerLine(again.s, 10_000)]);
+    await db.update(budgets).set({ archivedAt: new Date(), budgetedMinor: 20_000 }).where(eq(budgets.costCenterId, again.s.cc.id));
+    await expect(voidCreditNote(second.id, { reason: REASON }, (await person("ADMIN")).id)).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+  });
+
+  it("a void is refused with INVALID_STATE, not a crash, when the budget is in another currency", async () => {
+    const { s, invoice } = await noOrderInvoice();
+    const note = await approvedNote(s, invoice.id, [centerLine(s, 10_000)]);
+    await db.update(budgets).set({ currency: "USD" }).where(eq(budgets.costCenterId, s.cc.id));
+    await expect(voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id)).rejects.toMatchObject({ code: "INVALID_STATE" });
+    expect((await row(note.id)).status).toBe("APPROVED");
+    expect(await reservationsOf(note.id)).toHaveLength(1);
   });
 
   it("a void on a paid invoice with no payment file is allowed and audited", async () => {
