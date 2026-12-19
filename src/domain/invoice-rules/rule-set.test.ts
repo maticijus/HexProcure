@@ -106,10 +106,13 @@ describe("parseRuleEdit", () => {
 
   it("label limits", () => {
     expect(ok({ label: "a".repeat(200) }, fixable).label).toHaveLength(200);
-    expect(errs({ label: "a".repeat(201) }, fixable)).toContain("label");
     expect(errs({ label: "   " }, fixable)).toContain("label");
     expect(errs({ label: "a\u0007b" }, fixable)).toContain("label");
     expect(errs({ label: 5 }, fixable)).toContain("label");
+  });
+
+  it("a label of 201 characters is refused", () => {
+    expect(errs({ label: "a".repeat(201) }, fixable)).toContain("label");
   });
 
   it("threshold limits", () => {
@@ -201,10 +204,11 @@ describe("diff and reset", () => {
   });
 
   it("a null quote and a null cite survive apply, diff and reset", () => {
-    const nullQuote = mk("n", ["invoice.dueDate"], { source: { kind: "PRACTICE", cite: "fixture", quote: null } });
+    const nullQuote = mk("n", ["invoice.dueDate"], { source: { kind: "PRACTICE", cite: null, quote: null } });
     const t = { ...template([nullQuote]), leftToUser: [{ key: "k", text: "t", cite: null }] };
     const rules = applyTemplate(t);
     expect(rules[0].source.quote).toBeNull();
+    expect(rules[0].source.cite).toBeNull();
     expect(diffFromTemplate(rules, t).changed).toEqual([]);
     expect(resetRule([], t, "n")[0].source.quote).toBeNull();
     expect(ok({ label: "Mine" }, rules[0]).source.quote).toBeNull();

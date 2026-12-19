@@ -56,6 +56,9 @@ const rows: Row[] = [
   ["format: empty prefix means digits only", "format", ["invoice.number"], { idFormat: { prefixes: [""], digits: 4 } }, facts({ number: "2026" }), "PASS"],
   ["format: prefixLetters", "format", ["invoice.number"], { idFormat: { prefixLetters: 2, digits: 3 } }, facts({ number: "AB 123" }), "PASS"],
   ["format: prefixLetters rejects a digit in the letters", "format", ["invoice.number"], { idFormat: { prefixLetters: 2, digits: 3 } }, facts({ number: "A1123" }), "FAIL"],
+  ["format: prefixLetters refuses a value shorter than the letter count", "format", ["invoice.number"], { idFormat: { prefixLetters: 2 } }, facts({ number: "A" }), "FAIL"],
+  ["format: an empty prefixes list is NOT_CONFIGURED", "format", ["invoice.number"], { idFormat: { prefixes: [] } }, base, "NOT_CONFIGURED"],
+  ["format: an empty prefixes list leaves digits to decide", "format", ["invoice.number"], { idFormat: { prefixes: [], digits: 4 } }, facts({ number: "2026" }), "PASS"],
   ["format: a missing value is NOT_APPLICABLE", "format", ["invoice.number"], { idFormat: { digits: 3 } }, facts({ number: null }), "NOT_APPLICABLE"],
   ["format: a missing idFormat is NOT_CONFIGURED", "format", ["invoice.number"], {}, base, "NOT_CONFIGURED"],
   ["currency matches", "currency_is", ["invoice.currency"], { currency: "EUR" }, base, "PASS"],
@@ -78,6 +81,9 @@ const rows: Row[] = [
   ["an issue date in the future fails the window", "issue_date_window", ["invoice.issueDate"], { maxFutureDays: 0 }, facts({ issueDate: "2026-12-20" }), "FAIL"],
   ["the window edge day passes", "issue_date_window", ["invoice.issueDate"], { maxAgeDays: 18, maxFutureDays: 1 }, facts({ issueDate: "2026-12-01" }), "PASS"],
   ["window: neither limit is NOT_CONFIGURED", "issue_date_window", ["invoice.issueDate"], {}, base, "NOT_CONFIGURED"],
+  ["window: an issue date with a time is NOT_APPLICABLE", "issue_date_window", ["invoice.issueDate"], { maxAgeDays: 30 }, facts({ issueDate: "2010-01-01T00:00:00Z" }), "NOT_APPLICABLE"],
+  ["window: a text that is not a date is NOT_APPLICABLE", "issue_date_window", ["invoice.issueDate"], { maxAgeDays: 30 }, facts({ issueDate: "last week" }), "NOT_APPLICABLE"],
+  ["window: a day that does not exist is NOT_APPLICABLE", "issue_date_window", ["invoice.issueDate"], { maxAgeDays: 30 }, facts({ issueDate: "2026-02-30" }), "NOT_APPLICABLE"],
   ["window: no issue date is NOT_APPLICABLE", "issue_date_window", ["invoice.issueDate"], { maxAgeDays: 5 }, facts({ issueDate: null }), "NOT_APPLICABLE"],
 ];
 
@@ -86,6 +92,10 @@ describe("checks", () => {
     const r = CHECKS[kind](fields, params, f);
     expect(r.outcome).toBe(outcome);
     if (lines) expect(r.lines).toEqual(lines);
+  });
+
+  it.each(["2026-12-19T10:00:00.000Z", "19.12.2026", "", "2026-13-01"])("window: a bad today (%s) throws", (today) => {
+    expect(() => CHECKS.issue_date_window(["invoice.issueDate"], { maxAgeDays: 30 }, facts({ today }))).toThrow();
   });
 
   it("a format parameter is never turned into a regular expression", () => {
