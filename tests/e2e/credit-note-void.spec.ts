@@ -36,7 +36,7 @@ test("fiona approves a credit note, admin voids it with a reason and the invoice
   const adminPage = await other.newPage();
   await login(adminPage, "admin@hexprocure.dev");
   await adminPage.goto(noteUrl);
-  await adminPage.getByLabel("Reason").fill("entered twice");
+  await adminPage.getByLabel("Reason for the void").fill("entered twice");
   await adminPage.getByRole("button", { name: "Void credit note" }).click();
   await expect(adminPage.getByTestId("status")).toHaveText("VOIDED");
   await expect(adminPage.getByTestId("close-reason")).toHaveText("entered twice");

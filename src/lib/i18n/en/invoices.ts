@@ -209,4 +209,6 @@ export const invoices = {
   "invoices.payment_rule_CREDITOR_NAME_EMPTY": "The supplier name has no character a payment file allows.",
   "invoices.payment_rule_PAYMENT_FILE_CANCELLED": "The payment file is cancelled.",
   "invoices.payment_rule_PAYMENT_FILE_HAS_PAID_INVOICE": "A payment of this file is recorded. Undo the payment first.",
+  "invoices.void_credit_note": "Void credit note",
+  "invoices.void_reason": "Reason for the void",
 } as const;
