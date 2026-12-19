@@ -40,7 +40,7 @@ export async function rejectInvoice(invoiceId: string, input: { reason: unknown 
         "INVALID_STATE",
         invoice.kind === "INVOICE" && invoice.purchaseOrderId !== null
           ? NOT_REJECTABLE_WITH_ORDER
-          : `A ${invoice.status} ${invoice.kind === "CREDIT_NOTE" ? "credit note" : "invoice"} cannot be rejected`,
+          : `This ${invoice.kind === "CREDIT_NOTE" ? "credit note" : "invoice"} is ${invoice.status} and cannot be rejected`,
       );
     }
     const closed = await tx
