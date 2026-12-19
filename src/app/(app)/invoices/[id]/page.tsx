@@ -101,6 +101,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             <>
               <Fact label={t("invoices.credited_amount")}><span data-testid="credited">{money(invoice.creditedMinor ?? 0)}</span></Fact>
               <Fact label={t("invoices.open_amount")}><span data-testid="open-amount">{money(invoice.openMinor ?? 0)}</span></Fact>
+              <Fact label={t("invoices.open_amount_gross")}><span data-testid="open-gross">{orNotGiven(invoice.openGrossMinor)}</span></Fact>
             </>
           )}
         </div>

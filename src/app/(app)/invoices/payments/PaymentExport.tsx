@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, ErrorNote, INPUT, TABLE_HEAD } from "@/components/ui";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -19,16 +19,48 @@ interface Row {
   bankStatus: "MISSING" | "UNCONFIRMED" | "CONFIRMED";
   rules: string[];
 }
+interface ItemRow {
+  id: string;
+  number: string;
+  supplierName: string;
+  amountMinor: number;
+  released: boolean;
+  releaseReason: string | null;
+}
 interface FileRow {
   id: string;
   executionDate: string;
   itemCount: number;
+  liveItemCount: number;
   totalMinor: number;
   currency: string;
-  cancelled: boolean;
+  state: "LIVE" | "SENT" | "CANCELLED";
+  items: ItemRow[];
 }
 
 const rule = (r: string) => t(`invoices.payment_rule_${r}` as Plain);
+
+const STATE_KEY = { LIVE: "invoices.payments_state_live", SENT: "invoices.payments_state_sent", CANCELLED: "invoices.payments_state_cancelled" } as const;
+
+function ReleaseForm({ busy, onRelease }: { busy: boolean; onRelease: (reason: string) => void }) {
+  const [reason, setReason] = useState("");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onRelease(reason);
+      }}
+      className="flex items-end gap-2"
+      data-testid="release-form"
+    >
+      <label className="text-xs text-gray-700">
+        {t("invoices.payments_release_reason")}
+        <textarea required maxLength={500} rows={1} value={reason} onChange={(e) => setReason(e.target.value)} className={INPUT} data-testid="release-reason" />
+      </label>
+      <button type="submit" disabled={busy || reason.trim() === ""} className={BTN_DANGER} data-testid="release-submit">{t("invoices.payments_release")}</button>
+    </form>
+  );
+}
 
 export function PaymentExport({ invoices, files, today, maxDate }: { invoices: Row[]; files: FileRow[]; today: string; maxDate: string }) {
   const router = useRouter();
@@ -77,6 +109,22 @@ export function PaymentExport({ invoices, files, today, maxDate }: { invoices: R
     const { res, json } = await call("POST", `/api/v1/payment-files/${id}/cancel`, {});
     if (!res.ok) return setError(json?.error?.message ?? t("common.request_failed", { status: res.status }));
     setMessage(t("invoices.payments_cancelled"));
+    router.refresh();
+  }
+
+  async function markSent(id: string) {
+    if (!confirm(t("invoices.payments_mark_sent_confirm"))) return;
+    const { res, json } = await call("POST", `/api/v1/payment-files/${id}/sent`, {});
+    if (!res.ok) return setError(json?.error?.message ?? t("common.request_failed", { status: res.status }));
+    setMessage(t("invoices.payments_marked"));
+    router.refresh();
+  }
+
+  async function releaseItem(fileId: string, itemId: string, reason: string) {
+    if (!confirm(t("invoices.payments_release_confirm"))) return;
+    const { res, json } = await call("POST", `/api/v1/payment-files/${fileId}/items/${itemId}/release`, { reason });
+    if (!res.ok) return setError(json?.error?.message ?? t("common.request_failed", { status: res.status }));
+    setMessage(t("invoices.payments_released"));
     router.refresh();
   }
 
@@ -147,16 +195,37 @@ export function PaymentExport({ invoices, files, today, maxDate }: { invoices: R
             <tbody>
               {files.length === 0 && <tr><td colSpan={5} className="px-5 py-6 text-center text-gray-400">{t("invoices.payments_files_empty")}</td></tr>}
               {files.map((f) => (
-                <tr key={f.id} className="border-t border-gray-100" data-testid="file-row">
+                <Fragment key={f.id}>
+                <tr className="border-t border-gray-100" data-testid="file-row">
                   <td className="px-5 py-3">{formatDate(f.executionDate)}</td>
                   <td className="px-5 py-3">{f.itemCount}</td>
                   <td className="px-5 py-3">{formatMoney(f.totalMinor, f.currency)}</td>
-                  <td className="px-5 py-3">{t(f.cancelled ? "invoices.payments_state_cancelled" : "invoices.payments_state_live")}</td>
+                  <td className="px-5 py-3" data-testid="file-state">{t(STATE_KEY[f.state])}</td>
                   <td className="px-5 py-3 space-x-2 text-right">
-                    {!f.cancelled && <a href={`/api/v1/payment-files/${f.id}/download`} className={BTN_SECONDARY}>{t("invoices.payments_download")}</a>}
-                    {!f.cancelled && <button type="button" onClick={() => cancelFile(f.id)} disabled={busy} className={BTN_DANGER}>{t("invoices.payments_cancel")}</button>}
+                    {f.state !== "CANCELLED" && <a href={`/api/v1/payment-files/${f.id}/download`} className={BTN_SECONDARY}>{t("invoices.payments_download")}</a>}
+                    {f.state === "LIVE" && <button type="button" onClick={() => markSent(f.id)} disabled={busy} className={BTN_SECONDARY} data-testid="mark-sent">{t("invoices.payments_mark_sent")}</button>}
+                    {f.state === "LIVE" && <button type="button" onClick={() => cancelFile(f.id)} disabled={busy} className={BTN_DANGER}>{t("invoices.payments_cancel")}</button>}
                   </td>
                 </tr>
+                <tr>
+                  <td colSpan={5} className="px-5 pb-3">
+                    <details data-testid="file-items">
+                      <summary className="cursor-pointer text-xs text-gray-600">{t("invoices.payments_items", { live: f.liveItemCount, total: f.itemCount })}</summary>
+                      <ul className="mt-2 space-y-2">
+                        {f.items.map((i) => (
+                          <li key={i.id} className="flex flex-wrap items-center gap-3" data-testid="file-item" data-number={i.number}>
+                            <span>{i.supplierName}</span>
+                            <span>{i.number}</span>
+                            <span>{formatMoney(i.amountMinor, f.currency)}</span>
+                            {i.released ? <span className="text-xs text-gray-500">{t("invoices.payments_item_released", { reason: i.releaseReason ?? "" })}</span> : <span className="text-xs text-gray-500">{t("invoices.payments_item_live")}</span>}
+                            {f.state === "SENT" && !i.released && <ReleaseForm busy={busy} onRelease={(reason) => releaseItem(f.id, i.id, reason)} />}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </td>
+                </tr>
+                </Fragment>
               ))}
             </tbody>
           </table>
