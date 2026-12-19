@@ -200,6 +200,16 @@ describe("diff and reset", () => {
     expect(resetRule(installed, tpl, "nope")).toEqual(installed);
   });
 
+  it("a null quote and a null cite survive apply, diff and reset", () => {
+    const nullQuote = mk("n", ["invoice.dueDate"], { source: { kind: "PRACTICE", cite: "fixture", quote: null } });
+    const t = { ...template([nullQuote]), leftToUser: [{ key: "k", text: "t", cite: null }] };
+    const rules = applyTemplate(t);
+    expect(rules[0].source.quote).toBeNull();
+    expect(diffFromTemplate(rules, t).changed).toEqual([]);
+    expect(resetRule([], t, "n")[0].source.quote).toBeNull();
+    expect(ok({ label: "Mine" }, rules[0]).source.quote).toBeNull();
+  });
+
   it("resetAll returns a fresh copy of the template rules", () => {
     const all = resetAll(tpl);
     expect(all).toEqual(installed);

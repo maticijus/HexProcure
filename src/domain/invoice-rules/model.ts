@@ -52,7 +52,7 @@ export interface Rule {
   level: RuleLevel;
   params: RuleParams;
   label: string;
-  source: { kind: SourceKind; cite: string; quote: string };
+  source: { kind: SourceKind; cite: string; quote: string | null };
 }
 
 export interface RuleTemplate {
@@ -62,7 +62,7 @@ export interface RuleTemplate {
   title: string;
   sources: { title: string; url: string; version: string; readOn: string }[];
   rules: Rule[];
-  leftToUser: { key: string; text: string; cite: string }[];
+  leftToUser: { key: string; text: string; cite: string | null }[];
 }
 
 export interface InvoiceLineFacts {
