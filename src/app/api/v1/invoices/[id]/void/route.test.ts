@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const voidCreditNote = vi.fn();
-const getActor = vi.fn();
+const { voidCreditNote, getActor } = vi.hoisted(() => ({ voidCreditNote: vi.fn(), getActor: vi.fn() }));
 vi.mock("@/lib/services/p2p/credit-notes", async (orig) => ({ ...(await orig<object>()), voidCreditNote }));
 vi.mock("@/lib/api/helpers", async (orig) => ({ ...(await orig<object>()), getActor }));
 
