@@ -16,9 +16,16 @@ test("fiona approves a credit note, admin voids it with a reason and the invoice
   await line.getByLabel("Cost center").selectOption({ label: "IT" });
   await page.getByRole("button", { name: "Save invoice" }).click();
   await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/);
-  await page.getByRole("button", { name: "Approve invoice" }).click();
-  await expect(page.getByTestId("status")).toHaveText("APPROVED");
   const invoiceUrl = page.url();
+
+  const other = await browser.newContext();
+  const adminPage = await other.newPage();
+  await login(adminPage, "admin@hexprocure.dev");
+  await adminPage.goto(invoiceUrl);
+  await adminPage.getByRole("button", { name: "Approve invoice" }).click();
+  await expect(adminPage.getByTestId("status")).toHaveText("APPROVED");
+
+  await page.reload();
 
   await page.getByRole("link", { name: "Create credit note" }).click();
   await page.getByLabel("Credit note number").fill(`${NUMBER}-CN`);
@@ -32,9 +39,6 @@ test("fiona approves a credit note, admin voids it with a reason and the invoice
   const noteUrl = page.url();
   await expect(page.getByRole("button", { name: "Void credit note" })).toHaveCount(0);
 
-  const other = await browser.newContext();
-  const adminPage = await other.newPage();
-  await login(adminPage, "admin@hexprocure.dev");
   await adminPage.goto(noteUrl);
   await adminPage.getByLabel("Reason for the void").fill("entered twice");
   await adminPage.getByRole("button", { name: "Void credit note" }).click();
