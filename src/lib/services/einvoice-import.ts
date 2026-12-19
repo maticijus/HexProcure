@@ -50,7 +50,7 @@ async function creditedInvoice(draft: EInvoiceDraft, supplierId: string | null) 
       ? await db
           .select({ id: invoices.id, kind: invoices.kind, status: invoices.status, currency: invoices.currency })
           .from(invoices)
-          .where(and(eq(invoices.supplierId, supplierId), eq(invoices.number, number)))
+          .where(and(eq(invoices.supplierId, supplierId), eq(invoices.number, number), isNull(invoices.closedAt)))
       : [];
   const none = (code: EInvoiceLinkWarning["code"]) => ({ id: null, warnings: [{ code }] });
   if (!found) return none("CREDITED_INVOICE_NOT_FOUND");
