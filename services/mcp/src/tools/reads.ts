@@ -48,7 +48,7 @@ export function registerReadTools(server: McpServer, client: ApiClient) {
   );
   read(
     "list_invoices",
-    "List invoices and credit notes from suppliers in one list, newest first; kind says which (INVOICE or CREDIT_NOTE, a credit note names the invoice it credits). status is one of PENDING, MATCHED, EXCEPTION, APPROVED, REJECTED, VOIDED; REJECTED and VOIDED are closed for good. Each row has totals, tax and payment fields.",
+    "List invoices and credit notes from suppliers in one list, newest first; kind says which (INVOICE or CREDIT_NOTE, a credit note names the invoice it credits). status is one of PENDING, MATCHED, EXCEPTION, APPROVED, REJECTED, VOIDED; REJECTED and VOIDED are closed statuses. Each row has totals, tax and payment fields.",
     { status: z.enum(INVOICE_STATUS).optional(), limit },
     (a) => client.get("/invoices", { status: a.status, limit: a.limit }),
   );

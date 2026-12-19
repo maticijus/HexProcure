@@ -90,11 +90,17 @@ async function resolveConflict(client: ApiClient, id: string, error: ApiError) {
       message: `This requisition was already submitted earlier (status ${state}${po ? `, purchase order ${po}` : ""}). Do not submit or order again; use get_request_status to follow it.`,
     });
   }
-  if (error.code === "IDEMPOTENCY_UNCERTAIN" && (state === "REJECTED" || state === "CANCELLED")) {
-    return uncertain(id, `An earlier attempt with this request_id never reported back, and the requisition is ${state}, so it did not go through. Do not submit it again. Hand it to the human: only a person in a signed-in session can change it.`);
+  if (error.code === "IDEMPOTENCY_UNCERTAIN" && state === "CANCELLED") {
+    return uncertain(id, "An earlier attempt with this request_id never reported back. The requisition is now CANCELLED. It is final: nothing can change it. Hand it to the human.");
+  }
+  if (error.code === "IDEMPOTENCY_UNCERTAIN" && state === "REJECTED") {
+    return uncertain(id, "An earlier attempt with this request_id never reported back. The requisition is now REJECTED. Do not submit it again with this request_id. The requester can edit it in the app in a signed-in session, which reopens it as a draft, and then it can be submitted with a new request_id. Hand it to the human.");
+  }
+  if (error.code === "IDEMPOTENCY_UNCERTAIN" && state === "DRAFT") {
+    return uncertain(id, "An earlier attempt with this request_id never reported back. The requisition is still a DRAFT. Check get_request_status once more; submitting is guarded by the requisition's state, so one further submit cannot double-order.");
   }
   if (error.code === "IDEMPOTENCY_UNCERTAIN") {
-    return uncertain(id, "An earlier attempt with this request_id never reported back, and the requisition is still a DRAFT, so it apparently did not go through. Check get_request_status once more; submitting is guarded by the requisition's state, so one further submit cannot double-order.");
+    return uncertain(id, `An earlier attempt with this request_id never reported back, and the status read is ${typeof state === "string" ? state : "unknown"}. Call get_request_status before doing anything else; do not submit again.`);
   }
   const rejected = { outcome: "REJECTED", requisition_id: id, reason: { code: error.code, message: error.message }, message: describeError(error, { write: true }) };
   return { isError: true, content: [{ type: "text" as const, text: json(rejected) }] };
