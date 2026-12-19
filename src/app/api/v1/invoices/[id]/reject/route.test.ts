@@ -6,6 +6,7 @@ import { apiRequest, bearerRequest, idParams, sessionCookie } from "@/lib/testin
 import { seedOrg, truncateAll } from "@/lib/testing/seed";
 import { legacyToken } from "@/lib/testing/tokens";
 import { createInvoice } from "@/lib/services/p2p";
+import { runWithToken } from "@/lib/services/actor-context";
 import { POST } from "./route";
 
 beforeEach(truncateAll);
@@ -13,7 +14,8 @@ afterAll(() => pool.end());
 
 async function matchedInvoice() {
   const s = await seedOrg();
-  const inv = await createInvoice(
+  // A bearer call in an earlier test leaves its token in the async store on Node 22; create as a session.
+  const inv = await runWithToken(null, () => createInvoice(
     {
       supplierId: s.supplier.id,
       number: "NP-1",
@@ -22,7 +24,7 @@ async function matchedInvoice() {
       lines: [{ description: "Consulting", quantity: 1, unitPriceMinor: 10_000, costCenterId: s.cc.id }],
     },
     s.finance.id,
-  );
+  ));
   return { s, inv };
 }
 
