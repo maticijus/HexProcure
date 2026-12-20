@@ -8,6 +8,7 @@ import {
   purchaseOrders,
   requisitionLines,
   requisitions,
+  users,
 } from "@/lib/db/schema";
 import { seedOrg, truncateAll } from "@/lib/testing/seed";
 import {
@@ -119,6 +120,16 @@ async function approvedEvents() {
   return rows as { payload: { currency: string; totalMinor: unknown; supplierId: string } }[];
 }
 
+
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
+
 describe("B1 requisition can be ordered once", () => {
   it("marks the requisition ORDERED and rejects a second order with INVALID_STATE", async () => {
     const { s, req } = await approvedRequisition([
@@ -161,8 +172,8 @@ describe("B2 invoice approval is idempotent under concurrency", () => {
   it("two concurrent approvals emit exactly one INVOICE_APPROVED event", async () => {
     const { s, invoice } = await matchedGoodsInvoice();
     const results = await Promise.allSettled([
-      approveInvoice(invoice.id, s.finance.id),
-      approveInvoice(invoice.id, s.finance.id),
+      approveInvoice(invoice.id, (await financeTwo()).id),
+      approveInvoice(invoice.id, (await financeTwo()).id),
     ]);
 
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
@@ -211,7 +222,7 @@ describe("B3 INVOICE_APPROVED carries PO currency and the billed total", () => {
     expect((await matchInvoiceById(invoice.id, s.finance.id)).status).toBe(
       "MATCHED",
     );
-    await approveInvoice(invoice.id, s.finance.id);
+    await approveInvoice(invoice.id, (await financeTwo()).id);
 
     const [event] = await approvedEvents();
     expect(event.payload.currency).toBe("CZK");
@@ -238,7 +249,7 @@ describe("B3 follow-up: goods totals ignore unchecked amountMinor", () => {
       s.finance.id,
     );
     expect((await matchInvoiceById(invoice.id, s.finance.id)).status).toBe("MATCHED");
-    await approveInvoice(invoice.id, s.finance.id);
+    await approveInvoice(invoice.id, (await financeTwo()).id);
 
     const [event] = await approvedEvents();
     expect(event.payload.totalMinor).toBe(2000);

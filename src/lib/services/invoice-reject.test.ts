@@ -62,6 +62,16 @@ async function orderInvoice() {
   return { s, poLineId: poLine.id, invoice };
 }
 
+
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
+
 describe("rejecting an invoice without a purchase order", () => {
   it("an approver rejects at step one with a reason and the invoice is REJECTED", async () => {
     const s = await seedOrg();
@@ -223,7 +233,7 @@ describe("rejecting a credit note", () => {
     const { s, inv } = await approvedNoOrderInvoice();
     const n = await note(s, inv.id, 1_000);
     await matchInvoiceById(n.id, s.finance.id);
-    await approveInvoice(n.id, s.finance.id);
+    await approveInvoice(n.id, (await financeTwo()).id);
     await expect(rejectInvoice(n.id, { reason: "no" }, s.finance.id)).rejects.toMatchObject({ code: "INVALID_STATE" });
     expect((await stored(n.id)).status).toBe("APPROVED");
   });

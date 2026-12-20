@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { approvals, integrationEvents, invoiceLines, invoices, poLines } from "@/lib/db/schema";
+import { approvals, integrationEvents, invoiceLines, invoices, poLines, users } from "@/lib/db/schema";
 import { MAX_MINOR_AMOUNT } from "@/domain/money";
 import { createRequisitionWithLine, seedOrg, truncateAll } from "@/lib/testing/seed";
 import {
@@ -33,6 +33,16 @@ async function receivedPo() {
 }
 
 const listAll = () => listInvoices(parseListQuery("http://x/i", "invoice"));
+
+
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
 
 describe("createInvoice with tax", () => {
   it("stores the rate per line and the stated tax total", async () => {
@@ -136,7 +146,7 @@ describe("matching and approval with tax", () => {
   async function approvedPayload(rate: number | null) {
     const { s, inv } = await invoiceWith(rate, "A-1");
     await matchInvoiceById(inv.id, s.finance.id);
-    await approveInvoice(inv.id, s.finance.id);
+    await approveInvoice(inv.id, (await financeTwo()).id);
     const events = await db.select().from(integrationEvents).where(eq(integrationEvents.eventType, "INVOICE_APPROVED"));
     expect(events).toHaveLength(1);
     return events[0].payload as Record<string, unknown>;
@@ -161,7 +171,7 @@ describe("matching and approval with tax", () => {
       s.finance.id,
     );
     await matchInvoiceById(inv.id, s.finance.id);
-    await approveInvoice(inv.id, s.finance.id);
+    await approveInvoice(inv.id, (await financeTwo()).id);
     const [event] = await db.select().from(integrationEvents).where(eq(integrationEvents.eventType, "INVOICE_APPROVED"));
     const p = event.payload as { totalMinor: number; taxMinor: number; grossMinor: number };
     expect(p.totalMinor).toBe(19990);

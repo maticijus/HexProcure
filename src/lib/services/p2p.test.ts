@@ -27,6 +27,16 @@ beforeEach(async () => {
   await truncateAll();
 });
 
+
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
+
 describe("createInvoice", () => {
   async function openPoWithLine() {
     const s = await seedOrg();
@@ -171,7 +181,7 @@ describe("P2P happy path", () => {
     const matched = await matchInvoiceById(invoice.id, s.finance.id);
     expect(matched.status).toBe("MATCHED");
 
-    const approved = await approveInvoice(invoice.id, s.finance.id);
+    const approved = await approveInvoice(invoice.id, (await financeTwo()).id);
     expect(approved.status).toBe("APPROVED");
   });
 });
@@ -465,7 +475,7 @@ describe("invoice tax does not change matching or the approved payload", () => {
   it("INVOICE_APPROVED totalMinor stays net and carries taxMinor and grossMinor", async () => {
     const { s, inv } = await invoiceWith(1900);
     await matchInvoiceById(inv.id, s.finance.id);
-    await approveInvoice(inv.id, s.finance.id);
+    await approveInvoice(inv.id, (await financeTwo()).id);
     const [event] = (await db.select().from(integrationEventsTable)).filter((e) => e.eventType === "INVOICE_APPROVED");
     expect(event.payload).toMatchObject({ totalMinor: 19990, taxMinor: 3798, grossMinor: 23788 });
   });
@@ -518,7 +528,7 @@ describe("a match and an approve of one invoice", () => {
         message: "Approved invoice cannot be re-matched",
       });
       while (!settled && (await blockedLocks()) !== 1);
-      await approveInvoice(invoice.id, s.finance.id);
+      await approveInvoice(invoice.id, (await financeTwo()).id);
       await holder.query("COMMIT");
       await refused;
     } finally {

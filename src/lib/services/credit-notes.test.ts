@@ -45,6 +45,15 @@ async function admin() {
   return row;
 }
 
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
+
 async function approveFully(invoiceId: string) {
   const ada = await admin();
   while ((await approveInvoice(invoiceId, ada.id)).status !== "APPROVED");
@@ -75,7 +84,7 @@ async function orderInvoice(taxRateBps: number | null = null, service = false) {
     s.finance.id,
   );
   await matchInvoiceById(invoice.id, s.finance.id);
-  await approveInvoice(invoice.id, s.finance.id);
+  await approveInvoice(invoice.id, (await financeTwo()).id);
   return { s, orderId: po.purchaseOrderId, poLineId: poLine.id, invoice };
 }
 
@@ -127,7 +136,7 @@ async function twoPriceInvoice() {
     s.finance.id,
   );
   expect((await matchInvoiceById(invoice.id, s.finance.id)).status).toBe("MATCHED");
-  await approveInvoice(invoice.id, s.finance.id);
+  await approveInvoice(invoice.id, (await financeTwo()).id);
   return { s, a: a.id, invoice, at };
 }
 
@@ -364,7 +373,7 @@ describe("approving a credit note", () => {
     const token = { id: "t", kind: "user" as const, label: null };
     await expect(runWithToken(token, () => approveInvoice(note.id, s.finance.id))).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-    expect(await approveInvoice(note.id, s.finance.id)).toEqual({ status: "APPROVED" });
+    expect(await approveInvoice(note.id, (await financeTwo()).id)).toEqual({ status: "APPROVED" });
     await expect(approveInvoice(note.id, s.finance.id)).rejects.toMatchObject({ code: "INVALID_STATE" });
     await expect(matchInvoiceById(note.id, s.finance.id)).rejects.toMatchObject({ code: "INVALID_STATE" });
     const [event] = await events("CREDIT_NOTE_APPROVED");
@@ -398,7 +407,7 @@ describe("approving a credit note", () => {
     await matchInvoiceById(note.id, s.finance.id);
     expect(await reserved(s.cc.id)).toBe(30_000);
 
-    await approveInvoice(note.id, s.finance.id);
+    await approveInvoice(note.id, (await financeTwo()).id);
     expect([await reserved(s.cc.id), await reserved(facilities.id)]).toEqual([24_000, 8_000]);
     const rows = await db.select().from(budgetReservations).where(eq(budgetReservations.invoiceId, note.id));
     expect(rows.map((r) => r.amountMinor).sort((a, b) => a - b)).toEqual([-6_000, -2_000]);
@@ -419,7 +428,7 @@ describe("what the other readers see", () => {
     await matchInvoiceById(note.id, s.finance.id);
     // Matched is not enough: only an approved note gives order capacity back.
     expect((await getPurchaseOrder(orderId)).lines[0].quantityInvoiced).toBe(12);
-    await approveInvoice(note.id, s.finance.id);
+    await approveInvoice(note.id, (await financeTwo()).id);
     expect((await getPurchaseOrder(orderId)).lines[0].quantityInvoiced).toBe(10);
     expect((await matchInvoiceById(early.id, s.finance.id)).status).toBe("MATCHED");
   });
@@ -459,7 +468,7 @@ describe("what the other readers see", () => {
       // Without amountMinor a service credit bills at quantity times unit price, as in every other reader.
       const note = await credit(s, invoice.id, [{ poLineId, quantity: service ? 1 : 2, unitPriceMinor: service ? 5_000 : 1999 }]);
       await matchInvoiceById(note.id, s.finance.id);
-      await approveInvoice(note.id, s.finance.id);
+      await approveInvoice(note.id, (await financeTwo()).id);
       expect((await invoiced())[shown]).toBe(service ? 14_990 : 8);
     }
   });
@@ -469,7 +478,7 @@ describe("what the other readers see", () => {
     for (let n = 0; n < 2; n++) {
       const note = await credit(s, invoice.id, [{ poLineId, quantity: 1, unitPriceMinor: 5_000 }]);
       await matchInvoiceById(note.id, s.finance.id);
-      await approveInvoice(note.id, s.finance.id);
+      await approveInvoice(note.id, (await financeTwo()).id);
     }
     const [line] = (await getPurchaseOrder(orderId)).lines;
     expect([line.quantityInvoiced, line.amountInvoicedMinor]).toEqual([1, 9_990]);
@@ -481,7 +490,7 @@ describe("what the other readers see", () => {
     const before = await notInvoiced();
     const note = await credit(s, invoice.id, [goods(poLineId, 2)]);
     await matchInvoiceById(note.id, s.finance.id);
-    await approveInvoice(note.id, s.finance.id);
+    await approveInvoice(note.id, (await financeTwo()).id);
 
     expect(await spendByGroup({ groupBy: "supplier" })).toMatchObject([{ totalMinor: 15_992, documentCount: 1 }]);
     expect(await spendByGroup({ groupBy: "category" })).toMatchObject([{ totalMinor: 15_992, documentCount: 1 }]);
@@ -493,7 +502,7 @@ describe("what the other readers see", () => {
     const { s, poLineId, invoice } = await orderInvoice();
     const note = await credit(s, invoice.id, [goods(poLineId, 2)], { issueDate: "2026-01-05" });
     await matchInvoiceById(note.id, s.finance.id);
-    await approveInvoice(note.id, s.finance.id);
+    await approveInvoice(note.id, (await financeTwo()).id);
     const refused = { code: "INVALID_STATE", message: "A credit note has no payment terms and cannot be paid" };
     await expect(setInvoiceTerms(note.id, { paymentTermsDays: 14 }, s.finance.id)).rejects.toMatchObject(refused);
     await expect(recordInvoicePayment(note.id, "2026-01-01", s.finance.id)).rejects.toMatchObject(refused);
@@ -538,7 +547,7 @@ describe("credit note approval and payment files", () => {
     await expect(approveInvoice(note.id, s.finance.id)).rejects.toMatchObject({ code: "INVALID_STATE", message: expect.stringContaining("in a payment file") });
     expect((await db.select().from(invoices).where(eq(invoices.id, note.id)))[0].status).toBe("MATCHED");
     await db.update(invoices).set({ paymentStatus: "UNPAID" }).where(eq(invoices.id, invoice.id));
-    expect((await approveInvoice(note.id, s.finance.id)).status).toBe("APPROVED");
+    expect((await approveInvoice(note.id, (await financeTwo()).id)).status).toBe("APPROVED");
   });
 
   it("the approval refusal on a scheduled invoice names the release", async () => {
