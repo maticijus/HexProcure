@@ -161,9 +161,10 @@ describe("resubmit of a rejected invoice", () => {
     const [other] = await db.execute(sql`INSERT INTO suppliers(name) VALUES ('Other GmbH') RETURNING id`).then((r) => r.rows as { id: string }[]);
     await expect(resubmitInvoice(inv.id, { ...noOrder(s, TWO_STEPS, "NP-2"), supplierId: other.id }, s.finance.id)).rejects.toMatchObject({ code: "VALIDATION" });
     await expect(resubmitInvoice(inv.id, { ...noOrder(s, TWO_STEPS, "NP-2"), currency: "USD" }, s.finance.id)).rejects.toMatchObject({ code: "VALIDATION" });
+    await truncateAll();
     const o = await rejectedOrderInvoice();
     await expect(resubmitInvoice(o.inv.id, { ...o.body("INV-1B"), purchaseOrderId: crypto.randomUUID() }, o.s.finance.id)).rejects.toMatchObject({ code: "VALIDATION" });
-    expect((await stored(inv.id)).status).toBe("REJECTED");
+    expect((await stored(o.inv.id)).status).toBe("REJECTED");
   });
 
   it("a rejected credit note and a voided one cannot be resubmitted", async () => {
