@@ -48,13 +48,13 @@ export function registerReadTools(server: McpServer, client: ApiClient) {
   );
   read(
     "list_invoices",
-    "List invoices and credit notes from suppliers in one list, newest first; kind says which (INVOICE or CREDIT_NOTE, a credit note names the invoice it credits). status is one of PENDING, MATCHED, EXCEPTION, APPROVED, REJECTED, VOIDED; REJECTED and VOIDED are closed statuses. Each row has totals, tax and payment fields.",
+    "List invoices and credit notes from suppliers in one list, newest first; kind says which (INVOICE or CREDIT_NOTE, a credit note names the invoice it credits). status is one of PENDING, MATCHED, EXCEPTION, APPROVED, REJECTED, VOIDED; REJECTED and VOIDED are closed statuses: a REJECTED invoice (not a credit note) can be edited and resubmitted in the app by the person who entered it, which starts a new approval round; VOIDED and a REJECTED credit note stay final. Each row has totals, tax and payment fields.",
     { status: z.enum(INVOICE_STATUS).optional(), limit },
     (a) => client.get("/invoices", { status: a.status, limit: a.limit }),
   );
   read(
     "get_invoice",
-    "Get one invoice or credit note with its lines, three-way match exceptions and approvalSteps. enteredBy is the person who entered it and approvedBy the person who approved it; a REJECTED or VOIDED document carries closedAt, closedBy and closeReason.",
+    "Get one invoice or credit note with its lines, three-way match exceptions and approvalSteps. enteredBy is the person who entered it and approvedBy the person who approved it; a REJECTED or VOIDED document carries closedAt, closedBy and closeReason. openMinor, openNetMinor and openGrossMinor are 0 once the invoice is PAID.",
     { id: uuid },
     (a) => client.get(`/invoices/${a.id}`),
   );
