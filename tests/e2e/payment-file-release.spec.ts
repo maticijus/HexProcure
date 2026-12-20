@@ -4,6 +4,19 @@ import { testIban } from "../../src/lib/testing/iban";
 
 const IBAN = testIban("DE", "000000000000000001");
 
+let invoiceIdForCleanup: string | null = null;
+
+// A failed run leaves no file row behind either: payment-file.spec.ts waits for the first file row after its export.
+test.afterEach(async () => {
+  if (!invoiceIdForCleanup) return;
+  const files = (await dbQuery<{ payment_file_id: string }>("SELECT DISTINCT payment_file_id FROM payment_file_items WHERE invoice_id = $1", [invoiceIdForCleanup])).rows;
+  for (const f of files) {
+    await dbQuery("DELETE FROM payment_file_items WHERE payment_file_id = $1", [f.payment_file_id]);
+    await dbQuery("DELETE FROM payment_files WHERE id = $1", [f.payment_file_id]);
+  }
+  invoiceIdForCleanup = null;
+});
+
 test("FINANCE marks a file as sent, cannot cancel it, and releases one invoice with a reason", async ({ browser }) => {
   test.setTimeout(120_000);
   const stamp = Date.now();
@@ -14,6 +27,7 @@ test("FINANCE marks a file as sent, cannot cancel it, and releases one invoice w
     await dbQuery<{ id: string }>("INSERT INTO invoices(supplier_id, currency, number, status, stated_tax_minor) VALUES ($1, 'EUR', $2, 'APPROVED', 0) RETURNING id", [supplierId, number])
   ).rows[0].id;
   await dbQuery("INSERT INTO invoice_lines(invoice_id, quantity, unit_price_minor) VALUES ($1, 1, 60000)", [invoiceId]);
+  invoiceIdForCleanup = invoiceId;
 
   const fiona = await browser.newPage();
   await login(fiona, "fiona@hexprocure.dev");
@@ -56,13 +70,6 @@ test("FINANCE marks a file as sent, cannot cancel it, and releases one invoice w
 
   await fiona.goto(`/invoices/${invoiceId}`);
   await expect(fiona.getByTestId("payment-status")).toHaveText("UNPAID");
-
-  // payment-file.spec.ts waits for the first file row to appear after its export, so this spec leaves no file row behind.
-  const files = (await dbQuery<{ payment_file_id: string }>("SELECT DISTINCT payment_file_id FROM payment_file_items WHERE invoice_id = $1", [invoiceId])).rows;
-  for (const f of files) {
-    await dbQuery("DELETE FROM payment_file_items WHERE payment_file_id = $1", [f.payment_file_id]);
-    await dbQuery("DELETE FROM payment_files WHERE id = $1", [f.payment_file_id]);
-  }
 });
 
 test("a REQUESTER sees no payment file controls", async ({ browser }) => {
