@@ -47,7 +47,10 @@ const one = (name: string, extra: Partial<AttachSpec> = {}): AttachSpec => ({
 });
 const MIB = 1024 * 1024;
 
-function attempt(bytes: Uint8Array) {
+type Attempt =
+  | { ok: { name: string; xml: Uint8Array }; ms: number }
+  | { rule: EInvoicePdfRule; message: string; ms: number };
+function attempt(bytes: Uint8Array): Attempt {
   const started = performance.now();
   try {
     return { ok: extractEInvoiceXml(bytes), ms: performance.now() - started };

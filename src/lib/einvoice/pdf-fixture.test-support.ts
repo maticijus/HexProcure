@@ -196,7 +196,7 @@ export class PdfBuilder {
     const rows = entries.map((e) => concat(Uint8Array.of(e.type), be(e.f2, 4), be(e.f3, 2)));
     let data: Uint8Array;
     if (opts.predictor) {
-      let previous = new Uint8Array(7);
+      let previous: Uint8Array = new Uint8Array(7);
       data = concat(
         ...rows.map((row) => {
           const out = concat(
