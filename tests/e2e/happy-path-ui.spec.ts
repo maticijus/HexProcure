@@ -59,9 +59,15 @@ test("clickable happy path: request, approve, order, receive, invoice, match, ap
   await fiona.waitForURL(/\/invoices\/[0-9a-f-]{36}$/);
   await fiona.getByRole("button", { name: "Match" }).click();
   await expect(fiona.getByTestId("status")).toHaveText("MATCHED");
-  await fiona.getByRole("button", { name: "Approve invoice" }).click();
-  await expect(fiona.getByTestId("status")).toHaveText("APPROVED");
+  // Fiona entered the invoice, so Ada approves it.
+  const invoiceUrl = fiona.url();
   await fiona.close();
+  const ada = await browser.newPage();
+  await login(ada, "admin@hexprocure.dev");
+  await ada.goto(invoiceUrl);
+  await ada.getByRole("button", { name: "Approve invoice" }).click();
+  await expect(ada.getByTestId("status")).toHaveText("APPROVED");
+  await ada.close();
 
   const row = await dbQuery<{ status: string }>("SELECT status FROM invoices WHERE number = $1", [INVOICE_NO]);
   expect(row.rows[0].status).toBe("APPROVED");

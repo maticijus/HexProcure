@@ -28,7 +28,10 @@ test("fiona approves an invoice, sets terms, marks it paid and reads the status 
   expect(created.status()).toBe(201);
   const invoiceId = (await created.json()).id as string;
   expect((await apiPost(fiona, `/api/v1/invoices/${invoiceId}/match`)).ok()).toBe(true);
-  expect((await apiPost(fiona, `/api/v1/invoices/${invoiceId}/approve`)).ok()).toBe(true);
+  const ada = await browser.newPage();
+  await login(ada, "admin@hexprocure.dev");
+  expect((await apiPost(ada, `/api/v1/invoices/${invoiceId}/approve`)).ok()).toBe(true);
+  await ada.close();
 
   await fiona.goto(`/invoices/${invoiceId}`);
   await expect(fiona.getByTestId("payment-status")).toHaveText("UNPAID");

@@ -36,8 +36,16 @@ test("fiona approves an invoice, credits part of it and reads the open amount", 
   await expect(page.getByTestId("payment-status")).toHaveCount(0);
   await page.getByRole("button", { name: "Match" }).click();
   await expect(page.getByTestId("status")).toHaveText("MATCHED");
+  // Fiona entered the credit note, so Ada approves it; Fiona carries on.
+  const noteUrl = page.url();
+  await page.context().clearCookies();
+  await login(page, "admin@hexprocure.dev");
+  await page.goto(noteUrl);
   await page.getByRole("button", { name: "Approve invoice" }).click();
   await expect(page.getByTestId("status")).toHaveText("APPROVED");
+  await page.context().clearCookies();
+  await login(page, "fiona@hexprocure.dev");
+  await page.goto(noteUrl);
 
   await page.getByRole("link", { name: NUMBER, exact: true }).click();
   await page.waitForURL(invoiceUrl);
