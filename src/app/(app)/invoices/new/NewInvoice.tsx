@@ -8,6 +8,7 @@ import { BTN_PRIMARY, BTN_SECONDARY } from "@/components/ui";
 import { importedNoOrderLines, toMajor } from "@/lib/invoice-draft";
 import { t } from "@/lib/i18n";
 import { EInvoiceImport, ImportSummary, type Imported } from "./EInvoiceImport";
+import { EInvoiceValidation } from "./EInvoiceValidation";
 import { ImportedCreditNote, type CreditableInvoice } from "./ImportedCreditNote";
 import { NoOrderForm, type Option } from "./NoOrderForm";
 
@@ -44,9 +45,10 @@ export function NewInvoice({ pos, suppliers, costCenters, creditable }: Props) {
   }
 
   /** The invoice is saved by now, so a failure here is reported and nothing is retried or rolled back. */
-  async function attach(file: File, id: string) {
+  async function attach(file: File, id: string, container: Imported["source"]["container"]) {
     const form = new FormData();
-    form.set("file", new File([file], file.name, { type: "application/xml" }));
+    // The type follows the bytes the route read: a PDF stays a PDF.
+    form.set("file", new File([file], file.name, { type: container === "PDF" ? "application/pdf" : "application/xml" }));
     form.set("entityType", "invoice");
     form.set("entityId", id);
     const res = await fetch("/api/v1/attachments", { method: "POST", body: form }).catch(() => null);
@@ -61,11 +63,12 @@ export function NewInvoice({ pos, suppliers, costCenters, creditable }: Props) {
     </button>
   );
 
-  function importedForm({ file, draft, proposals }: Imported) {
-    const onSaved = (id: string) => void attach(file, id);
+  function importedForm(current: Imported) {
+    const { file, draft, proposals, source } = current;
+    const onSaved = (id: string) => void attach(file, id, source.container);
     const statedTax = draft.statedTaxMinor === null ? "" : toMajor(draft.statedTaxMinor, draft.currency);
     if (draft.kind === "CREDIT_NOTE") {
-      return <ImportedCreditNote invoices={creditable} imported={{ file, draft, proposals }} onSaved={onSaved} />;
+      return <ImportedCreditNote invoices={creditable} imported={current} onSaved={onSaved} />;
     }
     if (proposals.purchaseOrderId) {
       const { number, issueDate, dueDate, lines } = draft;
@@ -103,6 +106,7 @@ export function NewInvoice({ pos, suppliers, costCenters, creditable }: Props) {
         {choice(false, t("invoices.without_po"))}
       </div>
       {imported && !unattached && <ImportSummary draft={imported.draft} proposals={imported.proposals} />}
+      {imported && !unattached && <EInvoiceValidation validation={imported.validation} />}
       {unattached ? (
         <p role="alert" className="rounded-lg bg-amber-50 text-amber-800 text-[13px] px-3 py-2">
           {t("invoices.einvoice_not_attached")}{" "}
