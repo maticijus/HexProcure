@@ -40,7 +40,7 @@ const RULE_IDS: readonly string[] = [
 const NO_CASE = [
   "BR-B-01", "BR-B-02", "BR-CL-08", "BR-CL-22", "BR-CL-25", "BR-CL-26",
   "BR-CO-05", "BR-CO-06", "BR-CO-07", "BR-CO-08",
-  "BR-DEC-01", "BR-DEC-02", "BR-DEC-05", "BR-DEC-06", "BR-DEC-07", "BR-DEC-08",
+  "BR-DEC-01", "BR-DEC-02", "BR-DEC-05", "BR-DEC-06",
   "BR-DEC-09", "BR-DEC-10", "BR-DEC-11", "BR-DEC-12", "BR-DEC-13", "BR-DEC-14",
   "BR-DEC-15", "BR-DEC-16", "BR-DEC-17", "BR-DEC-18", "BR-DEC-19", "BR-DEC-20",
   "BR-DEC-23", "BR-DEC-24", "BR-DEC-25", "BR-DEC-27", "BR-DEC-28",
