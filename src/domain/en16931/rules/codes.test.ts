@@ -129,8 +129,11 @@ describe("EN 16931 own cases, codes", () => {
     "BR-CL-04-fund-pass.xml",
     "BR-CL-04-metal-pass.xml",
     "BR-CL-04-xxx-pass.xml",
+    "BR-CL-04-empty-fail.xml",
     "BR-CL-05-empty-fail.xml",
     "BR-CL-06-empty-fail.xml",
+    "BR-CL-17-empty-fail.xml",
+    "BR-CL-18-empty-fail.xml",
     "BR-CL-03-ubl-subtotal-count.xml",
     "BR-CL-03-ubl-header-count.xml",
     "BR-CL-03-ubl-two-count.xml",
@@ -169,6 +172,18 @@ describe("EN 16931 own cases, codes", () => {
         expect(ids).not.toContain(rule);
     });
   }
+
+  it("BR-CL-04-empty-fail: an empty invoice currency code fails BR-CL-04", () => {
+    expect(run("BR-CL-04-empty-fail.xml")).toContain("BR-CL-04");
+  });
+
+  it("BR-CL-17-empty-fail: an empty allowance tax category code fails BR-CL-17", () => {
+    expect(run("BR-CL-17-empty-fail.xml")).toContain("BR-CL-17");
+  });
+
+  it("BR-CL-18-empty-fail: an empty header tax category code fails BR-CL-18", () => {
+    expect(run("BR-CL-18-empty-fail.xml")).toContain("BR-CL-18");
+  });
 
   it("BR-CL-05-empty-fail: an empty tax currency code fails BR-CL-05", () => {
     expect(run("BR-CL-05-empty-fail.xml")).toContain("BR-CL-05");
