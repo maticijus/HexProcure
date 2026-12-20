@@ -1,11 +1,12 @@
-import { EInvoiceRefusal, MAX_EINVOICE_BYTES } from "@/domain/einvoice";
-import { EInvoicePdfRefusal, MAX_PDF_BYTES } from "@/domain/einvoice-pdf";
+import { EInvoiceRefusal } from "@/domain/einvoice";
+import { EInvoicePdfRefusal } from "@/domain/einvoice-pdf";
 import { validateEn16931 } from "@/domain/en16931/evaluate";
 import type { StoredFinding } from "@/domain/en16931/rule-set-link";
 import { EN16931_RULES } from "@/domain/en16931/rules";
 import type { En16931Result } from "@/domain/en16931/result";
 import { extractEInvoiceXml } from "@/lib/einvoice/pdf-embedded";
 import { readEInvoiceXml } from "@/lib/einvoice/xml-tree";
+import { einvoiceContainer, einvoiceMaxBytes } from "@/lib/invoice-upload";
 
 /** What the attachment row keeps. Ids, levels, counts and line positions only: no text from the file, no sentences. */
 export type StoredEInvoiceCheck = {
@@ -18,14 +19,14 @@ export type StoredEInvoiceCheck = {
   structure: { foreignNamespaceElements: number; unreadElements: number };
 };
 
-const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
-
-/** XML if the first byte after an optional BOM and white space is "<", PDF if the file starts with its header. */
+/** Container and size cap come from the import rule (`invoice-upload`); only the XML first-byte test is local. */
 function containerOf(bytes: Uint8Array): "XML" | "PDF" | null {
-  if (PDF_MAGIC.every((b, i) => bytes[i] === b)) return bytes.length <= MAX_PDF_BYTES ? "PDF" : null;
+  const container = einvoiceContainer(bytes);
+  if (bytes.length > einvoiceMaxBytes(container)) return null;
+  if (container === "PDF") return "PDF";
   let i = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
   while (i < bytes.length && [0x20, 0x09, 0x0a, 0x0d].includes(bytes[i])) i++;
-  return bytes[i] === 0x3c && bytes.length <= MAX_EINVOICE_BYTES ? "XML" : null;
+  return bytes[i] === 0x3c ? "XML" : null;
 }
 
 /** The summary of the rule check of one file, or null when the file is no readable e-invoice. Never throws. */
