@@ -366,8 +366,8 @@ const exists = (values: unknown[]) => values.length > 0;
 const filled = (values: Val[]) => values.some((v) => !blank(v.text));
 const has = (values: Val[], text: string) =>
   values.some((v) => v.text === text);
-const shares = (a: Val[], b: Val[]) =>
-  a.some((x) => b.some((y) => x.text === y.text));
+const texts = (values: Val[]) => new Set(values.map((v) => v.text));
+const shares = (a: Val[], b: Set<string>) => a.some((x) => b.has(x.text));
 
 const lines = (doc: Group) => bg(doc, "BG-25");
 const inLines = (id: string) => (doc: Group) =>
@@ -410,9 +410,15 @@ function endsBefore(start: Val[], end: Val[], syntax: Syntax): boolean {
     const e = ISO_DATE.exec(end[0].text.trim())?.[1];
     return s !== undefined && e !== undefined && e < s;
   }
-  const s = start.filter((v) => v.attrs.format === "102");
-  const e = end.filter((v) => v.attrs.format === "102");
-  return !e.some((later) => s.some((earlier) => later.text >= earlier.text));
+  // Fires unless some end is on or after some start, which is the latest end against the earliest start.
+  const texts102 = (values: Val[]) =>
+    values.filter((v) => v.attrs.format === "102").map((v) => v.text);
+  const s = texts102(start);
+  const e = texts102(end);
+  if (s.length === 0 || e.length === 0) return true;
+  const earliest = s.reduce((a, b) => (b < a ? b : a));
+  const latest = e.reduce((a, b) => (b > a ? b : a));
+  return latest < earliest;
 }
 
 const periodOrder =
@@ -509,14 +515,17 @@ const CHECKS: Record<string, Check> = {
   "BR-16": once((d) => lines(d).length > 0),
   // A payee that is the seller needs no name; one that differs needs a name. UBL compares names and identifiers,
   // CII also the legal registration identifiers.
-  "BR-17": (d, s) =>
-    each(root("BG-10"), (payee) => {
-      const sellers = bg(d, "BG-4");
-      const same = (own: string, seller: string) =>
-        shares(
-          bt(payee, own),
-          sellers.flatMap((x) => bt(x, seller)),
-        );
+  "BR-17": (d, s) => {
+    const sellers = bg(d, "BG-4");
+    const seller = new Map(
+      ["BT-27", "BT-28", "BT-29", "BT-30"].map((id) => [
+        id,
+        texts(sellers.flatMap((x) => bt(x, id))),
+      ]),
+    );
+    return each(root("BG-10"), (payee) => {
+      const same = (own: string, sellerId: string) =>
+        shares(bt(payee, own), seller.get(sellerId) ?? new Set());
       if (!exists(bt(payee, "BT-59"))) return false;
       if (s === "UBL")
         return !same("BT-59", "BT-28") && !same("BT-60", "BT-29");
@@ -525,7 +534,8 @@ const CHECKS: Record<string, Check> = {
         !same("BT-60", "BT-29") &&
         !same("BT-61", "BT-30")
       );
-    })(d, s),
+    })(d, s);
+  },
   "BR-18": each(root("BG-11"), (g) => filled(bt(g, "BT-62"))),
   "BR-19": each(root("BG-11"), (g) => exists(bg(g, "BG-12"))),
   "BR-20": (d, s) =>
@@ -603,7 +613,7 @@ const CHECKS: Record<string, Check> = {
   "BR-53": once((d, s) => {
     if (!exists(bt(d, "BT-6"))) return true;
     if (!exists(bt(d, "BT-111"))) return false;
-    return s === "UBL" || !shares(bt(d, "BT-6"), bt(d, "BT-5"));
+    return s === "UBL" || !shares(bt(d, "BT-6"), texts(bt(d, "BT-5")));
   }),
   "BR-54": each(
     inLines("BG-32"),
@@ -645,9 +655,10 @@ const CHECKS: Record<string, Check> = {
       !has(categoryCodes(d), "B") ||
       countryCodes(d, s).every((v) => v.text === "IT"),
   ),
-  "BR-B-02": once(
-    (d) => !(has(categoryCodes(d), "B") && has(categoryCodes(d), "S")),
-  ),
+  "BR-B-02": once((d) => {
+    const codes = categoryCodes(d);
+    return !(has(codes, "B") && has(codes, "S"));
+  }),
 };
 
 /** UBL: every identifier carries its scheme. CII: the first identifier does (the artefact looks at the first one only). */
