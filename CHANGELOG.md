@@ -6,11 +6,13 @@ All notable changes to HexProcure are documented here, grouped loosely per
 ## [Unreleased]
 
 Closes the invoice without an order, the credit note, the requisition and the
-payment file in the ways the Known gaps of the last release listed. Apply migrations `0029`
-and `0030` with `scripts/migrate.mjs` (see `docs/deployment.md`).
+payment file in the ways the Known gaps of the last release listed. Apply migrations `0029`,
+`0030` and `0031` with `scripts/migrate.mjs` (see `docs/deployment.md`).
 
 ### Added
 
+- **Invoice rules**: an ADMIN applies one of three starting lists (EU, UK, US) at `/admin/invoice-rules` or with `POST /api/v1/invoice-rules/active`, changes the level, parameters and label of each rule, compares with the shipped template, resets one rule or the set, and turns the set off. Seven routes, session only, reads FINANCE or ADMIN, writes ADMIN. Audited as `invoice_rule_set`. Migration `0031_invoice_rule_sets` (one new table). See `docs/invoice-rules.md`.
+- **Rule check on invoices**: `ruleCheck` on `GET /api/v1/invoices/:id`, `POST /api/v1/invoices` and `POST /api/v1/invoices/:id/match`, a card on the invoice page, and a `BLOCK` rule stops `POST /api/v1/invoices/:id/approve` with 409 `INVOICE_RULE_BLOCK`. Credit notes are not checked.
 - **Reject an invoice**: `POST /api/v1/invoices/:id/reject` with a `reason` (1 to 500 characters). An invoice without an order is rejected from `MATCHED` by the role of its current approval step or an ADMIN; a credit note is rejected from `PENDING`, `MATCHED` or `EXCEPTION` by FINANCE or ADMIN. An invoice with an order cannot be rejected. Session only; every API token is refused. Audited as `REJECTED`.
 - **Void a credit note**: `POST /api/v1/invoices/:id/void` with a `reason`, for an `APPROVED` credit note, by FINANCE or ADMIN and not by the user recorded as its approver. The note stops counting for the credit cap, order quantities, `creditedMinor`, aging and analytics, and the budget rows it wrote are deleted. Refused while the credited invoice is `SCHEDULED` or in a live payment file, when the freed order quantity was invoiced again, and (without an order) when the returned budget was spent. Session only. Audited as `VOIDED`. The invoice page has a "Void credit note" button.
 - **Second approver on an invoice without an order**: the person who entered the invoice cannot approve it, and no person decides two steps of one invoice. An ADMIN is bound by both rules. The refusal is 403 and names the role when no other active user holds it.
