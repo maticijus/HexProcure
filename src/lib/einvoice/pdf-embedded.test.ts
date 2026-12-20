@@ -1,0 +1,612 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import { EInvoiceRefusal } from "@/domain/einvoice";
+import {
+  EInvoicePdfRefusal,
+  MAX_PDF_BYTES,
+  MAX_PDF_XML_BYTES,
+  PDF_REFUSALS,
+  type EInvoicePdfRule,
+} from "@/domain/einvoice-pdf";
+import { extractEInvoiceXml } from "./pdf-embedded";
+import {
+  catalogOf,
+  concat,
+  efStream,
+  FREE,
+  latin1,
+  lit,
+  PAGE,
+  PAGES,
+  PDF_FIXTURE_DIR,
+  PdfBuilder,
+  PNG_BYTES,
+  pdfWithAttachments,
+  stream,
+  treeOf,
+  writeClassic,
+  writeObjects,
+  XML_ATTACK_FILES,
+  xmlFixture,
+  zlibStored,
+  zlibZeros,
+  type AttachSpec,
+  type XrefEntry,
+} from "./pdf-fixture.test-support";
+import { readEInvoiceXml } from "./xml-tree";
+
+const CII = xmlFixture("cii-invoice.xml");
+const CREDIT = xmlFixture("cii-credit-note.xml");
+const fixture = (path: string) => new Uint8Array(readFileSync(join(PDF_FIXTURE_DIR, path)));
+const one = (name: string, extra: Partial<AttachSpec> = {}): AttachSpec => ({
+  name,
+  data: CII,
+  ...extra,
+});
+const MIB = 1024 * 1024;
+
+function attempt(bytes: Uint8Array) {
+  const started = performance.now();
+  try {
+    return { ok: extractEInvoiceXml(bytes), ms: performance.now() - started };
+  } catch (error) {
+    if (!(error instanceof EInvoicePdfRefusal)) throw error;
+    return {
+      rule: error.rule as EInvoicePdfRule,
+      message: error.message,
+      ms: performance.now() - started,
+    };
+  }
+}
+const refusal = (bytes: Uint8Array): EInvoicePdfRule => {
+  const result = attempt(bytes);
+  if (!("rule" in result)) throw new Error("expected a refusal");
+  expect(result.ms).toBeLessThan(2000);
+  expect(result.message).toBe(PDF_REFUSALS[result.rule]);
+  return result.rule;
+};
+const read = (bytes: Uint8Array) => {
+  const result = attempt(bytes);
+  if (!("ok" in result)) throw new Error(`expected a read, got ${result.rule}`);
+  return result.ok;
+};
+/** Entries 0..count-1 of a cross-reference stream: free unless named. */
+const entries = (count: number, set: Record<number, XrefEntry>): XrefEntry[] =>
+  Array.from({ length: count }, (_, n) => set[n] ?? FREE);
+
+describe("extractEInvoiceXml, the cases of the table", () => {
+  it("Not a PDF (%PDF- is not at byte 0)", () => {
+    expect(refusal(CII)).toBe("PDF_NOT_A_PDF");
+    expect(refusal(new Uint8Array(0))).toBe("PDF_NOT_A_PDF");
+    expect(refusal(concat(latin1("\n"), pdfWithAttachments([one("factur-x.xml")])))).toBe("PDF_NOT_A_PDF");
+  });
+
+  it("More than 10 MiB", () => {
+    expect(refusal(concat(latin1("%PDF-"), new Uint8Array(MAX_PDF_BYTES + 1 - 5)))).toBe("PDF_TOO_LARGE");
+  });
+
+  it("Encryption (an /Encrypt key in any trailer or cross-reference stream)", () => {
+    expect(refusal(fixture("attacks/encrypt.pdf"))).toBe("PDF_ENCRYPTED");
+    const b = writeObjects([one("factur-x.xml")]);
+    b.xrefStream(
+      9,
+      entries(10, {
+        1: { type: 1, f2: b.offsets.get(1)!, f3: 0 },
+        9: { type: 1, f2: b.position, f3: 0 },
+      }),
+      "/Root 1 0 R /Encrypt 4 0 R",
+    );
+    expect(refusal(b.toBytes())).toBe("PDF_ENCRYPTED");
+  });
+
+  it("Classic cross-reference table", () => {
+    const result = read(fixture("cii-classic.pdf"));
+    expect(result.name).toBe("factur-x.xml");
+    expect(Buffer.from(result.xml).equals(Buffer.from(CII))).toBe(true);
+  });
+
+  it("Cross-reference stream, hybrid file with /XRefStm", () => {
+    expect(Buffer.from(read(fixture("cii-xref-stream.pdf")).xml).equals(Buffer.from(CII))).toBe(true);
+    // hybrid: a classic table that hides the compressed objects as free, and an /XRefStm that defines them
+    const spec = one("factur-x.xml");
+    const b = new PdfBuilder();
+    b.obj(10, efStream(CII));
+    const index = b.objStream(8, [
+      { num: 1, body: catalogOf([spec], {}) },
+      { num: 2, body: PAGES },
+      { num: 3, body: PAGE },
+      { num: 4, body: treeOf([spec]) },
+      {
+        num: 11,
+        body: `<< /Type /Filespec /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`,
+      },
+    ]);
+    const set: Record<number, XrefEntry> = {};
+    for (const [num, i] of index) set[num] = { type: 2, f2: 8, f3: i };
+    const xs = b.xrefStream(9, entries(12, set), "/Root 1 0 R");
+    b.classicXref([8, 10], "/Root 1 0 R", {
+      free: [0, 1, 2, 3, 4, 11],
+      xrefStm: xs,
+      size: 12,
+    });
+    expect(read(b.toBytes()).name).toBe("factur-x.xml");
+  });
+
+  it("Cross-reference stream with another filter than FlateDecode is refused, PDF_UNSUPPORTED", () => {
+    const b = writeObjects([one("factur-x.xml")]);
+    b.xrefStream(9, entries(10, {}), "/Root 1 0 R", { filter: "/LZWDecode" });
+    expect(refusal(b.toBytes())).toBe("PDF_UNSUPPORTED");
+  });
+
+  it("Compressed object streams", () => {
+    expect(read(fixture("cii-xref-stream.pdf")).name).toBe("factur-x.xml");
+  });
+
+  it("Compressed object streams: at most 64 object streams opened, over that PDF_LIMIT", () => {
+    const build = (count: number) => {
+      const b = new PdfBuilder();
+      const spec = one("factur-x.xml");
+      b.obj(1, catalogOf([spec], { af: false }))
+        .obj(2, PAGES)
+        .obj(3, PAGE);
+      b.obj(4, `<< /Kids [${Array.from({ length: count }, (_, i) => `${100 + i} 0 R`).join(" ")}] >>`);
+      b.obj(10, efStream(CII));
+      const set: Record<number, XrefEntry> = {};
+      for (let i = 0; i < count; i++) {
+        const body = i === 0 ? `<< /Names [${lit("factur-x.xml")} 11 0 R] >>` : "<< /Names [] >>";
+        b.objStream(200 + i, [{ num: 100 + i, body }]);
+        set[100 + i] = { type: 2, f2: 200 + i, f3: 0 };
+        set[200 + i] = { type: 1, f2: b.offsets.get(200 + i)!, f3: 0 };
+      }
+      for (const n of [1, 2, 3, 4, 10]) set[n] = { type: 1, f2: b.offsets.get(n)!, f3: 0 };
+      b.obj(11, `<< /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`);
+      set[11] = { type: 1, f2: b.offsets.get(11)!, f3: 0 };
+      set[400] = { type: 1, f2: b.position, f3: 0 };
+      b.xrefStream(400, entries(401, set), "/Root 1 0 R");
+      return b.toBytes();
+    };
+    expect(read(build(64)).name).toBe("factur-x.xml");
+    expect(refusal(build(65))).toBe("PDF_LIMIT");
+  });
+
+  it("Incremental updates (/Prev chain): followed newest first, the newest definition of an object wins", () => {
+    expect(Buffer.from(read(fixture("cii-incremental.pdf")).xml).equals(Buffer.from(CREDIT))).toBe(true);
+    const { b, xref } = writeClassic([one("factur-x.xml")]);
+    b.classicXref([], "/Root 1 0 R", { prev: xref, free: [11], size: 12 });
+    expect(refusal(b.toBytes())).toBe("PDF_NO_EINVOICE");
+  });
+
+  it("Incremental updates: at most 32 sections, over that PDF_LIMIT", () => {
+    const build = (sections: number) => {
+      const { b, xref } = writeClassic([one("factur-x.xml")]);
+      let prev = xref;
+      for (let i = 1; i < sections; i++) prev = b.classicXref([10], "/Root 1 0 R", { prev, size: 12 });
+      return b.toBytes();
+    };
+    expect(read(build(32)).name).toBe("factur-x.xml");
+    expect(refusal(build(33))).toBe("PDF_LIMIT");
+  });
+
+  it("Incremental updates: a /Prev loop is refused, PDF_DAMAGED", () => {
+    expect(refusal(fixture("attacks/prev-loop.pdf"))).toBe("PDF_DAMAGED");
+  });
+
+  it("Broken offsets, missing endobj, a length that lies", () => {
+    const files = [one("factur-x.xml")];
+    const wrongOffset = writeObjects(files);
+    wrongOffset.offsets.set(10, wrongOffset.offsets.get(10)! + 7);
+    wrongOffset.classicXref([...wrongOffset.offsets.keys()], "/Root 1 0 R", {
+      free: [0],
+    });
+    expect(refusal(wrongOffset.toBytes())).toBe("PDF_DAMAGED");
+
+    const noEndobj = new PdfBuilder();
+    noEndobj.obj(1, catalogOf(files, {})).obj(2, PAGES).obj(3, PAGE).obj(4, treeOf(files));
+    noEndobj.offsets.set(10, noEndobj.position);
+    noEndobj.raw("10 0 obj\n").raw(efStream(CII)).raw("\n");
+    noEndobj.obj(11, `<< /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`);
+    noEndobj.classicXref([...noEndobj.offsets.keys()], "/Root 1 0 R", {
+      free: [0],
+    });
+    expect(refusal(noEndobj.toBytes())).toBe("PDF_DAMAGED");
+
+    const shortLength = new PdfBuilder();
+    shortLength.obj(1, catalogOf(files, {})).obj(2, PAGES).obj(3, PAGE).obj(4, treeOf(files));
+    shortLength.obj(10, stream("/Type /EmbeddedFile", CII, 10));
+    shortLength.obj(11, `<< /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`);
+    shortLength.classicXref([...shortLength.offsets.keys()], "/Root 1 0 R", {
+      free: [0],
+    });
+    expect(refusal(shortLength.toBytes())).toBe("PDF_DAMAGED");
+
+    expect(refusal(fixture("attacks/stream-length-beyond.pdf"))).toBe("PDF_DAMAGED");
+    expect(refusal(fixture("attacks/truncated.pdf"))).toBe("PDF_DAMAGED");
+  });
+
+  it("A stream whose /Length is an indirect reference is read", () => {
+    const files = [one("factur-x.xml")];
+    const b = new PdfBuilder();
+    b.obj(1, catalogOf(files, {})).obj(2, PAGES).obj(3, PAGE).obj(4, treeOf(files));
+    b.obj(10, stream("/Type /EmbeddedFile", CII, "30 0 R"));
+    b.obj(11, `<< /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`);
+    b.obj(30, String(CII.length));
+    b.classicXref([...b.offsets.keys()], "/Root 1 0 R", { free: [0] });
+    expect(Buffer.from(read(b.toBytes()).xml).equals(Buffer.from(CII))).toBe(true);
+  });
+
+  describe("More than 50,000 objects, a dictionary nested deeper than 16, a reference chain longer than 16, a name tree deeper than 8 or wider than 256 nodes, more than 32 embedded files", () => {
+    it("more than 50,000 objects", () => {
+      expect(refusal(fixture("attacks/objects-60000.pdf"))).toBe("PDF_LIMIT");
+    });
+
+    it("a dictionary nested deeper than 16", () => {
+      expect(refusal(fixture("attacks/nested-40.pdf"))).toBe("PDF_LIMIT");
+      const nest = (n: number) =>
+        pdfWithAttachments([one("factur-x.xml")], {
+          catalogExtra: `/Deep ${"[".repeat(n)}${"]".repeat(n)}`,
+        });
+      expect(read(nest(15)).name).toBe("factur-x.xml");
+      expect(refusal(nest(16))).toBe("PDF_LIMIT");
+      expect(
+        refusal(
+          pdfWithAttachments([one("factur-x.xml")], {
+            catalogExtra: `/Deep ${"[".repeat(100_000)}`,
+          }),
+        ),
+      ).toBe("PDF_LIMIT");
+    });
+
+    const chained = (hops: number, loop = false) => {
+      const spec = one("factur-x.xml");
+      const b = new PdfBuilder();
+      b.obj(1, catalogOf([spec], { tree: false }).replace(">>", "/Names 40 0 R >>"))
+        .obj(2, PAGES)
+        .obj(3, PAGE);
+      b.obj(4, treeOf([spec])).obj(10, efStream(CII));
+      b.obj(11, `<< /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`);
+      for (let i = 0; i < hops; i++) b.obj(40 + i, `${loop && i === hops - 1 ? 40 : 41 + i} 0 R`);
+      if (!loop) b.obj(40 + hops, "<< /EmbeddedFiles 4 0 R >>");
+      b.classicXref([...b.offsets.keys()], "/Root 1 0 R", { free: [0] });
+      return b.toBytes();
+    };
+    it("a reference chain longer than 16", () => {
+      expect(read(chained(16)).name).toBe("factur-x.xml");
+      expect(refusal(chained(17))).toBe("PDF_LIMIT");
+      expect(refusal(chained(5, true))).toBe("PDF_DAMAGED");
+    });
+
+    const tree = (shape: (b: PdfBuilder) => string) => {
+      const spec = one("factur-x.xml");
+      const b = new PdfBuilder();
+      b.obj(1, catalogOf([spec], { af: false }))
+        .obj(2, PAGES)
+        .obj(3, PAGE)
+        .obj(10, efStream(CII));
+      b.obj(11, `<< /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`);
+      b.obj(4, shape(b));
+      b.classicXref([...b.offsets.keys()], "/Root 1 0 R", { free: [0] });
+      return b.toBytes();
+    };
+    // the root is depth 1; node 99+d sits at depth d and the node at depth `levels` holds the file
+    const deep = (levels: number) => (b: PdfBuilder) => {
+      for (let d = 2; d <= levels; d++) {
+        b.obj(99 + d, d === levels ? `<< /Names [${lit("factur-x.xml")} 11 0 R] >>` : `<< /Kids [${100 + d} 0 R] >>`);
+      }
+      return "<< /Kids [101 0 R] >>";
+    };
+    it("a name tree deeper than 8", () => {
+      expect(read(tree(deep(8))).name).toBe("factur-x.xml");
+      expect(refusal(tree(deep(9)))).toBe("PDF_LIMIT");
+    });
+
+    it("a name tree wider than 256 nodes", () => {
+      const wide = (kids: number) => (b: PdfBuilder) => {
+        for (let i = 0; i < kids; i++)
+          b.obj(100 + i, i === 0 ? `<< /Names [${lit("factur-x.xml")} 11 0 R] >>` : "<< /Names [] >>");
+        return `<< /Kids [${Array.from({ length: kids }, (_, i) => `${100 + i} 0 R`).join(" ")}] >>`;
+      };
+      expect(read(tree(wide(255))).name).toBe("factur-x.xml");
+      expect(refusal(tree(wide(300)))).toBe("PDF_LIMIT");
+    });
+
+    it("more than 32 embedded files", () => {
+      const many = (n: number) =>
+        pdfWithAttachments(Array.from({ length: n }, (_, i) => one(`other${i}.xml`, { data: new Uint8Array(4) })));
+      expect(refusal(many(32))).toBe("PDF_NO_EINVOICE");
+      expect(refusal(many(33))).toBe("PDF_LIMIT");
+    });
+  });
+
+  it("Embedded file stream with no filter or FlateDecode", () => {
+    expect(
+      Buffer.from(read(pdfWithAttachments([one("factur-x.xml", { encoding: "none" })])).xml).equals(Buffer.from(CII)),
+    ).toBe(true);
+    const real = {
+      filter: "/FlateDecode",
+      bytes: new Uint8Array(deflateSync(CII)),
+    };
+    expect(
+      Buffer.from(read(pdfWithAttachments([one("factur-x.xml", { encoding: real })])).xml).equals(Buffer.from(CII)),
+    ).toBe(true);
+    const single = {
+      filter: "[/FlateDecode]",
+      bytes: new Uint8Array(deflateSync(CII)),
+    };
+    expect(read(pdfWithAttachments([one("factur-x.xml", { encoding: single })])).name).toBe("factur-x.xml");
+  });
+
+  it("Embedded file stream: inflate stops at 5 MiB for the XML", () => {
+    const zeros = (n: number) =>
+      pdfWithAttachments([
+        one("factur-x.xml", {
+          encoding: { filter: "/FlateDecode", bytes: zlibZeros(n) },
+        }),
+      ]);
+    expect(read(zeros(MAX_PDF_XML_BYTES)).xml.length).toBe(MAX_PDF_XML_BYTES);
+    expect(refusal(zeros(MAX_PDF_XML_BYTES + 1))).toBe("PDF_LIMIT");
+    expect(
+      refusal(
+        pdfWithAttachments([
+          one("factur-x.xml", {
+            encoding: "none",
+            data: new Uint8Array(MAX_PDF_XML_BYTES + 1),
+          }),
+        ]),
+      ),
+    ).toBe("PDF_LIMIT");
+  });
+
+  it("Embedded file stream: inflate stops at 200 times the compressed size of a stream", () => {
+    const bytes = new Uint8Array(deflateSync(new Uint8Array(2 * MIB)));
+    expect(bytes.length * 200).toBeLessThan(2 * MIB);
+    expect(refusal(pdfWithAttachments([one("factur-x.xml", { encoding: { filter: "/FlateDecode", bytes } })]))).toBe(
+      "PDF_LIMIT",
+    );
+  });
+
+  it("Embedded file stream: inflate stops at 16 MiB for all streams of one file together", () => {
+    const build = (padding: number) => {
+      const spec = one("factur-x.xml", {
+        encoding: {
+          filter: "/FlateDecode",
+          bytes: zlibZeros(MAX_PDF_XML_BYTES),
+        },
+      });
+      const b = new PdfBuilder();
+      b.obj(10, efStream(CII, spec.encoding));
+      const members = [
+        { num: 1, body: catalogOf([spec], { af: false }) },
+        { num: 2, body: PAGES },
+        { num: 3, body: PAGE },
+        { num: 4, body: treeOf([spec]) },
+        {
+          num: 11,
+          body: `<< /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`,
+        },
+      ];
+      let header = "";
+      let bodies = "";
+      for (const m of members) {
+        header += `${m.num} ${bodies.length} `;
+        bodies += `${m.body}\n`;
+      }
+      const payload = latin1(header + bodies + " ".repeat(padding));
+      b.obj(
+        8,
+        stream(
+          `/Type /ObjStm /N ${members.length} /First ${header.length} /Filter /FlateDecode`,
+          new Uint8Array(deflateSync(payload)),
+        ),
+      );
+      const set: Record<number, XrefEntry> = {
+        8: { type: 1, f2: b.offsets.get(8)!, f3: 0 },
+        10: { type: 1, f2: b.offsets.get(10)!, f3: 0 },
+      };
+      members.forEach((m, i) => (set[m.num] = { type: 2, f2: 8, f3: i }));
+      set[9] = { type: 1, f2: b.position, f3: 0 };
+      b.xrefStream(9, entries(12, set), "/Root 1 0 R");
+      return b.toBytes();
+    };
+    expect(read(build(10 * MIB)).xml.length).toBe(MAX_PDF_XML_BYTES);
+    expect(refusal(build(12 * MIB))).toBe("PDF_LIMIT");
+  });
+
+  it("Embedded file stream: the inflate bomb is refused in time and without a large heap", () => {
+    const bomb = fixture("attacks/inflate-bomb.pdf");
+    const before = process.memoryUsage();
+    expect(refusal(bomb)).toBe("PDF_LIMIT");
+    const after = process.memoryUsage();
+    expect(after.heapUsed + after.external - (before.heapUsed + before.external)).toBeLessThan(64 * MIB);
+  });
+
+  it("Embedded file stream with another filter or a filter chain", () => {
+    expect(refusal(fixture("attacks/filter-chain.pdf"))).toBe("PDF_UNSUPPORTED");
+    expect(
+      refusal(
+        pdfWithAttachments([
+          one("factur-x.xml", {
+            encoding: { filter: "/LZWDecode", bytes: CII },
+          }),
+        ]),
+      ),
+    ).toBe("PDF_UNSUPPORTED");
+    expect(
+      refusal(
+        pdfWithAttachments([
+          one("factur-x.xml", {
+            encoding: { filter: "/ASCIIHexDecode", bytes: latin1("00>") },
+          }),
+        ]),
+      ),
+    ).toBe("PDF_UNSUPPORTED");
+  });
+
+  describe("One attachment named factur-x.xml, zugferd-invoice.xml or xrechnung.xml", () => {
+    it("takes each of the three names and hands the XML on unchanged", () => {
+      for (const [path, name] of [
+        ["cii-classic.pdf", "factur-x.xml"],
+        ["name-zugferd.pdf", "zugferd-invoice.xml"],
+        ["name-xrechnung.pdf", "xrechnung.xml"],
+      ] as const) {
+        const result = read(fixture(path));
+        expect(result.name).toBe(name);
+        expect(Buffer.from(result.xml).equals(Buffer.from(CII))).toBe(true);
+      }
+    });
+
+    it("compares without case", () => {
+      expect(read(pdfWithAttachments([one("FACTUR-X.XML")])).name).toBe("factur-x.xml");
+      expect(read(pdfWithAttachments([one("XRechnung.xml")])).name).toBe("xrechnung.xml");
+    });
+
+    it("reads /UF first, then /F", () => {
+      expect(read(pdfWithAttachments([one("factur-x.xml", { keys: "UF" })])).name).toBe("factur-x.xml");
+      expect(read(pdfWithAttachments([one("factur-x.xml", { keys: "F" })])).name).toBe("factur-x.xml");
+      const spec = one("factur-x.xml");
+      const b = writeObjects([spec]);
+      b.obj(11, `<< /F ${lit("other.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`);
+      b.classicXref([...b.offsets.keys()], "/Root 1 0 R", { free: [0] });
+      expect(read(b.toBytes()).name).toBe("factur-x.xml");
+      const c = writeObjects([spec]);
+      c.obj(11, `<< /F ${lit("factur-x.xml")} /UF ${lit("other.xml")} /EF << /F 10 0 R >> >>`);
+      c.classicXref([...c.offsets.keys()], "/Root 1 0 R", { free: [0] });
+      expect(refusal(c.toBytes())).toBe("PDF_NO_EINVOICE");
+    });
+
+    it("decodes a hex string, an escape and UTF-16BE, and matches the whole name only", () => {
+      const hex = (s: string) => `<${Buffer.from(s, "latin1").toString("hex")}>`;
+      const utf16 = `<FEFF${Buffer.from("factur-x.xml", "utf16le").swap16().toString("hex")}>`;
+      for (const nameRaw of [hex("factur-x.xml"), "(factur\\055x.xml)", utf16]) {
+        expect(read(pdfWithAttachments([one("x", { nameRaw })])).name).toBe("factur-x.xml");
+      }
+      for (const name of [
+        "dir/factur-x.xml",
+        "xfactur-x.xml",
+        "factur-x.xml ",
+        "factur-x.xml\0",
+        "factur-x.xml.bak",
+        "factur-x",
+      ]) {
+        expect(refusal(pdfWithAttachments([one(name)]))).toBe("PDF_NO_EINVOICE");
+      }
+    });
+
+    it("finds the file through the EmbeddedFiles name tree alone, through /AF alone, and counts a file in both once", () => {
+      expect(read(pdfWithAttachments([one("factur-x.xml")], { af: false })).name).toBe("factur-x.xml");
+      expect(read(pdfWithAttachments([one("factur-x.xml")], { tree: false })).name).toBe("factur-x.xml");
+      expect(read(pdfWithAttachments([one("factur-x.xml")])).name).toBe("factur-x.xml");
+    });
+  });
+
+  it("Two or more attachments with a known name", () => {
+    expect(refusal(fixture("attacks/two-known-names.pdf"))).toBe("PDF_SEVERAL_EINVOICES");
+  });
+
+  it("Attachments, none with a known name (also an XML file under another name)", () => {
+    expect(refusal(fixture("attacks/unknown-name.pdf"))).toBe("PDF_NO_EINVOICE");
+    expect(attempt(fixture("attacks/unknown-name.pdf"))).toMatchObject({
+      message: PDF_REFUSALS.PDF_NO_EINVOICE,
+    });
+  });
+
+  it("No attachment at all", () => {
+    expect(refusal(fixture("attacks/no-attachment.pdf"))).toBe("PDF_NO_EINVOICE");
+  });
+
+  it("ZUGFeRD-invoice.xml of version 1", () => {
+    expect(refusal(pdfWithAttachments([one("ZUGFeRD-invoice.xml")]))).toBe("PDF_NO_EINVOICE");
+  });
+
+  it("Other attachments beside the invoice XML (PDF, image)", () => {
+    const result = read(fixture("with-png.pdf"));
+    expect(result.name).toBe("factur-x.xml");
+    expect(Buffer.from(result.xml).equals(Buffer.from(CII))).toBe(true);
+    // the other attachment is never opened: its stream cannot be decoded
+    const broken = pdfWithAttachments([
+      {
+        name: "logo.png",
+        data: PNG_BYTES,
+        encoding: { filter: "/LZWDecode", bytes: PNG_BYTES },
+      },
+      one("factur-x.xml"),
+    ]);
+    expect(read(broken).name).toBe("factur-x.xml");
+  });
+
+  describe("The XML inside has a DOCTYPE, an entity declaration, a processing instruction or breaks a shape limit", () => {
+    it.each(XML_ATTACK_FILES)("%s is handed on and refused by the XML path as its bare twin is", (file) => {
+      const wrapped = read(fixture(`attacks/xml-${file.replace(/\.xml$/, "")}.pdf`));
+      const bare = xmlFixture(`attacks/${file}`);
+      expect(Buffer.from(wrapped.xml).equals(Buffer.from(bare))).toBe(true);
+      const rule = (bytes: Uint8Array) => {
+        try {
+          readEInvoiceXml(bytes);
+        } catch (error) {
+          if (error instanceof EInvoiceRefusal) return error.rule;
+          throw error;
+        }
+        return "none";
+      };
+      expect(rule(wrapped.xml)).not.toBe("none");
+      expect(rule(wrapped.xml)).toBe(rule(bare));
+    });
+  });
+
+  it("XMP metadata marker, page content, fonts, scripts and forms are not read", () => {
+    const spec = one("factur-x.xml");
+    const b = new PdfBuilder();
+    b.obj(1, catalogOf([spec], { catalogExtra: "/Metadata 50 0 R /AcroForm 51 0 R" }));
+    b.obj(2, PAGES)
+      .obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 53 0 R >>")
+      .obj(4, treeOf([spec]));
+    b.obj(10, efStream(CII)).obj(11, `<< /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`);
+    b.obj(50, stream("/Type /Metadata /Filter /LZWDecode", latin1("not xmp")));
+    b.obj(51, "<< /Fields [ (broken ");
+    b.obj(53, stream("/Filter /DCTDecode", latin1("junk")));
+    b.classicXref([...b.offsets.keys()], "/Root 1 0 R", { free: [0] });
+    expect(read(b.toBytes()).name).toBe("factur-x.xml");
+  });
+});
+
+describe("hostile input", () => {
+  const attacks: Array<[string, EInvoicePdfRule]> = [
+    ["inflate-bomb", "PDF_LIMIT"],
+    ["prev-loop", "PDF_DAMAGED"],
+    ["name-tree-self", "PDF_DAMAGED"],
+    ["stream-length-beyond", "PDF_DAMAGED"],
+    ["objects-60000", "PDF_LIMIT"],
+    ["nested-40", "PDF_LIMIT"],
+    ["two-known-names", "PDF_SEVERAL_EINVOICES"],
+    ["unknown-name", "PDF_NO_EINVOICE"],
+    ["encrypt", "PDF_ENCRYPTED"],
+    ["filter-chain", "PDF_UNSUPPORTED"],
+    ["no-attachment", "PDF_NO_EINVOICE"],
+    ["truncated", "PDF_DAMAGED"],
+  ];
+  it.each(attacks)("attacks/%s.pdf is refused with %s in under 2 seconds", (name, rule) => {
+    expect(refusal(fixture(`attacks/${name}.pdf`))).toBe(rule);
+  });
+
+  it("a deterministic set of mutants is read unchanged or refused, never anything else", () => {
+    let seed = 12345;
+    const next = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff);
+    for (const path of ["cii-classic.pdf", "cii-xref-stream.pdf", "cii-incremental.pdf"]) {
+      const good = fixture(path);
+      for (let i = 0; i < 300; i++) {
+        const mutant = good.slice();
+        for (let k = 0; k < 1 + (next() % 3); k++) mutant[next() % mutant.length] = next() % 256;
+        const result = attempt(mutant);
+        expect(result.ms).toBeLessThan(2000);
+        if ("ok" in result) expect(result.ok.name).toBe("factur-x.xml");
+      }
+    }
+  });
+
+  it("reads the same bytes whatever the starting offset of a view", () => {
+    const whole = fixture("cii-classic.pdf");
+    const view = new Uint8Array(concat(latin1("xx"), whole).buffer, 2);
+    expect(read(view).name).toBe("factur-x.xml");
+  });
+});
