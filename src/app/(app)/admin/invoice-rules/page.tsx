@@ -6,6 +6,7 @@ import { users } from "@/lib/db/schema";
 import { getActiveRuleSet, listRuleTemplates } from "@/lib/services/invoice-rule-sets";
 import { t } from "@/lib/i18n";
 import { ReadOnlyRule } from "./ReadOnlyRule";
+import { newKeys } from "./newKeys";
 import { RuleRow } from "./RuleRow";
 import { SetButton } from "./SetButtons";
 
@@ -65,17 +66,7 @@ export default async function InvoiceRulesPage() {
     ? (await db.select({ name: users.name }).from(users).where(eq(users.id, set.appliedByUserId)))[0]?.name
     : undefined;
   const newer = set && tpl && Number(tpl.version) > set.templateVersion;
-  const newKeys = !newer
-    ? []
-    : [
-        ...set.diff.missing,
-        ...tpl.rules
-          .filter((r) => {
-            const mine = set.rules.find((m) => m.key === r.key);
-            return mine && JSON.stringify(mine.check) !== JSON.stringify(r.check);
-          })
-          .map((r) => r.key),
-      ];
+  const newKeyList = newer ? newKeys(set, tpl) : [];
 
   return (
     <div>
@@ -98,7 +89,7 @@ export default async function InvoiceRulesPage() {
           </Card>
           {newer && (
             <p className="rounded-lg bg-blue-50 text-blue-900 text-[13px] px-4 py-3 mb-4">
-              {t("invoice_rules.active.newer", { title: tpl.title, version: tpl.version, current: set.templateVersion, keys: newKeys.join(", ") || "-" })}
+              {t("invoice_rules.active.newer", { title: tpl.title, version: tpl.version, current: set.templateVersion, keys: newKeyList.join(", ") || "-" })}
             </p>
           )}
           <Card>
