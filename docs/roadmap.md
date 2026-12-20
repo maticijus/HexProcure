@@ -40,8 +40,9 @@ Each release is cut only when its content is on `main` with green CI.
 
 - Invoice rule templates for the EU, the UK and the US that an ADMIN applies and then
   edits (on `main`).
-- Reject, void, withdraw, edit and resubmit, and the payment file "sent" mark and
-  release (on `main`).
+- Reject of an invoice without an order and of a credit note; void of a credit note;
+  withdraw, edit, cancel and resubmit of a requisition; the payment file "sent" mark
+  and the release of one invoice from a sent file (on `main`).
 - Planned, not on `main` yet: a rejected invoice goes back to the person who entered
   it; reject for an invoice that has a purchase order; a requester cannot approve
   their own requisition; open amounts subtract payments; the MCP server knows every
@@ -94,8 +95,8 @@ These are not rejected; they wait until a user asks for them.
 - A second payment file format or a currency other than EUR in the payment file.
 - Sending a payment file to a bank, bank connections, statement import.
 - Single sign-on.
-- AI lanes beyond the ones in [ai-roadmap.md](ai-roadmap.md) that are already built.
-- Sanctions screening of suppliers.
+- The AI lanes in [ai-roadmap.md](ai-roadmap.md) that are not built yet.
+- Sanctions screening of suppliers, which that page proposes as one of its lanes.
 
 ## How to change this page
 
