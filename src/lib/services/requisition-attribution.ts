@@ -13,25 +13,34 @@ export async function agentPriceLabels(requisitionIds: string[]): Promise<Map<st
 }
 
 /** Requisition id to the label of the agent token it was created or submitted through, read from the attribution
- *  stored on its audit rows when the action happened. Absent when a person (or a user token) did it. */
+ *  stored on its audit rows when the action happened. Only the last SUBMITTED row counts, so the label goes away
+ *  after a person resubmits. Absent when a person (or a user token) did it. */
 export async function agentSubmitters(requisitionIds: string[]): Promise<Map<string, { label: string; submitted: boolean }>> {
   if (requisitionIds.length === 0) return new Map();
   const rows = await db
-    .select({ id: auditEvents.entityId, action: auditEvents.action, label: sql<string>`${auditEvents.payload}->'token'->>'label'` })
+    .select({
+      id: auditEvents.entityId,
+      action: auditEvents.action,
+      kind: sql<string | null>`${auditEvents.payload}->'token'->>'kind'`,
+      label: sql<string | null>`${auditEvents.payload}->'token'->>'label'`,
+    })
     .from(auditEvents)
-    .where(
-      and(
-        eq(auditEvents.entityType, "requisition"),
-        inArray(auditEvents.action, ["CREATED", "SUBMITTED"]),
-        inArray(auditEvents.entityId, requisitionIds),
-        sql`${auditEvents.payload}->'token'->>'kind' = 'agent'`,
-        sql`${auditEvents.payload}->'token'->>'label' IS NOT NULL`,
-      ),
-    )
+    .where(and(eq(auditEvents.entityType, "requisition"), inArray(auditEvents.action, ["CREATED", "SUBMITTED"]), inArray(auditEvents.entityId, requisitionIds)))
     .orderBy(auditEvents.createdAt);
-  // Oldest first, so a later row wins. An agent SUBMITTED row makes it "submitted"; otherwise an agent CREATED row makes it "created".
+  // Oldest first, so a later row wins. An agent row of the last SUBMITTED makes it "submitted"; otherwise an agent CREATED row makes it "created".
+  const created = new Map<string, string>();
+  const submitted = new Map<string, string | null>();
+  for (const r of rows) {
+    const agent = r.kind === "agent" && r.label ? r.label : null;
+    if (r.action === "SUBMITTED") submitted.set(r.id, agent);
+    else if (agent) created.set(r.id, agent);
+  }
   const out = new Map<string, { label: string; submitted: boolean }>();
-  for (const r of rows) if (r.action === "SUBMITTED" || !out.get(r.id)?.submitted) out.set(r.id, { label: r.label, submitted: r.action === "SUBMITTED" });
+  for (const id of requisitionIds) {
+    const last = submitted.get(id);
+    if (last) out.set(id, { label: last, submitted: true });
+    else if (created.has(id)) out.set(id, { label: created.get(id)!, submitted: false });
+  }
   return out;
 }
 

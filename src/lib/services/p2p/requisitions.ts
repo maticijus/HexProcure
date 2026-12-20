@@ -10,8 +10,10 @@ import {
   users,
 } from "@/lib/db/schema";
 import { decideAgentAutoApproval } from "@/domain/agent-approval";
+import { requisitionDecision } from "@/domain/requisition-approval";
 import { toTokenContext, type TokenContext } from "@/lib/services/api-tokens";
 import { loadApprovalChain } from "./approval-chain";
+import { countEligibleApprovers } from "./eligible-approvers";
 import { actorMayOrder, budgetAllows, createPurchaseOrderInTx } from "./purchase-orders";
 import { audit, DomainError, type DbOrTx, type Tx } from "./shared";
 
@@ -184,17 +186,30 @@ export async function submitRequisition(requisitionId: string, actorUserId: stri
   });
 }
 
-async function loadDecidableApproval(tx: Tx, approvalId: string, actorUserId: string) {
+const REQUESTED_BY_ACTOR = "The person who requested a requisition cannot approve it";
+
+async function loadDecidableApproval(tx: Tx, approvalId: string, actorUserId: string, decision: "approve" | "reject") {
   const [actor] = await tx.select().from(users).where(eq(users.id, actorUserId));
   if (!actor) throw new DomainError("NOT_FOUND", "Actor not found");
 
   const [approval] = await tx.select().from(approvals).where(eq(approvals.id, approvalId));
   if (!approval) throw new DomainError("NOT_FOUND", "Approval not found");
 
-  if (actor.role !== approval.approverRole && actor.role !== "ADMIN") {
-    throw new DomainError("FORBIDDEN", `Requires ${approval.approverRole} role`);
-  }
   const [req] = await tx.select().from(requisitions).where(eq(requisitions.id, approval.requisitionId)).for("update");
+  const verdict = requisitionDecision(
+    { requesterId: req?.requesterId ?? "", approverRole: approval.approverRole },
+    { id: actor.id, role: actor.role },
+    decision,
+  );
+  if (!verdict.ok) {
+    if (verdict.reason === "WRONG_ROLE") throw new DomainError("FORBIDDEN", `Requires ${approval.approverRole} role`);
+    const none = (await countEligibleApprovers(tx, approval.approverRole, [req.requesterId])) === 0;
+    throw new DomainError(
+      "FORBIDDEN",
+      REQUESTED_BY_ACTOR +
+        (none ? `. No other active user holds the role ${approval.approverRole} or ADMIN: add one to approve this requisition` : ""),
+    );
+  }
   const [fresh] = await tx.select().from(approvals).where(eq(approvals.id, approvalId));
   if (fresh.supersededAt) {
     throw new DomainError("INVALID_STATE", "This approval belongs to an earlier round");
@@ -263,7 +278,7 @@ export async function decideApproval(
   comment?: string,
 ) {
   return db.transaction(async (tx) => {
-    const approval = await loadDecidableApproval(tx, approvalId, actorUserId);
+    const approval = await loadDecidableApproval(tx, approvalId, actorUserId, decision);
     return decision === "reject"
       ? rejectApproval(tx, approval, actorUserId, comment)
       : approveStep(tx, approval, actorUserId, comment);
