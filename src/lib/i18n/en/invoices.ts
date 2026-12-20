@@ -234,5 +234,13 @@ export const invoices = {
   "invoices.rule_check_blocked": "Approval is blocked until the rules marked Block approval pass.",
   "invoices.edit_and_resubmit": "Edit and resubmit",
   "invoices.resubmit_invoice": "Edit and resubmit invoice {number}",
+  "invoices.file_check_title": "Checks of the invoice file",
+  "invoices.source_rule_set": "Rule set",
+  "invoices.source_file_check": "File check",
+  "invoices.file_check_level_fatal": "Fatal",
+  "invoices.file_check_level_warning": "Warning",
+  "invoices.file_check_rules": "EN 16931 rules: ",
+  "invoices.file_check_counts": "{rules} rules run, release {release} of the rule files, {failed} rules failed.",
+  "invoices.file_check_no_block": "The file check does not block approval.",
   "invoices.resubmit_refused": "Only the person who entered a rejected invoice can edit and resubmit it.",
 } as const;
