@@ -136,17 +136,15 @@ describe("rejecting an invoice without a purchase order", () => {
 
   it("an unknown invoice is NOT_FOUND", async () => {
     const s = await seedOrg();
-    await expect(rejectInvoice(crypto.randomUUID(), { reason: "no" }, s.manager.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(rejectInvoice(crypto.randomUUID(), { reason: "no" }, s.finance.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
-  it("an invoice with a purchase order cannot be rejected", async () => {
+  it("an invoice with a purchase order is rejected by FINANCE or ADMIN", async () => {
     const { s, invoice } = await orderInvoice();
     await matchInvoiceById(invoice.id, s.finance.id);
-    await expect(rejectInvoice(invoice.id, { reason: "no" }, (await user("ADMIN")).id)).rejects.toMatchObject({
-      code: "INVALID_STATE",
-      message: "Only an invoice without a purchase order or a credit note that is not approved can be rejected",
-    });
-    expect((await stored(invoice.id)).status).toBe("MATCHED");
+    await expect(rejectInvoice(invoice.id, { reason: "no" }, s.manager.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await rejectInvoice(invoice.id, { reason: "no" }, (await user("ADMIN")).id);
+    expect((await stored(invoice.id)).status).toBe("REJECTED");
   });
 
   it("an API token cannot reject, also in the service", async () => {

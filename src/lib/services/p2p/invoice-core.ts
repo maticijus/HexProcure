@@ -101,6 +101,7 @@ export type QtyByPoLine = Record<string, number>;
 
 /** The TypeScript side of CREDIT_SIGN, for rows that are already committed. */
 export function signed({ kind, status }: Pick<Invoice, "kind" | "status">, value: number) {
+  if (status === "REJECTED" || status === "VOIDED") return 0;
   if (kind !== "CREDIT_NOTE") return value;
   return status === "APPROVED" ? -value : 0;
 }

@@ -37,10 +37,11 @@ export const BILLING_NET = sql`CASE WHEN pl.kind = 'SERVICE'
   THEN COALESCE(il.amount_minor::bigint, il.quantity::bigint * il.unit_price_minor)
   ELSE il.quantity::bigint * il.unit_price_minor END`;
 
-/** The sign of one invoice in every sum over invoices (invoices as i): an APPROVED credit note takes
- *  away, any other one counts for nothing, so an unapproved document never frees order capacity.
- *  Stored amounts are positive on both kinds. */
-export const CREDIT_SIGN = sql`CASE WHEN i.kind <> 'CREDIT_NOTE' THEN 1
+/** The sign of one invoice in every sum over invoices (invoices as i): a REJECTED or VOIDED row counts for
+ *  nothing, an APPROVED credit note takes away, any other credit note counts for nothing, so an unapproved
+ *  document never frees order capacity. Stored amounts are positive on both kinds. */
+export const CREDIT_SIGN = sql`CASE WHEN i.status IN ('REJECTED', 'VOIDED') THEN 0
+  WHEN i.kind <> 'CREDIT_NOTE' THEN 1
   WHEN i.status = 'APPROVED' THEN -1 ELSE 0 END`;
 
 /** Roles allowed to turn an approved requisition into a purchase order. */
