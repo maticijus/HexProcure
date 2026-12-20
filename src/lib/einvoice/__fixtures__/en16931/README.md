@@ -8,6 +8,8 @@ Third party test data. No code of the app imports these files; only tests read t
 - Date of the copy: 2026-12-20
 - Licence line of the source: "Licensed under European Union Public Licence (EUPL) version 1.2."
   The unchanged `LICENSE.txt` of the source is in this folder.
+- The files in this folder are licensed under the EUPL 1.2, not under the Apache License of
+  this repository.
 
 Every file here, except this `README.md`, is an unmodified copy of a file of that release. To
 check, compare each file with the file of the same name in a checkout of the tag with `cmp`.
