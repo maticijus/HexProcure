@@ -77,6 +77,12 @@ FINANCE or ADMIN enters rent, utilities or subscriptions with a currency, an iss
 
 A credit note is an invoice of kind `CREDIT_NOTE` with positive amounts that names one `APPROVED` invoice of the same supplier. It is created, matched, then approved in one step by FINANCE or ADMIN. Matching raises `OVER_CREDITED` when this and other matched or approved credit notes of that invoice exceed what it billed: in net total, per goods order line and billed unit price (by quantity), per service order line (by amount), or per cost center for an invoice without an order. Only an `APPROVED` credit note lowers spend and invoiced quantity or amount on the order, so the line can be billed again. For an invoice without an order it also returns the amount to the same budget. FINANCE or ADMIN can reject a credit note that is not approved. An approved one is voided with a reason by a FINANCE or ADMIN user other than its approver; the void sets `VOIDED`, takes the note out of every sum again and deletes the budget rows it wrote.
 
+### Invoice rules
+
+An ADMIN applies one of three starting lists (EU, UK, US) and edits it: each rule checks fields of an invoice that the app holds, at the level off, warning or block on approval. A failed rule shows on the invoice page; a block stops approval until the field is corrected or the rule is lowered. The page is `/admin/invoice-rules`; the details are in [docs/invoice-rules.md](docs/invoice-rules.md).
+
+> These templates are a starting point, not tax or legal advice. The EU template takes its legal rules from the VAT Directive only and leaves out the national rules of the member states. Check every rule with your tax advisor before you rely on it.
+
 ### Aging report
 
 `GET /api/v1/analytics/aging` and the page `/analytics/aging` (FINANCE and ADMIN) list the open invoices per supplier and currency in six columns: not due, 1 to 30, 31 to 60, 61 to 90 and over 90 days past due, and no due date. An invoice is open when it is `APPROVED`, of kind `INVOICE` and not `PAID`; its open amount is net plus the tax stated on the invoice when one was entered, else net plus the computed tax when every line has a rate, else net alone, minus the same figure of each `APPROVED` credit note. An invoice due today or later is not due. "Today" is in `HEXPROCURE_TIMEZONE`. Totals are per currency and never added across currencies. `?format=csv` downloads the same figures in major units (for example 12.34), where the JSON uses minor units. The report is the state of today: it has no as-of date and no history, and it reads at most 5,000 open invoices (oldest due date first) and says so when it cuts the list.
@@ -465,7 +471,15 @@ flowchart LR
 - A credit note is not sent to QuickBooks. Book the vendor credit there by hand.
 - A goods credit line must carry a unit price that the credited invoice billed on that order line, so a price-only rebate on order goods cannot be entered.
 - Returns to supplier are not built.
-- XML e-invoice import: XML embedded in a PDF is not read. There is no schema validation and no business rule validation; the parser reads fields and checks the shape of the file.
+- Invoice rules: the lists are a starting point, not tax or legal advice. The EU template covers the VAT Directive only. The US template is business practice only and sets no invoice content.
+- Invoice rules: a rule that needs a field the app does not hold (supply date, supplier tax id, legal name, address, country) ships `OFF`, cannot be raised and shows `NOT_CHECKED`.
+- Invoice rules: `BLOCK` is refused for a rule that reads a field that cannot be corrected after the invoice is saved (only the issue date, due date and payment terms can be changed); the tax comparison is at most `WARN`.
+- Invoice rules: credit notes are not checked. The check runs on invoices that are not yet `APPROVED`, `REJECTED` or `VOIDED`.
+- Invoice rules: the active rule set is read without a lock during approval, so a rule raised at the same moment may not apply to that approval.
+- Invoice rules: failed rule keys, levels and labels are shown to every role that can read the invoice; an ADMIN should write nothing into a label that other roles must not read.
+- Invoice rules: the rule routes are for signed-in sessions; every API token is refused, `legacy:full` included. A new app version does not change an active set; the page only shows a notice.
+- Invoice rules: no record of the rule results is kept at the moment of approval; the result is computed at each request.
+- XML e-invoice import: XML embedded in a PDF is not read. There is no schema validation, and the import applies no invoice rule set itself; the parser reads fields and checks the shape of the file.
 - XML e-invoice import: the type code must be 380 for an invoice or 381 for a credit note (a UBL file may omit it); any other code is refused.
 - XML e-invoice import: the tax category code is not stored, and a category other than a plain rate (`S`, `L` or `M` with a percent above 0) leaves the rate empty. Allowances and charges on document level are not mapped, and lines with a negative net are left out; both give a warning.
 - XML e-invoice import: the supplier is matched by exact name (case and outer spaces ignored) and an order only by its full id. A credit note or order line is filled only from a file line with the same description or item name; the rest are counted, not added.
