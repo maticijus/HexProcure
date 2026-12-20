@@ -6,7 +6,10 @@ import { CreditNoteForm } from "./CreditNoteForm";
 import { getInvoice } from "@/lib/services/reads";
 import { DomainError } from "@/lib/services/p2p";
 import { isUuid } from "@/lib/ids";
-import { prefillCreditLines } from "@/lib/invoice-draft";
+import { prefillCreditLines, toMajor, type NoOrderDraftLine } from "@/lib/invoice-draft";
+import { mayResubmit } from "@/domain/invoice-resubmit";
+import { InvoiceForm } from "@/components/InvoiceForm";
+import { NoOrderForm } from "./NoOrderForm";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import type { PoLineOption } from "@/lib/invoice-draft";
@@ -33,8 +36,19 @@ async function creditedInvoice(id: string) {
   return invoice;
 }
 
-export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ creditOf?: string }> }) {
-  const { creditOf } = await searchParams;
+/** Only a REJECTED invoice can be edited and resubmitted; anything else is not a page. */
+async function rejectedInvoice(id: string) {
+  if (!isUuid(id)) notFound();
+  const invoice = await getInvoice(id).catch((error) => {
+    if (error instanceof DomainError && error.code === "NOT_FOUND") notFound();
+    throw error;
+  });
+  if (invoice.status !== "REJECTED") notFound();
+  return invoice;
+}
+
+export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ creditOf?: string; resubmit?: string }> }) {
+  const { creditOf, resubmit } = await searchParams;
   const user = await getCurrentUser();
   if (!user) return null;
   if (user.role !== "FINANCE" && user.role !== "ADMIN") {
@@ -87,6 +101,66 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
     currency: r.currency,
     lines: r.lines ?? [],
   }));
+  if (resubmit !== undefined) {
+    const stored = await rejectedInvoice(resubmit);
+    if (!mayResubmit({ kind: stored.kind as "INVOICE" | "CREDIT_NOTE", status: stored.status as "REJECTED", enteredById: stored.enteredBy?.id ?? null }, user)) {
+      return (
+        <div>
+          <PageHeader title={t("invoices.new_invoice")} />
+          <p className="max-w-3xl rounded-xl bg-white p-6 text-[13px] shadow-sm border border-gray-100">{t("invoices.resubmit_refused")}</p>
+        </div>
+      );
+    }
+    const endpoint = `/api/v1/invoices/${stored.id}/resubmit`;
+    const statedTax = stored.statedTaxMinor === null ? "" : toMajor(stored.statedTaxMinor, stored.currency);
+    const percent = (bps: number | null) => (bps === null ? "" : String(bps / 100));
+    const order = pos.filter((p) => p.id === stored.purchaseOrderId);
+    return (
+      <div>
+        <PageHeader title={t("invoices.resubmit_invoice", { number: stored.number })} />
+        <div className="max-w-3xl">
+          {stored.purchaseOrderId ? (
+            <InvoiceForm
+              pos={order}
+              endpoint={endpoint}
+              initial={{
+                purchaseOrderId: stored.purchaseOrderId,
+                number: stored.number,
+                statedTax,
+                issueDate: stored.issueDate,
+                dueDate: stored.dueDate,
+                lines: stored.lines.flatMap((l) => {
+                  const described = order[0]?.lines.find((p) => p.id === l.poLineId)?.description;
+                  return described === undefined ? [] : [{ description: described, quantity: l.quantity, unitPriceMinor: l.unitPriceMinor, netMinor: l.lineTotalMinor, taxRateBps: l.taxRateBps }];
+                }),
+              }}
+            />
+          ) : (
+            <NoOrderForm
+              suppliers={suppliers}
+              costCenters={costCenters}
+              endpoint={endpoint}
+              initial={{
+                supplierId: stored.supplierId,
+                currency: stored.currency,
+                issueDate: stored.issueDate ?? "",
+                dueDate: stored.dueDate,
+                number: stored.number,
+                statedTax,
+                lines: stored.lines.map((l): NoOrderDraftLine => ({
+                  description: l.description ?? "",
+                  quantity: String(l.quantity),
+                  unitPrice: toMajor(l.unitPriceMinor, stored.currency),
+                  taxRate: percent(l.taxRateBps),
+                  costCenterId: l.costCenterId ?? "",
+                })),
+              }}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div>
       <PageHeader title={t("invoices.new_invoice")} />
