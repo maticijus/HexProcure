@@ -7,6 +7,7 @@ import {
 } from "@/lib/einvoice/en16931-official.test-support";
 import { readEInvoiceXml } from "@/lib/einvoice/xml-tree";
 import { validateEn16931 } from "../evaluate";
+import { CURRENCIES } from "../codelists/lists";
 import { CODE_RULES } from "./codes";
 
 // Path B (no code list of release 1.3.17 enters the repository): these rules ship, every other code list rule is left out.
@@ -96,7 +97,7 @@ describe("EN 16931 code rules, path B", () => {
     console.log(
       `EN 16931 official documents, code rules: ${documents.length} documents, ${bad.length} with a failed code rule`,
     );
-    expect(documents.length).toBeGreaterThan(0);
+    expect(documents).toHaveLength(62);
     expect(bad).toEqual([]);
   });
 });
@@ -123,10 +124,66 @@ describe("EN 16931 own cases, codes", () => {
       readEInvoiceXml(new Uint8Array(readFileSync(join(dir, name)))),
     ).failed.map((f) => f.id);
 
-  it("holds ten failing CII fragments with a passing twin each and nothing else", () => {
+  const singles = [
+    "BR-CL-03-xbb-pass.xml",
+    "BR-CL-04-fund-pass.xml",
+    "BR-CL-04-metal-pass.xml",
+    "BR-CL-04-xxx-pass.xml",
+    "BR-CL-05-empty-fail.xml",
+    "BR-CL-06-empty-fail.xml",
+    "BR-CL-03-ubl-subtotal-count.xml",
+    "BR-CL-03-ubl-header-count.xml",
+    "BR-CL-03-ubl-two-count.xml",
+  ];
+  const finding = (name: string, rule: string) =>
+    validateEn16931(
+      readEInvoiceXml(new Uint8Array(readFileSync(join(dir, name)))),
+    ).failed.find((f) => f.id === rule);
+
+  it("holds ten failing CII fragments with a passing twin each, plus the single cases, and nothing else", () => {
     expect(readdirSync(dir).sort()).toEqual(
-      pairs.flatMap(([n]) => [`${n}-fail.xml`, `${n}-pass.xml`]).concat("BR-CL-03-xbb-pass.xml").sort(),
+      pairs
+        .flatMap(([n]) => [`${n}-fail.xml`, `${n}-pass.xml`])
+        .concat(singles)
+        .sort(),
     );
+  });
+
+  it("knows the current ISO 4217 codes that Intl leaves out, and not CNH", () => {
+    const added =
+      "BOV CHE CHW CLF COU MXV USN UYI UYW VED XAG XAU XPD XPT XTS XUA XXX XBA XBB XBC XBD".split(
+        " ",
+      );
+    expect(added.filter((c) => !CURRENCIES.has(c))).toEqual([]);
+    expect(CURRENCIES.has("CNH")).toBe(false);
+  });
+
+  for (const name of [
+    "BR-CL-04-fund-pass.xml",
+    "BR-CL-04-metal-pass.xml",
+    "BR-CL-04-xxx-pass.xml",
+  ]) {
+    it(`${name}: an ISO 4217 code outside Intl passes the three currency rules`, () => {
+      const ids = run(name);
+      for (const rule of ["BR-CL-03", "BR-CL-04", "BR-CL-05"])
+        expect(ids).not.toContain(rule);
+    });
+  }
+
+  it("BR-CL-05-empty-fail: an empty tax currency code fails BR-CL-05", () => {
+    expect(run("BR-CL-05-empty-fail.xml")).toContain("BR-CL-05");
+  });
+
+  it("BR-CL-06-empty-fail: an empty VAT point date code fails BR-CL-06", () => {
+    expect(run("BR-CL-06-empty-fail.xml")).toContain("BR-CL-06");
+  });
+
+  it("counts one bad currency once in UBL, whichever binding rows read the element", () => {
+    expect(finding("BR-CL-03-ubl-subtotal-count.xml", "BR-CL-03")?.count).toBe(
+      1,
+    );
+    expect(finding("BR-CL-03-ubl-header-count.xml", "BR-CL-03")?.count).toBe(1);
+    expect(finding("BR-CL-03-ubl-two-count.xml", "BR-CL-03")?.count).toBe(2);
   });
 
   it("BR-CL-03-xbb-pass: a currency ISO 4217 holds and Intl leaves out passes BR-CL-03", () => {
