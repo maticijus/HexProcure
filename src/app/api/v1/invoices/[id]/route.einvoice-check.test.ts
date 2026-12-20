@@ -6,6 +6,7 @@ import { truncateAll } from "@/lib/testing/seed";
 import { SESSION_COOKIE } from "@/lib/auth";
 import { startSession } from "@/lib/services/sessions";
 import { createApiToken } from "@/lib/services/api-tokens";
+import { EN16931_RULES } from "@/domain/en16931/rules";
 import { GET } from "./route";
 
 beforeEach(truncateAll);
@@ -27,9 +28,15 @@ async function withStoredCheck() {
   return f;
 }
 
+// The read joins each rule sentence by id; take it from the rule table.
+const sentenceOf = (id: string) => EN16931_RULES.find((r) => r.id === id)?.sentence;
+
 const expected = {
   v: 1, artefact: "1.3.17", syntax: "UBL", container: "XML", rulesRun: 12,
-  failed: [{ id: "BR-02", level: "fatal", count: 1 }, { id: "BR-CO-14", level: "warning", count: 1, lines: [3] }],
+  failed: [
+    { id: "BR-02", level: "fatal", count: 1, sentence: sentenceOf("BR-02") },
+    { id: "BR-CO-14", level: "warning", count: 1, lines: [3], sentence: sentenceOf("BR-CO-14") },
+  ],
   structure: { foreignNamespaceElements: 0, unreadElements: 1 },
 };
 
