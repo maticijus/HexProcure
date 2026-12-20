@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { currentTokenAttribution, runWithToken } from "./actor-context";
+import { beginActorContext, clearActorContext, currentTokenAttribution, runWithToken } from "./actor-context";
 
 const bot = { id: "t1", kind: "agent", label: "Bot" };
 
@@ -19,5 +19,14 @@ describe("runWithToken", () => {
       await runWithToken(null, async () => expect(currentTokenAttribution()).toBeNull());
       expect(currentTokenAttribution()).toEqual(bot);
     });
+  });
+});
+
+describe("clearActorContext", () => {
+  it("drops the holder opened by beginActorContext", () => {
+    beginActorContext().token = bot;
+    expect(currentTokenAttribution()).toEqual(bot);
+    clearActorContext();
+    expect(currentTokenAttribution()).toBeNull();
   });
 });
