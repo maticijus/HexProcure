@@ -5,6 +5,7 @@ import { BTN_SECONDARY, Card, Fact, StatusPill, TABLE_HEAD, PageHeader } from "@
 import type { MatchException } from "@/domain/matching";
 import { formatBps } from "@/domain/invoice-tax";
 import { invoiceActions, type InvoiceStatusValue } from "@/domain/invoice-approval";
+import { mayResubmit } from "@/domain/invoice-resubmit";
 import { InvoiceActions } from "@/components/InvoiceActions";
 import { InvoiceRuleCheck } from "@/components/InvoiceRuleCheck";
 import { CreditNoteVoid } from "@/components/CreditNoteVoid";
@@ -115,6 +116,11 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             <Fact label={t("invoices.closed_by")}><span data-testid="closed-by">{invoice.closedBy?.name ?? "-"}</span></Fact>
             <Fact label={t("invoices.close_reason")}><span data-testid="close-reason">{invoice.closeReason}</span></Fact>
           </div>
+          {mayResubmit({ kind: invoice.kind as "INVOICE" | "CREDIT_NOTE", status: invoice.status as InvoiceStatusValue, enteredById: invoice.enteredBy?.id ?? null }, { id: user.id, role: user.role }) && (
+            <div className="px-5 pb-5">
+              <Link data-testid="resubmit-link" href={`/invoices/new?resubmit=${id}`} className={BTN_SECONDARY}>{t("invoices.edit_and_resubmit")}</Link>
+            </div>
+          )}
         </Card>
       )}
       {invoice.paymentStatus !== null && <Card title={t("invoices.payment")}>

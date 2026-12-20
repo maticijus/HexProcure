@@ -232,4 +232,7 @@ export const invoices = {
   "invoices.rule_check_title": "Checks against your rule list",
   "invoices.rule_check_lines": "Lines: ",
   "invoices.rule_check_blocked": "Approval is blocked until the rules marked Block approval pass.",
+  "invoices.edit_and_resubmit": "Edit and resubmit",
+  "invoices.resubmit_invoice": "Edit and resubmit invoice {number}",
+  "invoices.resubmit_refused": "Only the person who entered a rejected invoice can edit and resubmit it.",
 } as const;

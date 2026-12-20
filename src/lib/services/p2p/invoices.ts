@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { budgetReservations, costCenters, integrationEvents, invoiceApprovals, invoiceLines, invoices, poLines, purchaseOrders, suppliers, users } from "@/lib/db/schema";
 import { matchInvoice } from "@/domain/matching";
@@ -10,6 +10,7 @@ import { resolvePaymentTerms, type PaymentTerms } from "@/domain/dates";
 import { isUuid } from "@/lib/ids";
 import { currentTokenAttribution } from "@/lib/services/actor-context";
 import { assertFinanceOrAdmin } from "./invoice-payment";
+import { countEligibleApprovers } from "./eligible-approvers";
 import { loadApprovalChain } from "./approval-chain";
 import { loadBudgetStateWithin } from "./purchase-orders";
 import { assertSession, audit, DomainError, loadNetByCostCenter, type Tx } from "./shared";
@@ -53,7 +54,7 @@ function validateInvoiceLine(line: InvoiceInputLine, i: number) {
 }
 
 /** The net total and the upper-case currency of an invoice that has no purchase order. */
-function validateWithoutOrder(input: CreateInvoiceInput): { currency: string; netMinor: number } {
+export function validateWithoutOrder(input: CreateInvoiceInput): { currency: string; netMinor: number } {
   let currency: string;
   try {
     currency = Money.of(0, typeof input.currency === "string" ? input.currency : "").currency;
@@ -80,7 +81,7 @@ function validateWithoutOrder(input: CreateInvoiceInput): { currency: string; ne
   return { currency, netMinor };
 }
 
-function validateInvoiceTax(input: CreateInvoiceInput) {
+export function validateInvoiceTax(input: CreateInvoiceInput) {
   const stated = input.statedTaxMinor;
   if (stated !== undefined && stated !== null && (!Number.isInteger(stated) || stated < 0 || stated > MAX_MINOR_AMOUNT)) {
     throw new DomainError("VALIDATION", "statedTaxMinor must be a non-negative integer within the integer limit");
@@ -116,7 +117,7 @@ function validateKind(input: CreateInvoiceInput): "INVOICE" | "CREDIT_NOTE" {
   return kind;
 }
 
-function validateInvoiceInput(input: CreateInvoiceInput): string {
+export function validateInvoiceInput(input: CreateInvoiceInput): string {
   if (!input.supplierId) throw new DomainError("VALIDATION", "supplierId is required");
   const number = input.number?.trim();
   if (!number) throw new DomainError("VALIDATION", "number is required");
@@ -131,7 +132,7 @@ function validateInvoiceInput(input: CreateInvoiceInput): string {
   return number;
 }
 
-async function assertInvoiceLinesBelongToPo(tx: Tx, purchaseOrderId: string, lines: InvoiceInputLine[]) {
+export async function assertInvoiceLinesBelongToPo(tx: Tx, purchaseOrderId: string, lines: InvoiceInputLine[]) {
   const referencedPoLineIds = lines
     .map((l) => l.poLineId)
     .filter((id): id is string => typeof id === "string");
@@ -178,7 +179,7 @@ async function createFromOrder(
   );
 }
 
-async function assertActiveCostCenters(tx: Tx, lines: InvoiceInputLine[]) {
+export async function assertActiveCostCenters(tx: Tx, lines: InvoiceInputLine[]) {
   const ids = [...new Set(lines.map((l) => l.costCenterId!))];
   const rows = await tx
     .select({ id: costCenters.id })
@@ -338,21 +339,6 @@ const PERSON_RULE_SENTENCE = {
   ENTERED_BY_ACTOR: "The person who entered an invoice cannot approve it",
   DECIDED_EARLIER_STEP: "One person cannot decide two steps of one invoice",
 } as const;
-
-/** Active users who hold the role of the step or ADMIN and are not in the excluded list. */
-async function countEligibleApprovers(tx: Tx, role: string, excludedIds: string[]) {
-  const [row] = await tx
-    .select({ n: sql<number>`count(*)::int` })
-    .from(users)
-    .where(
-      and(
-        isNull(users.deactivatedAt),
-        or(eq(users.role, role as typeof users.$inferSelect.role), eq(users.role, "ADMIN")),
-        excludedIds.length > 0 ? notInArray(users.id, excludedIds) : undefined,
-      ),
-    );
-  return row.n;
-}
 
 async function approveStep(tx: Tx, invoice: Invoice, actorUserId: string) {
   if (invoice.status !== "MATCHED") {
