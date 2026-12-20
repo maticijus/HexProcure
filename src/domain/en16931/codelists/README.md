@@ -6,10 +6,10 @@ docs name them as not checked.
 
 The lists here are small and written by hand, or read from the platform:
 
-- `CURRENCIES`: `Intl.supportedValuesOf("currency")`, the source `currencyDigits` in `src/domain/money.ts` already uses.
-  The set follows the ICU data of the Node version that runs the code.
-- `TAX_CATEGORY_CODES`: ten tax category codes.
-- `VAT_DATE_CODES`: three codes per syntax.
-- `MIME_CODES`: six media types.
+- `CURRENCIES`: from `Intl.supportedValuesOf("currency")`, the source `currencyDigits` in `src/domain/money.ts` already uses
+  (follows the ICU data of the running Node), plus the four ISO 4217 codes XBA, XBB, XBC and XBD that Intl leaves out.
+- `TAX_CATEGORY_CODES`: ten tax category codes, fixed by what BR-CL-17 and BR-CL-18 are about.
+- `VAT_DATE_CODES`: three codes per syntax, named by the rule record (Lev record `codes`).
+- `MIME_CODES`: six media types, fixed strings named by the rule record (four named, two spreadsheet types), not a list from the release.
 
 A list is a `Set` built once when the module loads. A lookup never scans.

@@ -2,9 +2,14 @@
 // each list is one the repository already holds, or a handful of codes fixed by what the rule is about.
 
 /** ISO 4217 alpha-3 codes of the platform, the same source `currencyDigits` in src/domain/money.ts reads. Built once. */
-export const CURRENCIES: ReadonlySet<string> = new Set(
-  Intl.supportedValuesOf("currency"),
-);
+export const CURRENCIES: ReadonlySet<string> = new Set([
+  ...Intl.supportedValuesOf("currency"),
+  // ISO 4217 bond market unit codes that Intl leaves out.
+  "XBA",
+  "XBB",
+  "XBC",
+  "XBD",
+]);
 
 /** The ten tax category codes of UNCL 5305 that the invoice rules know (BR-CL-17, BR-CL-18). */
 export const TAX_CATEGORY_CODES: ReadonlySet<string> = new Set([
