@@ -256,3 +256,36 @@ export function applyImportedCreditLines(lines: CreditDraftLine[], draftLines: I
   });
   return { lines: applied, unmatched, priceDiffers };
 }
+
+interface StoredLine {
+  poLineId: string | null;
+  description: string | null;
+  costCenterId: string | null;
+  quantity: number;
+  unitPriceMinor: number;
+  lineTotalMinor: number;
+  taxRateBps: number | null;
+  taxCategory: string | null;
+}
+
+/** The lines a resubmit form on an order starts with: the stored values and the stored category. */
+export function resubmitOrderLines(stored: StoredLine[], orderLines: { id: string; description: string }[]): ImportedLine[] {
+  return stored.flatMap((l) => {
+    const described = orderLines.find((p) => p.id === l.poLineId)?.description;
+    return described === undefined
+      ? []
+      : [{ description: described, quantity: l.quantity, unitPriceMinor: l.unitPriceMinor, netMinor: l.lineTotalMinor, taxRateBps: l.taxRateBps, taxCategory: l.taxCategory }];
+  });
+}
+
+/** The lines a resubmit form without an order starts with. */
+export function resubmitNoOrderLines(stored: StoredLine[], currency: string): NoOrderDraftLine[] {
+  return stored.map((l) => ({
+    description: l.description ?? "",
+    quantity: String(l.quantity),
+    unitPrice: toMajor(l.unitPriceMinor, currency),
+    taxRate: percent(l.taxRateBps),
+    costCenterId: l.costCenterId ?? "",
+    ...(l.taxCategory ? { taxCategory: l.taxCategory } : {}),
+  }));
+}
