@@ -109,6 +109,8 @@ export const CII_TABLE: BindingRow[] = [
   f("BT-109", "ROOT", `${SUM}/ram:TaxBasisTotalAmount`),
   f("BT-110", "ROOT", `${SUM}/ram:TaxTotalAmount[@currencyID=$BT-5]`),
   f("BT-111", "ROOT", `${SUM}/ram:TaxTotalAmount[@currencyID=$BT-6]`),
+  // Every tax total amount, whatever its currency: the BR-CL-03 context (BT-110 and BT-111 keep only the two that match BT-5 and BT-6).
+  f("BT-110-1", "ROOT", `${SUM}/ram:TaxTotalAmount`),
   f("BT-112", "ROOT", `${SUM}/ram:GrandTotalAmount`),
   f("BT-113", "ROOT", `${SUM}/ram:TotalPrepaidAmount`),
   f("BT-114", "ROOT", `${SUM}/ram:RoundingAmount`),
