@@ -30,7 +30,6 @@ import {
   writeObjects,
   XML_ATTACK_FILES,
   xmlFixture,
-  zlibStored,
   zlibZeros,
   type AttachSpec,
   type XrefEntry,
