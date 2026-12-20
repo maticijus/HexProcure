@@ -28,7 +28,9 @@ describe("summariseEInvoice", () => {
   });
 
   it("returns null for a PDF without an attached invoice, a broken PDF and bytes that are neither", () => {
-    expect(summariseEInvoice(fixture("pdf", "with-png.pdf"))).toBeNull();
+    expect(summariseEInvoice(fixture("pdf", "attacks", "no-attachment.pdf"))).toBeNull();
+    expect(summariseEInvoice(fixture("pdf", "attacks", "xml-doctype.pdf"))).toBeNull();
+    expect(summariseEInvoice(fixture("pdf", "attacks", "inflate-bomb.pdf"))).toBeNull();
     expect(summariseEInvoice(new TextEncoder().encode("%PDF-1.4 broken"))).toBeNull();
     expect(summariseEInvoice(new Uint8Array([0, 1, 2, 3]))).toBeNull();
     expect(summariseEInvoice(new Uint8Array())).toBeNull();

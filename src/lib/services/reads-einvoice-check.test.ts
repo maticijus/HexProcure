@@ -8,11 +8,11 @@ import { getInvoice } from "./reads";
 beforeEach(truncateAll);
 afterAll(() => pool.end());
 
-const check = (failed: object[], rulesRun = 40) => ({
+const check = (failed: Record<string, unknown>[], rulesRun = 40) => ({
   v: 1, artefact: "1.3.17", syntax: "UBL", container: "XML", rulesRun, failed, structure: { foreignNamespaceElements: 0, unreadElements: 0 },
 });
 
-async function attach(f: Awaited<ReturnType<typeof seedReadFixture>>, einvoiceCheck: object | null, createdAt: Date, entityId = f.invoice.id) {
+async function attach(f: Awaited<ReturnType<typeof seedReadFixture>>, einvoiceCheck: Record<string, unknown> | null, createdAt: Date, entityId = f.invoice.id) {
   await db.insert(attachments).values({
     entityType: "invoice", entityId, filename: "a.xml", mimeType: "application/xml", sizeBytes: 1, storageKey: `k-${crypto.randomUUID()}`,
     uploadedByUserId: f.finance.id, einvoiceCheck, createdAt,
