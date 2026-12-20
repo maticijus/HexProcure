@@ -7,6 +7,7 @@ type Props = Parameters<typeof InvoiceRuleCheck>[0];
 
 const stored = (failed: NonNullable<Props["einvoiceCheck"]>["failed"], rulesRun = 40): NonNullable<Props["einvoiceCheck"]> => ({
   v: 1, artefact: "1.3.17", syntax: "UBL", container: "XML", rulesRun, failed, structure: { foreignNamespaceElements: 0, unreadElements: 0 },
+  source: { filename: "invoice.xml", uploadedBy: "Fiona Finance", uploadedAt: "2026-12-20T10:30:00.000Z" },
 });
 const ruleCheck = (results: NonNullable<Props["ruleCheck"]>["results"], blocked = false): Props["ruleCheck"] => ({
   ruleSet: { id: "s", templateKey: "eu", templateVersion: 1 }, blocked, results,
@@ -63,5 +64,17 @@ describe("InvoiceRuleCheck", () => {
   it("renders text from the rule set as text", () => {
     const html = render({ ruleCheck: ruleCheck([{ key: "k", level: "WARN", label: "<b>x</b>" }]) });
     expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+
+  it("names the file the result comes from: file name as text, uploader and upload time", () => {
+    const base = stored([]);
+    const html = render({ einvoiceCheck: { ...base, source: { filename: "<i>a</i>.xml", uploadedBy: "Fiona Finance", uploadedAt: "2026-12-20T10:30:00.000Z" } } });
+    expect(html).toContain("&lt;i&gt;a&lt;/i&gt;.xml");
+    expect(html).toContain("Fiona Finance");
+    expect(html).toContain("20");
+    expect(html).toContain("Result of the file");
+    const unknown = render({ einvoiceCheck: { ...base, source: { filename: "a.xml", uploadedBy: null, uploadedAt: "2026-12-20T10:30:00.000Z" } } });
+    expect(unknown).toContain("a.xml");
+    expect(unknown).not.toContain("null");
   });
 });

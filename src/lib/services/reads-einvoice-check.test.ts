@@ -35,6 +35,8 @@ describe("getInvoice einvoiceCheck", () => {
     expect(result).toMatchObject({ v: 1, rulesRun: 77, syntax: "UBL", container: "XML" });
     expect(result.failed.map((x) => x.id)).toEqual(["BR-02", "BR-CO-14"]);
     expect(result.failed[1]).toMatchObject({ level: "warning", count: 2, lines: [1, 2] });
+    expect(result.source).toMatchObject({ filename: "a.xml", uploadedBy: f.finance.name });
+    expect(new Date(result.source.uploadedAt).toISOString()).toBe("2026-02-01T00:00:00.000Z");
   });
 
   it("does not take the result of another invoice", async () => {
