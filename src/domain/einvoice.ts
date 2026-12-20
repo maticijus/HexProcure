@@ -197,11 +197,6 @@ interface SourceLine {
   percent: string;
 }
 
-interface SourceCharge {
-  flag: string;
-  amount: unknown;
-}
-
 interface Header {
   number: unknown;
   kind: "INVOICE" | "CREDIT_NOTE";
@@ -216,7 +211,9 @@ interface Header {
   net: unknown;
   tax: unknown[];
   gross: unknown;
-  charges: SourceCharge[];
+  chargeFlags: string[];
+  /** The amount node of each document allowance or charge, in the order of chargeFlags. */
+  chargeAmounts: unknown[];
   lines: SourceLine[];
 }
 
@@ -257,7 +254,8 @@ function ublHeader(source: EInvoiceSource): Header {
     net: at(totals, "TaxExclusiveAmount") ?? at(totals, "LineExtensionAmount"),
     tax: each(tree, "TaxTotal").flatMap((t) => each(t, "TaxAmount")),
     gross: at(totals, "TaxInclusiveAmount"),
-    charges: each(tree, "AllowanceCharge").map((c) => ({ flag: raw(at(c, "ChargeIndicator")), amount: at(c, "Amount") })),
+    chargeFlags: each(tree, "AllowanceCharge").map((c) => raw(at(c, "ChargeIndicator"))),
+    chargeAmounts: each(tree, "AllowanceCharge").map((c) => at(c, "Amount")),
     lines: each(tree, lineName).map((l) => ({
       name: raw(at(l, "Item", "Name")),
       text: [...new Set([raw(at(l, "Item", "Name")), raw(at(l, "Item", "Description"))].filter(Boolean))].join(" - "),
@@ -301,10 +299,8 @@ function ciiHeader({ tree }: EInvoiceSource): Header {
     net: at(totals, "TaxBasisTotalAmount") ?? at(totals, "LineTotalAmount"),
     tax: each(totals, "TaxTotalAmount"),
     gross: at(totals, "GrandTotalAmount"),
-    charges: each(settlement, "SpecifiedTradeAllowanceCharge").map((c) => ({
-      flag: raw(at(c, "ChargeIndicator", "Indicator")),
-      amount: at(c, "ActualAmount"),
-    })),
+    chargeFlags: each(settlement, "SpecifiedTradeAllowanceCharge").map((c) => raw(at(c, "ChargeIndicator", "Indicator"))),
+    chargeAmounts: each(settlement, "SpecifiedTradeAllowanceCharge").map((c) => at(c, "ActualAmount")),
     lines: each(transaction, "IncludedSupplyChainTradeLineItem").map((l) => {
       const lineSettlement = at(l, "SpecifiedLineTradeSettlement");
       return {
@@ -407,15 +403,11 @@ export function mapEInvoice(source: EInvoiceSource): EInvoiceDraft {
   const { issueDate, dueDate } = dates(header, warnings);
   const lines = header.lines.flatMap((l, i) => mapLine(l, i + 1, currency, warnings) ?? []);
   // xsd:boolean also allows 1 and 0.
-  const isCharge = (c: SourceCharge) => c.flag === "true" || c.flag === "1";
-  const allowances = header.charges.filter((c) => !isCharge(c)).map((c) => c.amount);
-  const chargeAmounts = header.charges.filter(isCharge).map((c) => c.amount);
-  const allowanceTotalMinor = sumCharges(allowances, currency);
-  const chargeTotalMinor = sumCharges(chargeAmounts, currency);
-  const left = (code: "ALLOWANCE_LEFT_OUT" | "CHARGE_LEFT_OUT", total: number | null): EInvoiceWarning =>
-    total === null ? { code } : { code, value: describeMinor(total, currency) };
-  if (allowances.length > 0) warnings.push(left("ALLOWANCE_LEFT_OUT", allowanceTotalMinor));
-  if (chargeAmounts.length > 0) warnings.push(left("CHARGE_LEFT_OUT", chargeTotalMinor));
+  const charges = header.chargeFlags.map((flag) => flag === "true" || flag === "1");
+  if (charges.includes(false)) warnings.push({ code: "ALLOWANCE_LEFT_OUT" });
+  if (charges.includes(true)) warnings.push({ code: "CHARGE_LEFT_OUT" });
+  const allowanceTotalMinor = sumCharges(header.chargeAmounts.filter((_, i) => !charges[i]), currency);
+  const chargeTotalMinor = sumCharges(header.chargeAmounts.filter((_, i) => charges[i]), currency);
 
   const statedNetMinor = headerAmount(header.net, currency, "statedNet");
   const ownTax = header.tax.find((t) => ["", currency].includes(attr(t, "currencyID").toUpperCase()));
@@ -423,11 +415,24 @@ export function mapEInvoice(source: EInvoiceSource): EInvoiceDraft {
   const statedGrossMinor = headerAmount(header.gross, currency, "statedGross");
   const linesMinor = lines.reduce((sum, l) => sum + l.netMinor, 0);
   if (statedNetMinor !== null && linesMinor !== statedNetMinor) {
-    warnings.push({ code: "LINES_DO_NOT_ADD_UP", value: describeMinor(Math.abs(statedNetMinor - linesMinor), currency) });
+    warnings.push({ code: "LINES_DO_NOT_ADD_UP" });
   }
-
   const credited = header.kind === "CREDIT_NOTE" ? header.credited.filter(Boolean) : [];
   if (credited.length > 1) warnings.push({ code: "MULTIPLE_CREDITED_INVOICES" });
+
+  const valueOf = (code: EInvoiceWarningCode): number | null =>
+    code === "ALLOWANCE_LEFT_OUT"
+      ? allowanceTotalMinor
+      : code === "CHARGE_LEFT_OUT"
+        ? chargeTotalMinor
+        : code === "LINES_DO_NOT_ADD_UP" && statedNetMinor !== null
+          ? Math.abs(statedNetMinor - linesMinor)
+          : null;
+  /** The three warnings that name an amount get it as major unit text with the currency. */
+  const named = warnings.map((w) => {
+    const minor = valueOf(w.code);
+    return minor === null ? w : { ...w, value: describeMinor(minor, currency) };
+  });
 
   return {
     format: source.format,
@@ -447,6 +452,6 @@ export function mapEInvoice(source: EInvoiceSource): EInvoiceDraft {
     allowanceTotalMinor,
     chargeTotalMinor,
     lines,
-    warnings,
+    warnings: named,
   };
 }
