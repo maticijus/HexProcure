@@ -5,8 +5,9 @@ This page says what 1.0 means, what is planned between the current release and 1
 and what is not planned for 1.0. It is a plan, not a promise: order and content can
 change, and a change is made here in a commit so the history shows it.
 
-Shipped work is in the [changelog](../CHANGELOG.md). Limits of the current code are in
-the README under [Known gaps](../README.md#known-gaps). The AI lanes have their own
+Shipped work is in the [changelog](../CHANGELOG.md). What is not built yet is in the
+README under [Known gaps](../README.md#known-gaps), and the exact behaviour of each
+feature at its edges is in [limits.md](limits.md). The AI lanes have their own
 page, [ai-roadmap.md](ai-roadmap.md).
 
 ## What 1.0 means
