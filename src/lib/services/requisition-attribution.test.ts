@@ -86,3 +86,27 @@ describe("requisitionSummaries", () => {
     expect(map.get(one)).toEqual({ first: "Chair", more: 0 });
   });
 });
+
+describe("agentSubmitters: the last submit", () => {
+  it("the agent label goes away after a human resubmit", async () => {
+    const org = await seedOrg();
+    const r = await req(org, [["Desk", 1]]);
+    const t0 = Date.now();
+    await db.insert(auditEvents).values([
+      { entityType: "requisition", entityId: r, action: "SUBMITTED", actorUserId: org.requester.id, payload: { token: TOKEN }, createdAt: new Date(t0 - 3000) },
+      { entityType: "requisition", entityId: r, action: "WITHDRAWN", actorUserId: org.requester.id, payload: {}, createdAt: new Date(t0 - 2000) },
+      { entityType: "requisition", entityId: r, action: "SUBMITTED", actorUserId: org.requester.id, payload: { total: 1000 }, createdAt: new Date(t0 - 1000) },
+    ]);
+    expect((await agentSubmitters([r])).has(r)).toBe(false);
+  });
+  it("the label stays when the agent submitted last", async () => {
+    const org = await seedOrg();
+    const r = await req(org, [["Desk", 1]]);
+    const t0 = Date.now();
+    await db.insert(auditEvents).values([
+      { entityType: "requisition", entityId: r, action: "SUBMITTED", actorUserId: org.requester.id, payload: { total: 1000 }, createdAt: new Date(t0 - 3000) },
+      { entityType: "requisition", entityId: r, action: "SUBMITTED", actorUserId: org.requester.id, payload: { token: TOKEN }, createdAt: new Date(t0 - 1000) },
+    ]);
+    expect((await agentSubmitters([r])).get(r)).toEqual({ label: "Procurement agent", submitted: true });
+  });
+});
