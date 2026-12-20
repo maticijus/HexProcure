@@ -6,7 +6,7 @@
 export const CURRENCIES: ReadonlySet<string> = new Set([
   ...Intl.supportedValuesOf("currency"),
   // Current codes of the ISO 4217 list that Intl leaves out: fund codes, bond market units, precious metals,
-  // the testing code and the no currency code. CNH is not on the ISO 4217 list and is not added.
+  // a unit of account, the testing code and the no currency code. CNH is not on the ISO 4217 list and is not added.
   ..."BOV CHE CHW CLF COU MXV USN UYI UYW VED XAG XAU XBA XBB XBC XBD XPD XPT XTS XUA XXX".split(
     " ",
   ),

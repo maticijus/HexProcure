@@ -38,7 +38,7 @@ function categories(doc: Group, holders: ReadonlySet<string>): En16931Hit[] {
     if (!holders.has(key)) continue;
     for (const category of group.bg["TAX-CATEGORY"] ?? []) {
       for (const val of category.bt["CODE"] ?? [])
-        if (val.text !== "" && !TAX_CATEGORY_CODES.has(val.text))
+        if (!TAX_CATEGORY_CODES.has(val.text))
           hits.push({ line: category.line ?? group.line });
     }
   }
