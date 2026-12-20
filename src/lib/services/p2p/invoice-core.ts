@@ -40,6 +40,8 @@ export interface CreateInvoiceInput {
     unitPriceMinor?: number;
     amountMinor?: number;
     taxRateBps?: number | null;
+    /** One of the ten codes of the invoice line column, or null: kept from an imported file, never entered. */
+    taxCategory?: string | null;
   }[];
 }
 
@@ -81,6 +83,7 @@ export async function insertInvoiceWithLines(
         unitPriceMinor: l.unitPriceMinor!,
         amountMinor: l.amountMinor ?? null,
         taxRateBps: l.taxRateBps ?? null,
+        taxCategory: l.taxCategory ?? null,
       })),
     );
     await audit(tx, "invoice", invoice.id, "CREATED", actorUserId, { number: header.number, ...auditPayload });

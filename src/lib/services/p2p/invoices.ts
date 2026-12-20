@@ -8,6 +8,7 @@ import { guard as budgetGuard } from "@/domain/budget";
 import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
 import { resolvePaymentTerms, type PaymentTerms } from "@/domain/dates";
 import { isUuid } from "@/lib/ids";
+import { TAX_CATEGORY_CODES } from "@/domain/einvoice";
 import { currentTokenAttribution } from "@/lib/services/actor-context";
 import { assertFinanceOrAdmin } from "./invoice-payment";
 import { countEligibleApprovers } from "./eligible-approvers";
@@ -44,6 +45,15 @@ function validateInvoiceLine(line: InvoiceInputLine, i: number) {
   const rate = line.taxRateBps;
   if (rate !== undefined && rate !== null && (!Number.isInteger(rate) || rate < 0 || rate > 10_000)) {
     throw new DomainError("VALIDATION", `line ${i}: taxRateBps must be an integer from 0 to 10000`);
+  }
+  const category = line.taxCategory;
+  if (category !== undefined && category !== null && !(TAX_CATEGORY_CODES as readonly unknown[]).includes(category)) {
+    throw new DomainError("VALIDATION", `line ${i}: taxCategory must be null or one of ${TAX_CATEGORY_CODES.join(", ")}`);
+  }
+  for (const field of ["poLineId", "costCenterId"] as const) {
+    if (line[field] != null && typeof line[field] !== "string") {
+      throw new DomainError("VALIDATION", `line ${i}: ${field} must be a string`);
+    }
   }
   const { description } = line;
   if (description !== undefined && description !== null) {
@@ -117,7 +127,25 @@ function validateKind(input: CreateInvoiceInput): "INVOICE" | "CREDIT_NOTE" {
   return kind;
 }
 
+/** The body arrives untyped from the route: a field of the wrong type is a 400 with its name, never a TypeError. */
+function assertHeaderTypes(input: CreateInvoiceInput) {
+  const strings = ["supplierId", "number", "purchaseOrderId", "creditedInvoiceId", "currency", "issueDate", "dueDate"] as const;
+  for (const field of strings) {
+    if (input[field] != null && typeof input[field] !== "string") {
+      throw new DomainError("VALIDATION", `${field} must be a string${field === "supplierId" || field === "number" ? "" : " or null"}`);
+    }
+  }
+  if (input.paymentTermsDays != null && typeof input.paymentTermsDays !== "number") {
+    throw new DomainError("VALIDATION", "paymentTermsDays must be a number or null");
+  }
+  if (input.lines != null && !Array.isArray(input.lines)) throw new DomainError("VALIDATION", "lines must be a list");
+  if (Array.isArray(input.lines) && input.lines.some((l) => typeof l !== "object" || l === null || Array.isArray(l))) {
+    throw new DomainError("VALIDATION", "every invoice line must be an object");
+  }
+}
+
 export function validateInvoiceInput(input: CreateInvoiceInput): string {
+  assertHeaderTypes(input);
   if (!input.supplierId) throw new DomainError("VALIDATION", "supplierId is required");
   const number = input.number?.trim();
   if (!number) throw new DomainError("VALIDATION", "number is required");

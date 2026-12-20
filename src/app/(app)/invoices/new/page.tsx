@@ -6,7 +6,7 @@ import { CreditNoteForm } from "./CreditNoteForm";
 import { getInvoice } from "@/lib/services/reads";
 import { DomainError } from "@/lib/services/p2p";
 import { isUuid } from "@/lib/ids";
-import { prefillCreditLines, toMajor, type NoOrderDraftLine } from "@/lib/invoice-draft";
+import { prefillCreditLines, resubmitNoOrderLines, resubmitOrderLines, toMajor } from "@/lib/invoice-draft";
 import { mayResubmit } from "@/domain/invoice-resubmit";
 import { InvoiceForm } from "@/components/InvoiceForm";
 import { NoOrderForm } from "./NoOrderForm";
@@ -113,7 +113,6 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
     }
     const endpoint = `/api/v1/invoices/${stored.id}/resubmit`;
     const statedTax = stored.statedTaxMinor === null ? "" : toMajor(stored.statedTaxMinor, stored.currency);
-    const percent = (bps: number | null) => (bps === null ? "" : String(bps / 100));
     const order = pos.filter((p) => p.id === stored.purchaseOrderId);
     return (
       <div>
@@ -129,10 +128,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
                 statedTax,
                 issueDate: stored.issueDate,
                 dueDate: stored.dueDate,
-                lines: stored.lines.flatMap((l) => {
-                  const described = order[0]?.lines.find((p) => p.id === l.poLineId)?.description;
-                  return described === undefined ? [] : [{ description: described, quantity: l.quantity, unitPriceMinor: l.unitPriceMinor, netMinor: l.lineTotalMinor, taxRateBps: l.taxRateBps }];
-                }),
+                lines: resubmitOrderLines(stored.lines, order[0]?.lines ?? []),
               }}
             />
           ) : (
@@ -147,13 +143,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
                 dueDate: stored.dueDate,
                 number: stored.number,
                 statedTax,
-                lines: stored.lines.map((l): NoOrderDraftLine => ({
-                  description: l.description ?? "",
-                  quantity: String(l.quantity),
-                  unitPrice: toMajor(l.unitPriceMinor, stored.currency),
-                  taxRate: percent(l.taxRateBps),
-                  costCenterId: l.costCenterId ?? "",
-                })),
+                lines: resubmitNoOrderLines(stored.lines, stored.currency),
               }}
             />
           )}
