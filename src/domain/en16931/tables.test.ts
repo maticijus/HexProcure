@@ -36,7 +36,7 @@ describe("binding tables", () => {
         for (const row of table) {
           expect(row.group === "ROOT" || ids.has(row.group), `${row.id} under ${row.group}`).toBe(true);
           expect(row.group.startsWith("BT-"), row.id).toBe(false);
-          expect(row.id).toMatch(/^(B[TG]-\d+(-\d+)?|TAX-(CATEGORY|TOTAL|SUBTOTAL)|CODE|RATE|SCHEME|AMOUNT)$/);
+          expect(row.id).toMatch(/^(B[TG]-\d+(-\d+)?|TAX-(CATEGORY|TOTAL|SUBTOTAL)|CODE|RATE|SCHEME|EXEMPTION-REASON(-CODE)?|AMOUNT)$/);
         }
       });
 
@@ -51,10 +51,21 @@ describe("binding tables", () => {
       it("reads every tax category, of any scheme or type code, with its scheme in a TAX-CATEGORY group", () => {
         const groups = table.filter((row) => row.id === "TAX-CATEGORY").map((row) => row.group);
         expect(groups).toEqual(["BG-20", "BG-21", "BG-23", "BG-25", "BG-27", "BG-28"]);
-        expect(table.filter((row) => row.group === "TAX-CATEGORY").map((row) => row.id)).toEqual(["CODE", "RATE", "SCHEME"]);
-        // A key names either a group or a field, never both.
+        expect(table.filter((row) => row.group === "TAX-CATEGORY").map((row) => row.id)).toEqual([
+          "CODE",
+          "RATE",
+          "SCHEME",
+          "EXEMPTION-REASON",
+          "EXEMPTION-REASON-CODE",
+        ]);
+      });
+
+      it("gives every group id a row under it, and no field id one (the binder tells groups from fields by that)", () => {
         const groupIds = new Set(table.map((row) => row.group));
-        for (const row of table) if (row.id.startsWith("BT-") || ["CODE", "RATE", "SCHEME", "AMOUNT"].includes(row.id)) expect(groupIds.has(row.id), row.id).toBe(false);
+        for (const row of table) {
+          const group = row.id.startsWith("BG-") || row.id.startsWith("TAX-");
+          expect(groupIds.has(row.id), row.id).toBe(group);
+        }
       });
 
       it("asks for an attribute only on a field", () => {

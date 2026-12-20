@@ -181,7 +181,10 @@ describe("bindEn16931, UBL tax categories of any scheme and VAT totals of any cu
       el("cac:TaxTotal", "", [
         el("cbc:TaxAmount", "3.00"),
         el("cac:TaxSubtotal", "", [el("cbc:TaxAmount", "1.00"), category("cac:TaxCategory", "S", "vat", "25")]),
-        el("cac:TaxSubtotal", "", [el("cbc:TaxAmount", "2.00"), category("cac:TaxCategory", "K", undefined)]),
+        el("cac:TaxSubtotal", "", [
+          el("cbc:TaxAmount", "2.00"),
+          el("cac:TaxCategory", "", [el("cbc:ID", "K"), el("cbc:TaxExemptionReasonCode", "VATEX-EU-IC"), el("cbc:TaxExemptionReason", "Intra")]),
+        ]),
       ]),
       el("cac:TaxTotal", "", [el("cbc:TaxAmount", "9.00", [], { currencyID: "SEK" }), el("cac:TaxSubtotal", "", [category("cac:TaxCategory", undefined, "VAT")])]),
       el("cac:TaxTotal", "", [el("cbc:TaxAmount", "0.00", [], { currencyID: "EUR" })]),
@@ -208,6 +211,13 @@ describe("bindEn16931, UBL tax categories of any scheme and VAT totals of any cu
   it("reads the category of each VAT breakdown whatever its scheme, beside the VAT only fields", () => {
     expect(root.bg["BG-23"]?.map((g) => cats(g))).toEqual([[["S", "25", "vat"]], [["K", undefined, undefined]], [[undefined, undefined, "VAT"]]]);
     expect(root.bg["BG-23"]?.map((g) => texts(g.bt["BT-118"]))).toEqual([["S"], undefined, undefined]);
+  });
+
+  it("reads the exemption reason and code of a category of any scheme", () => {
+    const category = root.bg["BG-23"]?.[1].bg["TAX-CATEGORY"]?.[0];
+    expect(texts(category?.bt["EXEMPTION-REASON"])).toEqual(["Intra"]);
+    expect(texts(category?.bt["EXEMPTION-REASON-CODE"])).toEqual(["VATEX-EU-IC"]);
+    expect(root.bg["BG-23"]?.[1].bt["BT-121"]).toBeUndefined();
   });
 
   it("reads every classified tax category of a line with its scheme id", () => {
@@ -336,7 +346,14 @@ describe("bindEn16931, CII tax categories without a type code, line documents an
             el("ram:ActualAmount", "3.00"),
             trade("CategoryTradeTax", [el("ram:CategoryCode", "AA")]),
           ]),
-          trade("ApplicableTradeTax", [el("ram:CalculatedAmount", "2.25"), el("ram:BasisAmount", "9"), el("ram:CategoryCode", "S"), el("ram:RateApplicablePercent", "25")]),
+          trade("ApplicableTradeTax", [
+            el("ram:CalculatedAmount", "2.25"),
+            el("ram:BasisAmount", "9"),
+            el("ram:ExemptionReason", "Exempt"),
+            el("ram:ExemptionReasonCode", "VATEX-EU-79-C"),
+            el("ram:CategoryCode", "S"),
+            el("ram:RateApplicablePercent", "25"),
+          ]),
         ]),
       ]),
     ]),
@@ -350,7 +367,14 @@ describe("bindEn16931, CII tax categories without a type code, line documents an
     expect(texts(breakdown[0].bt["BT-117"])).toEqual(["2.25"]);
     expect(texts(breakdown[0].bt["BT-116"])).toEqual(["9"]);
     expect(breakdown[0].bt["BT-118"]).toBeUndefined();
+    expect(breakdown[0].bt["BT-120"]).toBeUndefined();
     expect(cats(breakdown[0])).toEqual([["S", "25", undefined]]);
+  });
+
+  it("reads the exemption reason and code of a category of any type code (BR-S-10, BR-Z-10 contexts)", () => {
+    const category = root.bg["BG-23"]?.[0].bg["TAX-CATEGORY"]?.[0];
+    expect(texts(category?.bt["EXEMPTION-REASON"])).toEqual(["Exempt"]);
+    expect(texts(category?.bt["EXEMPTION-REASON-CODE"])).toEqual(["VATEX-EU-79-C"]);
   });
 
   it("reads a line ApplicableTradeTax and an allowance CategoryTradeTax without a TypeCode", () => {
