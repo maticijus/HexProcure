@@ -43,7 +43,16 @@ function compileStep(text: string): Step {
   const attr = last.startsWith("@") ? last.slice(1) : undefined;
   const path = attr === undefined ? parts : parts.slice(0, -1);
   const ref = value.startsWith("$") ? value.slice(1) : undefined;
-  return { name, predicate: { path, attr, negate: bang === "!", literals: ref ? [] : value.split("|"), ref } };
+  return {
+    name,
+    predicate: {
+      path,
+      attr,
+      negate: bang === "!",
+      literals: ref ? [] : value.split("|"),
+      ref,
+    },
+  };
 }
 
 const tables = new WeakMap<BindingRow[], Table>();
@@ -142,7 +151,7 @@ function sample(path: string[]): string {
 }
 
 /** The topmost elements nobody read, in document order, each with its path. */
-function unreadElements(root: XmlNode, visited: Set<XmlNode>): { count: number; samples: string[] } {
+function unreadElements(root: XmlNode, visited: Set<XmlNode>, sampleLimit: number): { count: number; samples: string[] } {
   let count = 0;
   const samples: string[] = [];
   const walk = (node: XmlNode, path: string[]) => {
@@ -153,7 +162,7 @@ function unreadElements(root: XmlNode, visited: Set<XmlNode>): { count: number; 
       } else {
         count++;
         const text = sample(at);
-        if (samples.length < MAX_SAMPLES && (text === "?" || !samples.includes(text))) samples.push(text);
+        if (samples.length < sampleLimit && (text === "?" || !samples.includes(text))) samples.push(text);
       }
     }
   };
@@ -161,14 +170,21 @@ function unreadElements(root: XmlNode, visited: Set<XmlNode>): { count: number; 
   return { count, samples };
 }
 
-export function bindTable(node: XmlNode, rows: BindingRow[]): { doc: Group; unread: { count: number; samples: string[] } } {
+export function bindTable(
+  node: XmlNode,
+  rows: BindingRow[],
+  sampleLimit = MAX_SAMPLES,
+): { doc: Group; unread: { count: number; samples: string[] } } {
   const binding = new Binding(node, compile(rows));
   const doc = binding.fill(node, "ROOT");
-  return { doc, unread: unreadElements(node, binding.visited) };
+  return { doc, unread: unreadElements(node, binding.visited, sampleLimit) };
 }
 
 /** Reads the node tree of a document into the groups of the EN 16931 model. Reads nothing as a number. */
-export function bindEn16931(document: EInvoiceDocument): { doc: Group; unread: { count: number; samples: string[] } } {
+export function bindEn16931(
+  document: EInvoiceDocument,
+  sampleLimit = MAX_SAMPLES,
+): { doc: Group; unread: { count: number; samples: string[] } } {
   const table = document.format === "CII" ? CII_TABLE : document.root === "CreditNote" ? UBL_CREDIT_NOTE_TABLE : UBL_TABLE;
-  return bindTable(document.node, table);
+  return bindTable(document.node, table, sampleLimit);
 }
