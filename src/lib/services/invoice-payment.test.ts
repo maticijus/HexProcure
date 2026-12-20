@@ -17,6 +17,7 @@ import {
   submitRequisition,
 } from "@/lib/services/p2p";
 import { getInvoice, listInvoices, parseListQuery } from "@/lib/services/reads";
+import { rejectInvoice } from "@/lib/services/p2p/invoice-reject";
 import { runWithToken } from "@/lib/services/actor-context";
 import { analyticsSummary, spendByGroup } from "@/lib/services/analytics";
 
@@ -127,6 +128,14 @@ describe("setInvoiceTerms", () => {
     await recordInvoicePayment(inv.id, "2026-12-05", s.finance.id);
     await failsWith(setInvoiceTerms(inv.id, { paymentTermsDays: 60 }, s.finance.id), "INVALID_STATE");
     expect(await row(inv.id)).toMatchObject({ paymentTermsDays: 30, dueDate: "2026-12-31" });
+  });
+
+  it("terms cannot change on a rejected invoice", async () => {
+    const { s, inv } = await invoiceFor("TR-6", "MATCHED");
+    await rejectInvoice(inv.id, { reason: "wrong price" }, (await adminUser()).id);
+    await failsWith(setInvoiceTerms(inv.id, { paymentTermsDays: 30 }, s.finance.id), "INVALID_STATE");
+    await expect(setInvoiceTerms(inv.id, { paymentTermsDays: 30 }, s.finance.id)).rejects.toMatchObject({ message: "Terms cannot change on a rejected or voided invoice" });
+    expect(await row(inv.id)).toMatchObject({ status: "REJECTED", paymentTermsDays: null, dueDate: null });
   });
 
   it("only FINANCE or ADMIN sets terms, and an unknown invoice is NOT_FOUND", async () => {
