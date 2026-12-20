@@ -7,7 +7,6 @@ import {
   EInvoicePdfRefusal,
   KNOWN_EINVOICE_NAMES,
   MAX_PDF_BYTES,
-  MAX_PDF_CONTAINER_ITEMS,
   MAX_PDF_EMBEDDED_FILES,
   MAX_PDF_INFLATE_RATIO,
   MAX_PDF_INFLATED_TOTAL_BYTES,
@@ -19,7 +18,9 @@ import {
   MAX_PDF_REF_CHAIN,
   MAX_PDF_SCAN_BYTES,
   MAX_PDF_SECTIONS,
+  MAX_PDF_SUBSECTIONS,
   MAX_PDF_TOKEN_BYTES,
+  MAX_PDF_VALUES,
   MAX_PDF_XML_BYTES,
   type EInvoicePdfRule,
 } from "@/domain/einvoice-pdf";
@@ -57,11 +58,12 @@ const startsWith = (b: Uint8Array, at: number, word: string): boolean => {
 
 interface Work {
   scanned: number;
+  values: number;
+  subsections: number;
 }
 
 class Scanner {
   pos: number;
-  private items = 0;
   constructor(
     readonly b: Uint8Array,
     pos: number,
@@ -117,7 +119,7 @@ class Scanner {
     return Number(t);
   }
   value(depth: number): Value {
-    if (++this.items > MAX_PDF_CONTAINER_ITEMS) fail("PDF_LIMIT");
+    if (++this.work.values > MAX_PDF_VALUES) fail("PDF_LIMIT");
     this.skipWs();
     if (this.atEnd()) return fail("PDF_DAMAGED");
     const c = this.b[this.pos];
@@ -328,7 +330,7 @@ function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
 }
 
 class PdfReader {
-  private readonly work: Work = { scanned: 0 };
+  private readonly work: Work = { scanned: 0, values: 0, subsections: 0 };
   private readonly entries = new Map<number, Entry>();
   private entryTotal = 0;
   private root: Value = null;
@@ -379,6 +381,7 @@ class PdfReader {
     if (startsWith(this.b, sc.pos, "xref")) {
       sc.pos += 4;
       while (!sc.peekWord("trailer")) {
+        if (++this.work.subsections > MAX_PDF_SUBSECTIONS) fail("PDF_LIMIT");
         const first = sc.int();
         const count = sc.int();
         this.entryTotal += count;

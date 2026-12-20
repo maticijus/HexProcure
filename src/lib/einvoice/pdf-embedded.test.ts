@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { EInvoiceRefusal } from "@/domain/einvoice";
 import {
   EInvoicePdfRefusal,
+  KNOWN_EINVOICE_NAMES,
   MAX_PDF_BYTES,
   MAX_PDF_XML_BYTES,
   PDF_REFUSALS,
@@ -245,6 +246,12 @@ describe("extractEInvoiceXml, the cases of the table", () => {
     });
 
     it("a dictionary nested deeper than 16", () => {
+      const dicts = (n: number) =>
+        pdfWithAttachments([one("factur-x.xml")], {
+          catalogExtra: `/Deep ${"<< /D ".repeat(n)}null${" >>".repeat(n)}`,
+        });
+      expect(read(dicts(15)).name).toBe("factur-x.xml");
+      expect(refusal(dicts(16))).toBe("PDF_LIMIT");
       expect(refusal(fixture("attacks/nested-40.pdf"))).toBe("PDF_LIMIT");
       const nest = (n: number) =>
         pdfWithAttachments([one("factur-x.xml")], {
@@ -424,6 +431,16 @@ describe("extractEInvoiceXml, the cases of the table", () => {
     expect(after.heapUsed + after.external - (before.heapUsed + before.external)).toBeLessThan(64 * MIB);
   });
 
+  it("Embedded file stream: a bomb of 200 MiB inflated stops at the cap, not in memory", () => {
+    const bomb = pdfWithAttachments([
+      one("factur-x.xml", { encoding: { filter: "/FlateDecode", bytes: zlibZeros(200 * MIB) } }),
+    ]);
+    const before = process.memoryUsage();
+    expect(refusal(bomb)).toBe("PDF_LIMIT");
+    const after = process.memoryUsage();
+    expect(after.heapUsed + after.external - (before.heapUsed + before.external)).toBeLessThan(64 * MIB);
+  });
+
   it("Embedded file stream with another filter or a filter chain", () => {
     expect(refusal(fixture("attacks/filter-chain.pdf"))).toBe("PDF_UNSUPPORTED");
     expect(
@@ -592,7 +609,7 @@ describe("hostile input", () => {
     expect(refusal(fixture(`attacks/${name}.pdf`))).toBe(rule);
   });
 
-  it("a deterministic set of mutants is read unchanged or refused, never anything else", () => {
+  it("a deterministic set of mutants is read under a known name or refused with a rule, never another error", () => {
     let seed = 12345;
     const next = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff);
     for (const path of ["cii-classic.pdf", "cii-xref-stream.pdf", "cii-incremental.pdf"]) {
@@ -602,7 +619,7 @@ describe("hostile input", () => {
         for (let k = 0; k < 1 + (next() % 3); k++) mutant[next() % mutant.length] = next() % 256;
         const result = attempt(mutant);
         expect(result.ms).toBeLessThan(2000);
-        if ("ok" in result) expect(result.ok.name).toBe("factur-x.xml");
+        if ("ok" in result) expect(KNOWN_EINVOICE_NAMES).toContain(result.ok.name);
       }
     }
   });

@@ -13,10 +13,11 @@ export const MAX_PDF_NAME_TREE_NODES = 256;
 export const MAX_PDF_EMBEDDED_FILES = 32;
 export const MAX_PDF_OBJECT_STREAMS = 64;
 export const MAX_PDF_SECTIONS = 32;
-// Own limits beyond the plan: one token, one container, and all bytes the scanner reads.
+// Own limits beyond the plan: one token, and per file all values parsed, all subsections and all bytes scanned.
 export const MAX_PDF_TOKEN_BYTES = 64 * 1024;
-export const MAX_PDF_CONTAINER_ITEMS = 100_000;
-export const MAX_PDF_SCAN_BYTES = 64 * 1024 * 1024;
+export const MAX_PDF_VALUES = 500_000;
+export const MAX_PDF_SUBSECTIONS = 5_000;
+export const MAX_PDF_SCAN_BYTES = 16 * 1024 * 1024;
 
 export const KNOWN_EINVOICE_NAMES = ["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"] as const;
 

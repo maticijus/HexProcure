@@ -454,7 +454,7 @@ export const PDF_FIXTURES: Record<string, () => Uint8Array> = {
   },
   "attacks/nested-40.pdf": () =>
     pdfWithAttachments([{ name: "factur-x.xml", data: xmlFixture("cii-invoice.xml") }], {
-      catalogExtra: `/Deep ${"[".repeat(40)}${"]".repeat(40)}`,
+      catalogExtra: `/Deep ${"<< /D ".repeat(40)}null${" >>".repeat(40)}`,
     }),
   "attacks/two-known-names.pdf": () =>
     pdfWithAttachments([
