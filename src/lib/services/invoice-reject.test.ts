@@ -245,7 +245,7 @@ describe("rejecting a credit note", () => {
     const draft = {
       format: "UBL", kind: "CREDIT_NOTE", number: "CN-E1", issueDate: "2026-11-02", dueDate: null, currency: "EUR",
       supplierName: supplier.name, supplierTaxId: null, buyerName: null, orderReference: null, creditedInvoiceNumber: "NP-9",
-      statedNetMinor: null, statedTaxMinor: null, statedGrossMinor: null, lines: [], warnings: [],
+      statedNetMinor: null, statedTaxMinor: null, statedGrossMinor: null, allowanceTotalMinor: 0, chargeTotalMinor: 0, lines: [], warnings: [],
     } as EInvoiceDraft;
     await rejectInvoice(dup.id, { reason: "no" }, s.manager.id);
     const none = await proposeEInvoiceLinks(draft);

@@ -26,6 +26,8 @@ const draft = (over: Partial<EInvoiceDraft> = {}): EInvoiceDraft => ({
   statedNetMinor: null,
   statedTaxMinor: null,
   statedGrossMinor: null,
+  allowanceTotalMinor: 0,
+  chargeTotalMinor: 0,
   lines: [],
   warnings: [],
   ...over,
