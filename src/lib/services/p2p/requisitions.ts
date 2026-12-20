@@ -15,7 +15,7 @@ import { toTokenContext, type TokenContext } from "@/lib/services/api-tokens";
 import { loadApprovalChain } from "./approval-chain";
 import { countEligibleApprovers } from "./eligible-approvers";
 import { actorMayOrder, budgetAllows, createPurchaseOrderInTx } from "./purchase-orders";
-import { audit, DomainError, type DbOrTx, type Tx } from "./shared";
+import { assertSession, audit, DomainError, type DbOrTx, type Tx } from "./shared";
 
 type Requisition = typeof requisitions.$inferSelect;
 type Approval = typeof approvals.$inferSelect;
@@ -277,6 +277,7 @@ export async function decideApproval(
   decision: "approve" | "reject",
   comment?: string,
 ) {
+  assertSession("Approving or rejecting a requisition needs a signed-in session, not an API token");
   return db.transaction(async (tx) => {
     const approval = await loadDecidableApproval(tx, approvalId, actorUserId, decision);
     return decision === "reject"
