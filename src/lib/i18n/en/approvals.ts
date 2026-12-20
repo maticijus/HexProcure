@@ -8,4 +8,5 @@ export const approvals = {
   "approvals.submitted_by_agent": "Submitted by agent {label}",
   "approvals.and_more": "and {count} more",
   "approvals.waiting": "Items waiting on your {role} action",
+  "approvals.own_request_note": "You requested this, so another person approves it",
 } as const;
