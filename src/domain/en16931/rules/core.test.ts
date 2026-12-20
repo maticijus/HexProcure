@@ -7,7 +7,7 @@ import {
   loadOfficialCases,
   loadOfficialDocuments,
 } from "@/lib/einvoice/en16931-official.test-support";
-import { validateEn16931 } from "../evaluate";
+import { evaluateRules, validateEn16931 } from "../evaluate";
 import type { En16931Result } from "../result";
 import { CORE_RULES } from "./core";
 
@@ -170,4 +170,59 @@ describe("EN 16931 own core cases", () => {
       else expect(failed).not.toContain(rule);
     },
   );
+});
+
+// A check is linear in the size of the document. Each file below stays inside the reader limits (5 MiB, 50,000
+// elements) and repeats the values of one field, which a check that compares every value with every other value
+// turns into seconds of CPU.
+describe("core batch time on large documents inside the reader limits", () => {
+  const CII_OPEN =
+    '<?xml version="1.0" encoding="UTF-8"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100"><rsm:SupplyChainTradeTransaction>';
+  const CII_CLOSE =
+    "</rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>";
+  const repeat = (n: number, value: (i: number) => string) =>
+    Array.from({ length: n }, (_, i) => value(i)).join("");
+  const timeCore = (xml: string) => {
+    const document = readEInvoiceXml(new TextEncoder().encode(xml));
+    const start = performance.now();
+    const result = evaluateRules(document, CORE_RULES);
+    return { ms: performance.now() - start, result };
+  };
+
+  it("BR-17: a payee and a seller with 24,000 identifiers each, none shared, in under 1 s", () => {
+    const n = 24_000;
+    const xml =
+      CII_OPEN +
+      "<ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Seller</ram:Name>" +
+      repeat(n, (i) => `<ram:ID>S${i}</ram:ID>`) +
+      "</ram:SellerTradeParty></ram:ApplicableHeaderTradeAgreement>" +
+      "<ram:ApplicableHeaderTradeSettlement><ram:PayeeTradeParty><ram:Name>Payee</ram:Name>" +
+      repeat(n, (i) => `<ram:ID>P${i}</ram:ID>`) +
+      "</ram:PayeeTradeParty></ram:ApplicableHeaderTradeSettlement>" +
+      CII_CLOSE;
+    const { ms, result } = timeCore(xml);
+    expect(result.failed.map((f) => f.id)).not.toContain("BR-17");
+    expect(ms).toBeLessThan(1000);
+  });
+
+  it("BR-29 and BR-30: a document and a line period with 12,000 start and 12,000 end dates each, every end a day earlier, in under 1 s", () => {
+    const n = 12_000;
+    const dates = (day: string) =>
+      repeat(
+        n,
+        () =>
+          `<udt:DateTimeString format="102">202401${day}</udt:DateTimeString>`,
+      );
+    const period = `<ram:BillingSpecifiedPeriod><ram:StartDateTime>${dates("31")}</ram:StartDateTime><ram:EndDateTime>${dates("30")}</ram:EndDateTime></ram:BillingSpecifiedPeriod>`;
+    const xml =
+      CII_OPEN +
+      `<ram:IncludedSupplyChainTradeLineItem><ram:SpecifiedLineTradeSettlement>${period}</ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>` +
+      `<ram:ApplicableHeaderTradeSettlement>${period}</ram:ApplicableHeaderTradeSettlement>` +
+      CII_CLOSE;
+    const { ms, result } = timeCore(xml);
+    expect(result.failed.map((f) => f.id)).toEqual(
+      expect.arrayContaining(["BR-29", "BR-30"]),
+    );
+    expect(ms).toBeLessThan(1000);
+  });
 });
