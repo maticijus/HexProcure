@@ -14,8 +14,9 @@ export const MAX_PDF_EMBEDDED_FILES = 32;
 export const MAX_PDF_OBJECT_STREAMS = 64;
 export const MAX_PDF_SECTIONS = 32;
 // Own limits beyond the plan: one token, and per file all values parsed, all subsections and all bytes scanned.
+// The values cap also bounds memory: an empty dictionary or string costs about 250 bytes of heap.
 export const MAX_PDF_TOKEN_BYTES = 64 * 1024;
-export const MAX_PDF_VALUES = 500_000;
+export const MAX_PDF_VALUES = 100_000;
 export const MAX_PDF_SUBSECTIONS = 5_000;
 export const MAX_PDF_SCAN_BYTES = 16 * 1024 * 1024;
 
@@ -36,9 +37,13 @@ export const PDF_REFUSALS = {
 export type EInvoicePdfRule = keyof typeof PDF_REFUSALS;
 export const PDF_EINVOICE_RULES = Object.keys(PDF_REFUSALS) as EInvoicePdfRule[];
 
+/** `cause` is set only when the reader turned an error it did not raise on purpose into PDF_DAMAGED. */
 export class EInvoicePdfRefusal extends Error {
-  constructor(readonly rule: EInvoicePdfRule) {
-    super(PDF_REFUSALS[rule]);
+  constructor(
+    readonly rule: EInvoicePdfRule,
+    options?: { cause?: unknown },
+  ) {
+    super(PDF_REFUSALS[rule], options);
     this.name = "EInvoicePdfRefusal";
   }
 }

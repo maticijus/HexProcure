@@ -50,6 +50,11 @@ const WS = new Set([0, 9, 10, 12, 13, 32]);
 const DELIM = new Set([0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25]);
 const isRegular = (c: number) => !WS.has(c) && !DELIM.has(c);
 const isDigit = (c: number) => c >= 0x30 && c <= 0x39;
+const hexDigit = (c: number): number =>
+  c >= 0x30 && c <= 0x39 ? c - 0x30 : c >= 0x41 && c <= 0x46 ? c - 0x37 : c >= 0x61 && c <= 0x66 ? c - 0x57 : -1;
+/** A flat Latin-1 string of bytes. Appending one character at a time would build a rope of about 29 heap bytes per byte. */
+const latin1 = (b: Uint8Array, start: number, end: number): string =>
+  Buffer.from(b.buffer, b.byteOffset + start, end - start).toString("latin1");
 const startsWith = (b: Uint8Array, at: number, word: string): boolean => {
   if (at < 0 || at + word.length > b.length) return false;
   for (let i = 0; i < word.length; i++) if (b[at + i] !== word.charCodeAt(i)) return false;
@@ -106,9 +111,7 @@ class Scanner {
     }
     this.tick(this.pos - start);
     if (this.pos === start) fail("PDF_DAMAGED");
-    let out = "";
-    for (let i = start; i < this.pos; i++) out += String.fromCharCode(this.b[i]);
-    return out;
+    return latin1(this.b, start, this.pos);
   }
   expect(word: string): void {
     if (this.token() !== word) fail("PDF_DAMAGED");
@@ -168,17 +171,19 @@ class Scanner {
       if (this.pos - start > MAX_PDF_TOKEN_BYTES) fail("PDF_LIMIT");
     }
     this.tick(this.pos - start);
-    let out = "";
+    const out = new Uint8Array(this.pos - start);
+    let n = 0;
     for (let i = start; i < this.pos; i++) {
       const c = this.b[i];
-      const hex = c === 0x23 && i + 2 < this.pos ? parseInt(String.fromCharCode(this.b[i + 1], this.b[i + 2]), 16) : NaN;
-      if (Number.isNaN(hex)) out += String.fromCharCode(c);
+      const hi = c === 0x23 && i + 2 < this.pos ? hexDigit(this.b[i + 1]) : -1;
+      const lo = hi < 0 ? -1 : hexDigit(this.b[i + 2]);
+      if (lo < 0) out[n++] = c;
       else {
-        out += String.fromCharCode(hex);
+        out[n++] = hi * 16 + lo;
         i += 2;
       }
     }
-    return { t: "name", v: out };
+    return { t: "name", v: latin1(out, 0, n) };
   }
   private literal(): Str {
     this.pos++;
@@ -286,7 +291,8 @@ export function knownNameOf(name: string): (typeof KNOWN_EINVOICE_NAMES)[number]
   return KNOWN_EINVOICE_NAMES.find((n) => n === lower) ?? null;
 }
 
-function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
+/** Undoes a PNG predictor. `spend` is charged with the output size before the output is allocated. */
+function unpredict(data: Uint8Array, parms: Dict | null, spend: (bytes: number) => void): Uint8Array {
   const predictor = parms?.get("Predictor");
   if (predictor === undefined || predictor === null || predictor === 1) return data;
   if (typeof predictor !== "number" || predictor < 10 || predictor > 15) return fail("PDF_UNSUPPORTED");
@@ -302,6 +308,7 @@ function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
   const bpp = Math.max(1, Math.ceil((colors * bpc) / 8));
   if (data.length % (rowBytes + 1) !== 0) return fail("PDF_DAMAGED");
   const rows = data.length / (rowBytes + 1);
+  spend(rows * rowBytes);
   const out = new Uint8Array(rows * rowBytes);
   for (let r = 0; r < rows; r++) {
     const type = data[r * (rowBytes + 1)];
@@ -336,13 +343,19 @@ class PdfReader {
   private root: Value = null;
   private readonly cache = new Map<number, Loaded>();
   private loads = 0;
-  private inflated = 0;
+  /** Objects being loaded right now: a reference back into one of them is a cycle. */
+  private readonly loading = new Set<number>();
+  /** False while the cross-reference sections are read: values there must be direct. */
+  private ready = false;
+  /** Every byte a stream decodes to, unfiltered streams and predictor output included. */
+  private decoded = 0;
   private readonly objStreams = new Map<number, { data: Uint8Array; first: number; at: Map<number, number> }>();
 
   constructor(private readonly b: Uint8Array) {}
 
   extract(): { name: string; xml: Uint8Array } {
     this.readSections();
+    this.ready = true;
     return this.findInvoice();
   }
 
@@ -508,6 +521,7 @@ class PdfReader {
   }
 
   private plainInt(ref: Ref): number {
+    if (!this.ready) fail("PDF_DAMAGED");
     const entry = this.entries.get(ref.num);
     if (entry?.t === "off") {
       const v = this.parseIndirect(entry.offset, ref.num, true).value;
@@ -520,12 +534,18 @@ class PdfReader {
   private load(num: number): Loaded {
     const cached = this.cache.get(num);
     if (cached) return cached;
+    if (!this.ready || this.loading.has(num)) fail("PDF_DAMAGED");
     if (++this.loads > MAX_PDF_OBJECTS) fail("PDF_LIMIT");
     const entry = this.entries.get(num);
     let out: Loaded;
-    if (entry === undefined || entry.t === "free") out = { value: null };
-    else if (entry.t === "off") out = this.parseIndirect(entry.offset, num);
-    else out = { value: this.fromObjStream(entry.stm, num) };
+    this.loading.add(num);
+    try {
+      if (entry === undefined || entry.t === "free") out = { value: null };
+      else if (entry.t === "off") out = this.parseIndirect(entry.offset, num);
+      else out = { value: this.fromObjStream(entry.stm, num) };
+    } finally {
+      this.loading.delete(num);
+    }
     this.cache.set(num, out);
     return out;
   }
@@ -589,15 +609,20 @@ class PdfReader {
       if (Array.isArray(parms)) parms = parms.length === 1 ? this.resolve(parms[0]) : null;
     }
     const parmsDict = isDict(parms) ? parms : null;
+    const spend = (bytes: number): void => {
+      this.decoded += bytes;
+      if (this.decoded > MAX_PDF_INFLATED_TOTAL_BYTES) fail("PDF_LIMIT");
+    };
     if (filter === null) {
       if (raw.length > opts.maxOut) fail("PDF_LIMIT");
-      return unpredict(raw, parmsDict);
+      spend(raw.length);
+      return unpredict(raw, parmsDict, spend);
     }
     if (!isName(filter) || filter.v !== "FlateDecode") return fail("PDF_UNSUPPORTED");
     if (raw.length === 0) fail("PDF_DAMAGED");
     const cap = Math.min(
       opts.maxOut,
-      MAX_PDF_INFLATED_TOTAL_BYTES - this.inflated,
+      MAX_PDF_INFLATED_TOTAL_BYTES - this.decoded,
       opts.ratio ? raw.length * MAX_PDF_INFLATE_RATIO : Infinity,
     );
     if (cap < 1) fail("PDF_LIMIT");
@@ -607,8 +632,8 @@ class PdfReader {
     } catch (error) {
       return fail((error as { code?: string }).code === "ERR_BUFFER_TOO_LARGE" ? "PDF_LIMIT" : "PDF_DAMAGED");
     }
-    this.inflated += out.length;
-    return unpredict(out, parmsDict);
+    spend(out.length);
+    return unpredict(out, parmsDict, spend);
   }
 
   // ---- the invoice ----
@@ -645,7 +670,9 @@ class PdfReader {
       if (!isDict(ef)) continue;
       const stream = ef.get("F") ?? ef.get("UF");
       if (stream === undefined || !isRef(stream)) continue;
-      found.set(stream.num, { name, stream });
+      // two known names on one stream: the earlier name of KNOWN_EINVOICE_NAMES wins, not the order in the file
+      const prior = found.get(stream.num);
+      if (!prior || KNOWN_EINVOICE_NAMES.indexOf(name) < KNOWN_EINVOICE_NAMES.indexOf(prior.name)) found.set(stream.num, { name, stream });
     }
     if (found.size === 0) fail("PDF_NO_EINVOICE");
     if (found.size > 1) fail("PDF_SEVERAL_EINVOICES");
@@ -689,6 +716,7 @@ export function extractEInvoiceXml(bytes: Uint8Array): { name: string; xml: Uint
     return new PdfReader(bytes).extract();
   } catch (error) {
     if (error instanceof EInvoicePdfRefusal) throw error;
-    throw new EInvoicePdfRefusal("PDF_DAMAGED");
+    // not raised on purpose (a bug or an engine limit): the user gets PDF_DAMAGED, the caller and the tests get the cause
+    throw new EInvoicePdfRefusal("PDF_DAMAGED", { cause: error });
   }
 }
