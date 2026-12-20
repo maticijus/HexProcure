@@ -271,7 +271,7 @@ export const EU_TEMPLATE: RuleTemplate = {
   leftToUser: [
     {
       key: "eu.left.who_issues",
-      text: "Whether the document is an invoice that a taxable person issues under Article 220 or 221, for example for a supply to another taxable person or to a non-taxable legal person. Article 226 lists the details required for VAT purposes on such invoices. Under Article 220(2), and without prejudice to Article 221(2), no invoice is required for the exempt services of Article 135(1)(a) to (g); Article 221(2) lets a member state require one from a supplier established in its territory.",
+      text: "Whether the document is an invoice that a taxable person issues under Article 220 or 221, for example for a supply to another taxable person or to a non-taxable legal person. Article 226 lists the details required for VAT purposes on such invoices. Under Article 220(2), and without prejudice to Article 221(2), no invoice is required for the exempt services of Article 135(1)(a) to (g); Article 221(2) lets a member state require one from a taxable person established in its territory, or with a fixed establishment there from which the supply is made, for such services made in that territory or outside the Community.",
       cite: "Directive 2006/112/EC, Articles 226 (opening words), 220(1), 220(2) and 221(2)",
     },
     {
