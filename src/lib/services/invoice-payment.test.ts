@@ -17,6 +17,7 @@ import {
   submitRequisition,
 } from "@/lib/services/p2p";
 import { getInvoice, listInvoices, parseListQuery } from "@/lib/services/reads";
+import { rejectInvoice } from "@/lib/services/p2p/invoice-reject";
 import { runWithToken } from "@/lib/services/actor-context";
 import { analyticsSummary, spendByGroup } from "@/lib/services/analytics";
 
@@ -37,6 +38,16 @@ async function receivedPo() {
   return { s, poId: po.purchaseOrderId, poLine };
 }
 
+
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
+
 describe("one net basis for reads and the approve payload", () => {
   it("a goods line that carries an amount shows the billing net, tax and gross on reads", async () => {
     const { s, poId, poLine } = await receivedPo();
@@ -50,7 +61,7 @@ describe("one net basis for reads and the approve payload", () => {
       s.finance.id,
     );
     await matchInvoiceById(inv.id, s.finance.id);
-    await approveInvoice(inv.id, s.finance.id);
+    await approveInvoice(inv.id, (await financeTwo()).id);
     const [event] = await db.select().from(integrationEvents).where(eq(integrationEvents.eventType, "INVOICE_APPROVED"));
     const p = event.payload as { totalMinor: number; taxMinor: number; grossMinor: number };
     const detail = await getInvoice(inv.id);
@@ -75,7 +86,7 @@ describe("one net basis for reads and the approve payload", () => {
       s.finance.id,
     );
     await matchInvoiceById(inv.id, s.finance.id);
-    await approveInvoice(inv.id, s.finance.id);
+    await approveInvoice(inv.id, (await financeTwo()).id);
     for (const groupBy of ["supplier", "costCenter", "month"] as const) {
       expect((await spendByGroup({ groupBy })).map((r) => r.totalMinor), groupBy).toEqual([19990]);
     }
@@ -91,7 +102,7 @@ async function invoiceFor(number: string, upTo: "PENDING" | "MATCHED" | "APPROVE
     s.finance.id,
   );
   if (upTo !== "PENDING") await matchInvoiceById(inv.id, s.finance.id);
-  if (upTo === "APPROVED") await approveInvoice(inv.id, s.finance.id);
+  if (upTo === "APPROVED") await approveInvoice(inv.id, (await financeTwo()).id);
   return { s, inv };
 }
 
@@ -127,6 +138,14 @@ describe("setInvoiceTerms", () => {
     await recordInvoicePayment(inv.id, "2026-12-05", s.finance.id);
     await failsWith(setInvoiceTerms(inv.id, { paymentTermsDays: 60 }, s.finance.id), "INVALID_STATE");
     expect(await row(inv.id)).toMatchObject({ paymentTermsDays: 30, dueDate: "2026-12-31" });
+  });
+
+  it("terms cannot change on a rejected invoice", async () => {
+    const { s, inv } = await invoiceFor("TR-6", "MATCHED");
+    await rejectInvoice(inv.id, { reason: "wrong price" }, (await adminUser()).id);
+    await failsWith(setInvoiceTerms(inv.id, { paymentTermsDays: 30 }, s.finance.id), "INVALID_STATE");
+    await expect(setInvoiceTerms(inv.id, { paymentTermsDays: 30 }, s.finance.id)).rejects.toMatchObject({ message: "Terms cannot change on a rejected or voided invoice" });
+    expect(await row(inv.id)).toMatchObject({ status: "REJECTED", paymentTermsDays: null, dueDate: null });
   });
 
   it("only FINANCE or ADMIN sets terms, and an unknown invoice is NOT_FOUND", async () => {
@@ -203,7 +222,7 @@ describe("payment status beside the matching status", () => {
     const { s, inv } = await invoiceFor("MA-1", "PENDING", { issueDate: "2026-12-01", paymentTermsDays: 30 });
     await db.update(invoices).set({ paymentStatus: "PAID", paidOn: "2026-12-02" }).where(eq(invoices.id, inv.id));
     expect((await matchInvoiceById(inv.id, s.finance.id)).status).toBe("MATCHED");
-    await approveInvoice(inv.id, s.finance.id);
+    await approveInvoice(inv.id, (await financeTwo()).id);
     expect((await row(inv.id)).status).toBe("APPROVED");
     const other = await invoiceFor("MA-2", "PENDING");
     expect((await matchInvoiceById(other.inv.id, other.s.finance.id)).status).toBe("MATCHED");

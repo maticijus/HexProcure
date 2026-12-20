@@ -43,10 +43,12 @@ Each release is cut only when its content is on `main` with green CI.
 - Reject of an invoice without an order and of a credit note; void of a credit note;
   withdraw, edit, cancel and resubmit of a requisition; the payment file "sent" mark
   and the release of one invoice from a sent file (on `main`).
-- Planned, not on `main` yet: a rejected invoice goes back to the person who entered
+- A rejected invoice goes back to the person who entered it, who edits and resubmits
   it; reject for an invoice that has a purchase order; a requester cannot approve
-  their own requisition; open amounts subtract payments; the MCP server knows every
-  status the app has; the README says how the project uses AI coding agents.
+  their own requisition, and the person who entered an invoice or a credit note
+  cannot approve it; a paid invoice shows zero open; the MCP server knows every
+  status the app has; the README says how the project uses AI coding agents (on
+  `main`).
 
 ### 0.5.0: European e-invoices in depth
 

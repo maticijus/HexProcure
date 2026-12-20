@@ -15,13 +15,14 @@ interface Props {
   canEdit: boolean;
   canCancel: boolean;
   pendingApprovalId: string | null;
+  ownRequest?: boolean;
   canOrder: boolean;
   poId: string | null;
 }
 
 const PRIMARY = BTN_PRIMARY;
 
-export function RequisitionDetailActions({ requisitionId, canSubmit, canWithdraw, canEdit, canCancel, pendingApprovalId, canOrder, poId }: Props) {
+export function RequisitionDetailActions({ requisitionId, canSubmit, canWithdraw, canEdit, canCancel, pendingApprovalId, ownRequest = false, canOrder, poId }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +50,7 @@ export function RequisitionDetailActions({ requisitionId, canSubmit, canWithdraw
       {canWithdraw && <button onClick={withdraw} disabled={busy} className={PRIMARY}>{t("requisitions.withdraw")}</button>}
       {canEdit && <Link href={`/requisitions/${requisitionId}/edit`} className={PRIMARY}>{t("requisitions.edit")}</Link>}
       {canCancel && <button onClick={cancel} disabled={busy} className={PRIMARY}>{t("requisitions.cancel")}</button>}
-      {pendingApprovalId && <ApprovalActions approvalId={pendingApprovalId} />}
+      {pendingApprovalId && <ApprovalActions approvalId={pendingApprovalId} canApprove={!ownRequest} />}
       {canOrder && !poId && <button onClick={order} disabled={busy} className={PRIMARY}>{t("requisitions.create_purchase_order")}</button>}
       {poId && <Link href={`/purchase-orders/${poId}`} className="text-[13px] text-[var(--brand)] hover:underline">{t("requisitions.view_purchase_order")}</Link>}
       <ErrorNote message={error} />

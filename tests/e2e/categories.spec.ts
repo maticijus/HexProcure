@@ -91,8 +91,14 @@ test("categories: starter tree, child, preferred supplier, categorised line to P
   await fiona.waitForURL(/\/invoices\/[0-9a-f-]{36}$/);
   await fiona.getByRole("button", { name: "Match" }).click();
   await expect(fiona.getByTestId("status")).toHaveText("MATCHED");
-  await fiona.getByRole("button", { name: "Approve invoice" }).click();
-  await expect(fiona.getByTestId("status")).toHaveText("APPROVED");
+  // Fiona entered the invoice, so Ada approves it.
+  const invoiceUrl = fiona.url();
+  const approver = await browser.newPage();
+  await login(approver, "admin@hexprocure.dev");
+  await approver.goto(invoiceUrl);
+  await approver.getByRole("button", { name: "Approve invoice" }).click();
+  await expect(approver.getByTestId("status")).toHaveText("APPROVED");
+  await approver.close();
 
   await fiona.goto("/analytics?by=category");
   const topRow = fiona.getByRole("row", { name: /IT hardware/ });

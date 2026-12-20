@@ -48,6 +48,16 @@ async function matchedOrderInvoice() {
 
 const stored = async (id: string) => (await db.select().from(invoices).where(eq(invoices.id, id)))[0];
 
+
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
+
 describe("who entered and who approved", () => {
   it("an invoice stores who entered it", async () => {
     const s = await seedOrg();
@@ -58,8 +68,9 @@ describe("who entered and who approved", () => {
   it("an approved invoice stores who approved it", async () => {
     const { s, invoice } = await matchedOrderInvoice();
     expect(await stored(invoice.id)).toMatchObject({ createdByUserId: s.finance.id, approvedByUserId: null });
-    await approveInvoice(invoice.id, s.finance.id);
-    expect(await stored(invoice.id)).toMatchObject({ status: "APPROVED", approvedByUserId: s.finance.id });
+    const approver = await financeTwo();
+    await approveInvoice(invoice.id, approver.id);
+    expect(await stored(invoice.id)).toMatchObject({ status: "APPROVED", approvedByUserId: approver.id });
   });
 
   it("the last step of an invoice without an order stores the approver", async () => {
@@ -74,26 +85,28 @@ describe("who entered and who approved", () => {
 
   it("an approved credit note stores the approver", async () => {
     const { s, invoice } = await matchedOrderInvoice();
-    await approveInvoice(invoice.id, s.finance.id);
+    await approveInvoice(invoice.id, (await financeTwo()).id);
     const note = await createInvoice(
       { kind: "CREDIT_NOTE", creditedInvoiceId: invoice.id, supplierId: s.supplier.id, number: "CN-1", lines: [{ poLineId: (await poLineOf(invoice.id)), quantity: 1, unitPriceMinor: 1999 }] },
       s.finance.id,
     );
     expect(await stored(note.id)).toMatchObject({ createdByUserId: s.finance.id, approvedByUserId: null });
     await matchInvoiceById(note.id, s.finance.id);
-    await approveInvoice(note.id, s.finance.id);
-    expect(await stored(note.id)).toMatchObject({ status: "APPROVED", approvedByUserId: s.finance.id });
+    const approver = await financeTwo();
+    await approveInvoice(note.id, approver.id);
+    expect(await stored(note.id)).toMatchObject({ status: "APPROVED", approvedByUserId: approver.id });
   });
 
   it("GET /invoices/:id names who entered and who approved", async () => {
     const { s, invoice } = await matchedOrderInvoice();
-    await approveInvoice(invoice.id, s.finance.id);
+    const approver = await financeTwo();
+    await approveInvoice(invoice.id, approver.id);
     const cookie = await sessionCookie("FINANCE");
     const res = await getInvoiceRoute(apiRequest(cookie), idParams(invoice.id));
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.enteredBy).toEqual({ id: s.finance.id, name: s.finance.name });
-    expect(body.approvedBy).toEqual({ id: s.finance.id, name: s.finance.name });
+    expect(body.approvedBy).toEqual({ id: approver.id, name: approver.name });
     expect(body).toMatchObject({ closedAt: null, closedBy: null, closeReason: null });
   });
 });

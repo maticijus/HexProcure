@@ -62,6 +62,16 @@ async function orderInvoice() {
   return { s, poLineId: poLine.id, invoice };
 }
 
+
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
+
 describe("rejecting an invoice without a purchase order", () => {
   it("an approver rejects at step one with a reason and the invoice is REJECTED", async () => {
     const s = await seedOrg();
@@ -136,17 +146,15 @@ describe("rejecting an invoice without a purchase order", () => {
 
   it("an unknown invoice is NOT_FOUND", async () => {
     const s = await seedOrg();
-    await expect(rejectInvoice(crypto.randomUUID(), { reason: "no" }, s.manager.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(rejectInvoice(crypto.randomUUID(), { reason: "no" }, s.finance.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
-  it("an invoice with a purchase order cannot be rejected", async () => {
+  it("an invoice with a purchase order is rejected by FINANCE or ADMIN", async () => {
     const { s, invoice } = await orderInvoice();
     await matchInvoiceById(invoice.id, s.finance.id);
-    await expect(rejectInvoice(invoice.id, { reason: "no" }, (await user("ADMIN")).id)).rejects.toMatchObject({
-      code: "INVALID_STATE",
-      message: "Only an invoice without a purchase order or a credit note that is not approved can be rejected",
-    });
-    expect((await stored(invoice.id)).status).toBe("MATCHED");
+    await expect(rejectInvoice(invoice.id, { reason: "no" }, s.manager.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await rejectInvoice(invoice.id, { reason: "no" }, (await user("ADMIN")).id);
+    expect((await stored(invoice.id)).status).toBe("REJECTED");
   });
 
   it("an API token cannot reject, also in the service", async () => {
@@ -225,7 +233,7 @@ describe("rejecting a credit note", () => {
     const { s, inv } = await approvedNoOrderInvoice();
     const n = await note(s, inv.id, 1_000);
     await matchInvoiceById(n.id, s.finance.id);
-    await approveInvoice(n.id, s.finance.id);
+    await approveInvoice(n.id, (await financeTwo()).id);
     await expect(rejectInvoice(n.id, { reason: "no" }, s.finance.id)).rejects.toMatchObject({ code: "INVALID_STATE" });
     expect((await stored(n.id)).status).toBe("APPROVED");
   });

@@ -361,10 +361,10 @@ function taxableLine(l: Row) {
 }
 
 /** The amount the aging report and the payment export use, from the same loader and the same domain rule. */
-async function openGross(id: string, kind: string) {
+async function openGross(id: string, kind: string, paymentStatus: string) {
   if (kind !== "INVOICE") return { openGrossMinor: null, openTaxKnown: null };
   const [item] = (await loadOpenInvoices(db, { invoiceIds: [id], anyState: true })).items;
-  return { openGrossMinor: item.taxKnown ? item.openMinor : null, openTaxKnown: item.taxKnown };
+  return { openGrossMinor: paymentStatus === "PAID" ? 0 : item.taxKnown ? item.openMinor : null, openTaxKnown: item.taxKnown };
 }
 
 const person = (id: unknown, name: unknown) => (id === null || id === undefined ? null : { id: id as string, name: name as string });
@@ -422,6 +422,7 @@ export async function getInvoice(id: string, today: string = todayIso()) {
   });
   const totalMinor = mapped.reduce((sum, l) => sum + l.lineTotalMinor, 0);
   const creditedMinor = h.kind === "CREDIT_NOTE" ? null : await approvedCreditsMinor(id);
+  const paid = h.payment_status === "PAID";
   const ruleCheck = await ruleCheckFor(
     db,
     {
@@ -443,9 +444,9 @@ export async function getInvoice(id: string, today: string = todayIso()) {
     creditedInvoiceId: h.credited_invoice_id as string | null,
     creditedInvoiceNumber: h.credited_number as string | null,
     creditedMinor,
-    openMinor: creditedMinor === null ? null : totalMinor - creditedMinor,
-    openNetMinor: creditedMinor === null ? null : totalMinor - creditedMinor,
-    ...(await openGross(id, h.kind as string)),
+    openMinor: creditedMinor === null ? null : paid ? 0 : totalMinor - creditedMinor,
+    openNetMinor: creditedMinor === null ? null : paid ? 0 : totalMinor - creditedMinor,
+    ...(await openGross(id, h.kind as string, h.payment_status as string)),
     status: h.status as string,
     currency: h.currency as string,
     createdAt: h.created_at,

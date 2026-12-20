@@ -2,7 +2,7 @@ import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { approvals, purchaseOrders, requisitionLines, requisitions, users } from "@/lib/db/schema";
 import { mayCancel, mayEdit, mayWithdraw, type LifecycleActor } from "@/domain/requisition-lifecycle";
-import type { RequisitionInput } from "@/lib/api/requisition-input";
+import type { RequisitionInput } from "@/domain/requisition-input";
 import { assertSession, audit, DomainError, type Tx } from "./shared";
 
 const SESSION_ONLY = "Withdraw, edit and cancel of a requisition need a signed-in session, not an API token";
@@ -51,7 +51,7 @@ export async function editRequisition(id: string, input: RequisitionInput, actor
         supplierId: input.supplierId,
         costCenterId: input.costCenterId,
         currency: input.currency,
-        clientReference: input.clientReference,
+        ...(input.clientReference === undefined ? {} : { clientReference: input.clientReference }),
       })
       .where(eq(requisitions.id, id));
     // No table references requisition_lines.id, so the lines are replaced, not patched.

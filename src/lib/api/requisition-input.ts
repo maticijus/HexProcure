@@ -5,6 +5,9 @@ import { assertTotalWithinLimit } from "@/lib/services/p2p/shared";
 import { MAX_REFERENCE } from "@/lib/services/reads";
 import { assertPickable } from "@/lib/services/master-data/pickable";
 import { assertCategoriesPickable } from "@/lib/services/master-data/categories";
+import type { RequisitionInput } from "@/domain/requisition-input";
+
+export type { RequisitionInput };
 
 export interface RequisitionBody {
   supplierId?: string;
@@ -14,15 +17,7 @@ export interface RequisitionBody {
   lines?: { description?: string; quantity?: number; unitPriceMinor?: number; kind?: string; categoryId?: unknown }[];
 }
 
-export interface RequisitionInput {
-  supplierId: string;
-  costCenterId: string;
-  currency: string;
-  clientReference: string | null;
-  lines: { description: string; quantity: number; unitPriceMinor: number; kind: "GOODS" | "SERVICE"; categoryId: string | null }[];
-}
-
-/** One validation for create and edit. Returns the normalized input; throws VALIDATION with every shape error joined. */
+/** One validation for create and edit. Returns the normalized input (an absent clientReference stays undefined: create stores null by column default, edit keeps the stored value); throws VALIDATION with every shape error joined. */
 export async function parseRequisitionInput(body: RequisitionBody): Promise<RequisitionInput> {
   const errors: string[] = [];
   if (!body.supplierId || !isUuid(body.supplierId)) errors.push("supplierId is required");
@@ -55,7 +50,7 @@ export async function parseRequisitionInput(body: RequisitionBody): Promise<Requ
     supplierId: body.supplierId!,
     costCenterId: body.costCenterId!,
     currency: currency as string,
-    clientReference: reference === undefined ? null : (reference as string).trim(),
+    clientReference: reference === undefined ? undefined : (reference as string).trim(),
     lines: lines.map((l) => ({
       description: l.description!.trim(),
       quantity: l.quantity!,

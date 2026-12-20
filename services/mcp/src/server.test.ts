@@ -34,6 +34,18 @@ describe("server", () => {
   });
 });
 
+describe("instructions", () => {
+  it("say withdraw and edit need a person in a signed-in session, in 6 to 10 lines", async () => {
+    const { client } = await connect();
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions).toMatch(/approve, reject, cancel, withdraw or edit/);
+    expect(instructions).toMatch(/signed-in session/);
+    const lines = instructions.split("\n").length;
+    expect(lines).toBeGreaterThanOrEqual(6);
+    expect(lines).toBeLessThanOrEqual(10);
+  });
+});
+
 const CASES: [string, Record<string, unknown>, string][] = [
   ["list_requisitions", { status: "APPROVED", cost_center_id: ID, limit: 5 }, `/api/v1/requisitions?status=APPROVED&costCenterId=${ID}&limit=5`],
   ["list_requisitions", {}, "/api/v1/requisitions"],

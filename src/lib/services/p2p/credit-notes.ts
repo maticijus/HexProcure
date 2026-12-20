@@ -1,18 +1,21 @@
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { budgetReservations, budgets, costCenters, integrationEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, poLines, receiptLines, users } from "@/lib/db/schema";
+import { budgetReservations, budgets, costCenters, integrationEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, poLines, users } from "@/lib/db/schema";
 import { billedPerPoLine, checkCreditNote, type CreditNoteContext } from "@/domain/credit-note";
 import { voidCapacityProblems, voidRefusal, type VoidCapacityLine } from "@/domain/credit-note-void";
 import { guard as budgetGuard } from "@/domain/budget";
 import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
 import { type PaymentTerms } from "@/domain/dates";
+import { assertFinanceOrAdmin } from "./invoice-payment";
 import { assertSession, audit, DomainError, loadConsumed, loadNetLines, returnBudget, type Tx } from "./shared";
 import {
   approvedTotals,
   claimMatched,
   COMMITTED_INVOICE_STATUSES,
   insertInvoiceWithLines,
+  loadAcceptedServiceByPoLine,
   loadPriorInvoicedByPoLine,
+  loadReceivedQtyByPoLine,
   matchRefusal,
   recordMatch,
   type BilledLine,
@@ -131,7 +134,7 @@ export async function matchCreditNote(tx: Tx, creditNoteId: string, actorUserId:
 export async function approveCreditNote(tx: Tx, note: Invoice, actorUserId: string) {
   const [credited] = await tx.select().from(invoices).where(eq(invoices.id, note.creditedInvoiceId!)).for("update");
   if (credited.paymentStatus === "SCHEDULED") {
-    throw new DomainError("INVALID_STATE", "The credited invoice is in a payment file; cancel the file or record the payment first");
+    throw new DomainError("INVALID_STATE", "The credited invoice is in a payment file; cancel the file, release the invoice from a file marked as sent, or record the payment first");
   }
   await claimMatched(tx, note.id, actorUserId);
   if (!credited.purchaseOrderId) await returnBudget(tx, note, credited.id);
@@ -163,19 +166,13 @@ async function loadVoidCapacity(tx: Tx, note: Invoice, orderId: string) {
   if (ids.length === 0) return { lines: [] as VoidCapacityLine[], names: new Map<string, string>() };
   const rows = await tx.select().from(poLines).where(and(inArray(poLines.id, ids), eq(poLines.purchaseOrderId, orderId)));
   const prior = await loadPriorInvoicedByPoLine(tx, { id: note.id, purchaseOrderId: orderId }, rows);
-  const received = await tx
-    .select({ poLineId: receiptLines.poLineId, qty: receiptLines.quantityReceived })
-    .from(receiptLines)
-    .where(inArray(receiptLines.poLineId, ids));
-  const receivedQty = new Map<string, number>();
-  for (const r of received) receivedQty.set(r.poLineId, (receivedQty.get(r.poLineId) ?? 0) + r.qty);
+  const receivedQty = await loadReceivedQtyByPoLine(tx, rows);
+  const acceptedAmount = await loadAcceptedServiceByPoLine(tx, rows);
   const lines = rows.map((p): VoidCapacityLine => {
-    // addReceipt records service acceptance as a receipt line, so any receipt accepts the whole line.
-    const orderedAmount = p.quantityOrdered * p.unitPriceMinor;
     if (p.kind === "SERVICE") {
-      return { poLineId: p.id, kind: "SERVICE", invoiced: prior.amountByPoLine[p.id] ?? 0, ordered: orderedAmount, limit: receivedQty.has(p.id) ? orderedAmount : 0 };
+      return { poLineId: p.id, kind: "SERVICE", invoiced: prior.amountByPoLine[p.id] ?? 0, ordered: p.quantityOrdered * p.unitPriceMinor, limit: acceptedAmount[p.id] ?? 0 };
     }
-    return { poLineId: p.id, kind: "GOODS", invoiced: prior.qtyByPoLine[p.id] ?? 0, ordered: p.quantityOrdered, limit: receivedQty.get(p.id) ?? 0 };
+    return { poLineId: p.id, kind: "GOODS", invoiced: prior.qtyByPoLine[p.id] ?? 0, ordered: p.quantityOrdered, limit: receivedQty[p.id] ?? 0 };
   });
   return { lines, names: new Map(rows.map((p) => [p.id, p.description])) };
 }
@@ -189,7 +186,6 @@ async function assertBudgetTakesBack(tx: Tx, note: Invoice, credited: Invoice) {
       amountMinor: budgetReservations.amountMinor,
       costCenterId: budgets.costCenterId,
       yearMonth: budgets.yearMonth,
-      currency: budgets.currency,
     })
     .from(budgetReservations)
     .innerJoin(budgets, eq(budgetReservations.budgetId, budgets.id))
@@ -197,16 +193,16 @@ async function assertBudgetTakesBack(tx: Tx, note: Invoice, credited: Invoice) {
     .orderBy(budgets.costCenterId);
   for (const r of own) {
     const [{ name }] = await tx.select({ name: costCenters.name }).from(costCenters).where(eq(costCenters.id, r.costCenterId));
-    if (r.currency !== credited.currency) {
-      throw new DomainError("INVALID_STATE", `The budget for ${name} is in ${r.currency}, the invoice is in ${credited.currency}`);
-    }
     await tx.execute(sql`SELECT id FROM budgets WHERE id = ${r.budgetId} FOR UPDATE`);
+    const [{ budgetedMinor, currency }] = await tx.select({ budgetedMinor: budgets.budgetedMinor, currency: budgets.currency }).from(budgets).where(eq(budgets.id, r.budgetId));
+    if (currency !== credited.currency) {
+      throw new DomainError("INVALID_STATE", `The budget for ${name} is in ${currency}, the invoice is in ${credited.currency}`);
+    }
     const reservations = await tx.select().from(budgetReservations).where(eq(budgetReservations.budgetId, r.budgetId));
-    const [{ budgetedMinor }] = await tx.select({ budgetedMinor: budgets.budgetedMinor }).from(budgets).where(eq(budgets.id, r.budgetId));
     const state = {
-      entries: new Map([[`${r.costCenterId}::${r.yearMonth}`, { budgetedMinor, currency: r.currency, reservations: new Map(reservations.map((x) => [x.id, x.amountMinor])) }]]),
+      entries: new Map([[`${r.costCenterId}::${r.yearMonth}`, { budgetedMinor, currency, reservations: new Map(reservations.map((x) => [x.id, x.amountMinor])) }]]),
     };
-    const result = budgetGuard(state, r.costCenterId, r.yearMonth, Money.of(-r.amountMinor, r.currency));
+    const result = budgetGuard(state, r.costCenterId, r.yearMonth, Money.of(-r.amountMinor, currency));
     if (result.status === "exceeded") {
       throw new DomainError("BUDGET_EXCEEDED", `Budget exceeded for ${name}: available ${result.availableMinor}`, {
         availableMinor: result.availableMinor,
@@ -222,6 +218,7 @@ export async function voidCreditNote(noteId: string, input: { reason?: unknown }
   assertSession(VOID_SESSION_ONLY);
   const reason = voidReason(input);
   return db.transaction(async (tx) => {
+    await assertFinanceOrAdmin(tx, actorUserId);
     const [note] = await tx.select().from(invoices).where(eq(invoices.id, noteId)).for("update");
     if (!note) throw new DomainError("NOT_FOUND", "Credit note not found");
     const [actor] = await tx.select({ role: users.role }).from(users).where(eq(users.id, actorUserId));

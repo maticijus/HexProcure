@@ -29,9 +29,11 @@ interface Props {
   costCenters: Option[];
   initial?: InitialNoOrder;
   onSaved?: (id: string) => void;
+  /** Where the form posts; the resubmit of a rejected invoice posts to its own route. */
+  endpoint?: string;
 }
 
-export function NoOrderForm({ suppliers, costCenters, initial, onSaved }: Props) {
+export function NoOrderForm({ suppliers, costCenters, initial, onSaved, endpoint = "/api/v1/invoices" }: Props) {
   const router = useRouter();
   const [supplierId, setSupplierId] = useState(initial?.supplierId ?? "");
   const [currency, setCurrency] = useState(initial?.currency ?? "EUR");
@@ -58,7 +60,7 @@ export function NoOrderForm({ suppliers, costCenters, initial, onSaved }: Props)
     if (taxProblem) return setError(taxProblem);
     setBusy(true);
     setError(null);
-    const result = await postJson<{ id: string }>("/api/v1/invoices", {
+    const result = await postJson<{ id: string }>(endpoint, {
       supplierId,
       currency,
       issueDate,

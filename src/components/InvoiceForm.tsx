@@ -45,9 +45,11 @@ interface Props {
   pos: PoOption[];
   initial?: InitialInvoice;
   onSaved?: (id: string) => void;
+  /** Where the form posts; the resubmit of a rejected invoice posts to its own route. */
+  endpoint?: string;
 }
 
-export function InvoiceForm({ pos, initial, onSaved }: Props) {
+export function InvoiceForm({ pos, initial, onSaved, endpoint = "/api/v1/invoices" }: Props) {
   const router = useRouter();
   const [po, setPo] = useState<PoOption | null>(() => pos.find((p) => p.id === initial?.purchaseOrderId) ?? null);
   const [imported] = useState(() =>
@@ -102,7 +104,7 @@ export function InvoiceForm({ pos, initial, onSaved }: Props) {
     if (!payload) return setError(t("invoices.amount_problem"));
     setBusy(true);
     setError(null);
-    const result = await postJson<{ id: string }>("/api/v1/invoices", {
+    const result = await postJson<{ id: string }>(endpoint, {
       supplierId: po.supplierId,
       purchaseOrderId: po.id,
       number,

@@ -10,4 +10,5 @@ export const approvals: Messages = {
   "approvals.submitted_by_agent": "Submitted by parrot {label}",
   "approvals.and_more": "and {count} more",
   "approvals.waiting": "Items waitin' on yer {role} nod",
+  "approvals.own_request_note": "Ye asked fer this, so another hand must say aye",
 };

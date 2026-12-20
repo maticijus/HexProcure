@@ -227,4 +227,7 @@ export const invoices: Messages = {
   "invoices.rule_check_title": "Checks against yer rule list",
   "invoices.rule_check_lines": "Lines: ",
   "invoices.rule_check_blocked": "Approval be blocked till the rules marked Block approval pass.",
+  "invoices.edit_and_resubmit": "Mend and send again",
+  "invoices.resubmit_invoice": "Mend and send again invoice {number}",
+  "invoices.resubmit_refused": "Only the sailor who logged a refused invoice can mend and send it again.",
 };

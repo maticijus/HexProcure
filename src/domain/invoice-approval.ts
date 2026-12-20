@@ -32,16 +32,18 @@ export function stepDecision(facts: InvoiceFacts, viewer: InvoiceViewer): StepDe
 
 export type RejectDecision = { ok: true; step: number | null } | { ok: false; reason: "WRONG_ROLE" | "NOT_REJECTABLE" };
 
-/** An invoice without an order is rejected in MATCHED by the role of its current step or an ADMIN. A credit note
- *  is rejected by FINANCE or ADMIN until it is approved. The person rules do not bind a reject. */
+/** The role is checked before the state, for every kind of document. An invoice with an order and a credit
+ *  note are rejected by FINANCE or ADMIN while they are PENDING, MATCHED or EXCEPTION; an invoice without
+ *  an order in MATCHED by the role of its current step or an ADMIN. The person rules do not bind a reject. */
 export function mayReject(facts: InvoiceFacts, viewer: InvoiceViewer): RejectDecision {
-  if (facts.kind === "CREDIT_NOTE") {
-    if (facts.status !== "PENDING" && facts.status !== "MATCHED" && facts.status !== "EXCEPTION") return { ok: false, reason: "NOT_REJECTABLE" };
-    return viewer.role === "FINANCE" || viewer.role === "ADMIN" ? { ok: true, step: null } : { ok: false, reason: "WRONG_ROLE" };
+  const open = facts.status === "PENDING" || facts.status === "MATCHED" || facts.status === "EXCEPTION";
+  if (facts.kind === "CREDIT_NOTE" || facts.hasOrder) {
+    if (viewer.role !== "FINANCE" && viewer.role !== "ADMIN") return { ok: false, reason: "WRONG_ROLE" };
+    return open ? { ok: true, step: null } : { ok: false, reason: "NOT_REJECTABLE" };
   }
-  if (facts.hasOrder || facts.status !== "MATCHED") return { ok: false, reason: "NOT_REJECTABLE" };
   const step = facts.steps.findIndex((s) => s.decidedById === null);
-  if (step < 0 || (viewer.role !== facts.steps[step].role && viewer.role !== "ADMIN")) return { ok: false, reason: "WRONG_ROLE" };
+  if (viewer.role !== "ADMIN" && (step < 0 || viewer.role !== facts.steps[step].role)) return { ok: false, reason: "WRONG_ROLE" };
+  if (facts.status !== "MATCHED" || step < 0) return { ok: false, reason: "NOT_REJECTABLE" };
   return { ok: true, step };
 }
 
@@ -54,7 +56,7 @@ export interface InvoiceActions {
 }
 
 /** What the invoice page offers a viewer. An invoice with an order and a credit note are approved by
- *  FINANCE or ADMIN; an invoice without an order by the role of its next step (ADMIN covers every step),
+ *  FINANCE or ADMIN who did not enter them; an invoice without an order by the role of its next step (ADMIN covers every step),
  *  who is not the person who entered it nor a person who decided an earlier step.
  *  A rejected or voided document offers nothing. */
 export function invoiceActions(facts: InvoiceFacts, viewer: InvoiceViewer): InvoiceActions {
@@ -62,7 +64,14 @@ export function invoiceActions(facts: InvoiceFacts, viewer: InvoiceViewer): Invo
   const canMatch = facts.status === "PENDING" || facts.status === "EXCEPTION";
   const canReject = mayReject(facts, viewer).ok;
   if (facts.hasOrder || facts.kind === "CREDIT_NOTE") {
-    return { canMatch, canApprove: facts.status === "MATCHED" && finance, canReject, approveBlockedBy: null };
+    const matched = facts.status === "MATCHED";
+    const entered = finance && facts.enteredById !== null && facts.enteredById === viewer.id;
+    return {
+      canMatch,
+      canApprove: matched && finance && !entered,
+      canReject,
+      approveBlockedBy: matched && entered ? "ENTERED_BY_ACTOR" : null,
+    };
   }
   const decision = stepDecision(facts, viewer);
   const matched = facts.status === "MATCHED";

@@ -4,11 +4,13 @@ import {
   invoiceLines,
   invoices,
   poLines,
+  receiptLines,
   suppliers,
   users,
 } from "@/lib/db/schema";
 import { type MatchException } from "@/domain/matching";
 import { type PaymentTerms } from "@/domain/dates";
+import { countEligibleApprovers } from "./eligible-approvers";
 import { audit, DomainError, invoiceTaxMinor, invoiceTotalMinor, loadNetLines, pgErrorCode, type Tx } from "./shared";
 
 export interface CreateInvoiceInput {
@@ -100,6 +102,7 @@ export type QtyByPoLine = Record<string, number>;
 
 /** The TypeScript side of CREDIT_SIGN, for rows that are already committed. */
 export function signed({ kind, status }: Pick<Invoice, "kind" | "status">, value: number) {
+  if (status === "REJECTED" || status === "VOIDED") return 0;
   if (kind !== "CREDIT_NOTE") return value;
   return status === "APPROVED" ? -value : 0;
 }
@@ -227,8 +230,22 @@ export async function recordMatch(
 
 export type Invoice = typeof invoices.$inferSelect;
 
-/** Conditional update is the lock: a concurrent approver matches zero rows. */
+/** The one place an invoice with an order and a credit note become APPROVED; the caller holds the row lock.
+ *  The person who entered the document cannot approve it, an ADMIN included. An unknown creator skips the rule. */
 export async function claimMatched(tx: Tx, invoiceId: string, actorUserId: string) {
+  const [row] = await tx
+    .select({ createdByUserId: invoices.createdByUserId, kind: invoices.kind, status: invoices.status })
+    .from(invoices)
+    .where(eq(invoices.id, invoiceId));
+  if (row?.status === "MATCHED" && row.createdByUserId && row.createdByUserId === actorUserId) {
+    const none = (await countEligibleApprovers(tx, "FINANCE", [actorUserId])) === 0;
+    throw new DomainError(
+      "FORBIDDEN",
+      `The person who entered ${row.kind === "CREDIT_NOTE" ? "a credit note" : "an invoice"} cannot approve it` +
+        (none ? ". No other active user holds the role FINANCE or ADMIN: add one to approve this invoice" : ""),
+    );
+  }
+  // Conditional update is the lock: a concurrent approver matches zero rows.
   const claimed = await tx
     .update(invoices)
     .set({ status: "APPROVED", approvedByUserId: actorUserId })
@@ -237,7 +254,7 @@ export async function claimMatched(tx: Tx, invoiceId: string, actorUserId: strin
   if (claimed.length === 0) {
     throw new DomainError("INVALID_STATE", "Only MATCHED invoices can be approved");
   }
-  await audit(tx, "invoice", invoiceId, "APPROVED", actorUserId);
+  await audit(tx, "invoice", invoiceId, "APPROVED", actorUserId, row && row.createdByUserId === null ? { enteredByUnknown: true } : undefined);
 }
 
 /** The supplier and money fields both approval events carry. Amounts are positive on both kinds. */
@@ -254,4 +271,33 @@ export async function approvedTotals(tx: Tx, invoice: Invoice) {
     grossMinor: taxMinor === null ? null : totalMinor + taxMinor,
     purchaseOrderId: invoice.purchaseOrderId,
   };
+}
+
+export async function loadReceivedQtyByPoLine(tx: Tx, poLineRows: PoLineRow[]): Promise<QtyByPoLine> {
+  const received: QtyByPoLine = {};
+  if (poLineRows.length === 0) return received;
+  const recs = await tx
+    .select({ poLineId: receiptLines.poLineId, qty: receiptLines.quantityReceived })
+    .from(receiptLines)
+    .where(inArray(receiptLines.poLineId, poLineRows.map((p) => p.id)));
+  for (const r of recs) {
+    received[r.poLineId] = (received[r.poLineId] ?? 0) + r.qty;
+  }
+  return received;
+}
+
+// addReceipt records service acceptance as a receipt line, so any receipt accepts the whole line.
+export async function loadAcceptedServiceByPoLine(tx: Tx, poLineRows: PoLineRow[]): Promise<QtyByPoLine> {
+  const services = poLineRows.filter((p) => p.kind === "SERVICE");
+  if (services.length === 0) return {};
+  const accepted = await tx
+    .select({ poLineId: receiptLines.poLineId })
+    .from(receiptLines)
+    .where(inArray(receiptLines.poLineId, services.map((p) => p.id)));
+  const acceptedIds = new Set(accepted.map((r) => r.poLineId));
+  return Object.fromEntries(
+    services
+      .filter((p) => acceptedIds.has(p.id))
+      .map((p) => [p.id, p.quantityOrdered * p.unitPriceMinor]),
+  );
 }

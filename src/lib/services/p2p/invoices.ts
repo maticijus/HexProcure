@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { budgetReservations, costCenters, integrationEvents, invoiceApprovals, invoiceLines, invoices, poLines, purchaseOrders, receiptLines, suppliers, users } from "@/lib/db/schema";
+import { budgetReservations, costCenters, integrationEvents, invoiceApprovals, invoiceLines, invoices, poLines, purchaseOrders, suppliers, users } from "@/lib/db/schema";
 import { matchInvoice } from "@/domain/matching";
 import { stepDecision } from "@/domain/invoice-approval";
 import { invoiceTaxSummary } from "@/domain/invoice-tax";
@@ -10,12 +10,13 @@ import { resolvePaymentTerms, type PaymentTerms } from "@/domain/dates";
 import { isUuid } from "@/lib/ids";
 import { currentTokenAttribution } from "@/lib/services/actor-context";
 import { assertFinanceOrAdmin } from "./invoice-payment";
+import { countEligibleApprovers } from "./eligible-approvers";
 import { loadApprovalChain } from "./approval-chain";
 import { loadBudgetStateWithin } from "./purchase-orders";
 import { assertSession, audit, DomainError, loadNetByCostCenter, type Tx } from "./shared";
 import { createCreditNote, matchCreditNote, approveCreditNote } from "./credit-notes";
 import { assertNotBlocked } from "../invoice-rules-check";
-import { approvedTotals, claimMatched, insertInvoiceWithLines, loadPriorInvoicedByPoLine, matchRefusal, recordMatch, type CreateInvoiceInput, type Invoice, type InvoiceInputLine, type PoLineRow, type QtyByPoLine } from "./invoice-core";
+import { approvedTotals, claimMatched, insertInvoiceWithLines, loadAcceptedServiceByPoLine, loadPriorInvoicedByPoLine, loadReceivedQtyByPoLine, matchRefusal, recordMatch, type CreateInvoiceInput, type Invoice, type InvoiceInputLine, type PoLineRow } from "./invoice-core";
 
 export { COMMITTED_INVOICE_STATUSES } from "./invoice-core";
 export type { CreateInvoiceInput } from "./invoice-core";
@@ -53,7 +54,7 @@ function validateInvoiceLine(line: InvoiceInputLine, i: number) {
 }
 
 /** The net total and the upper-case currency of an invoice that has no purchase order. */
-function validateWithoutOrder(input: CreateInvoiceInput): { currency: string; netMinor: number } {
+export function validateWithoutOrder(input: CreateInvoiceInput): { currency: string; netMinor: number } {
   let currency: string;
   try {
     currency = Money.of(0, typeof input.currency === "string" ? input.currency : "").currency;
@@ -80,7 +81,7 @@ function validateWithoutOrder(input: CreateInvoiceInput): { currency: string; ne
   return { currency, netMinor };
 }
 
-function validateInvoiceTax(input: CreateInvoiceInput) {
+export function validateInvoiceTax(input: CreateInvoiceInput) {
   const stated = input.statedTaxMinor;
   if (stated !== undefined && stated !== null && (!Number.isInteger(stated) || stated < 0 || stated > MAX_MINOR_AMOUNT)) {
     throw new DomainError("VALIDATION", "statedTaxMinor must be a non-negative integer within the integer limit");
@@ -116,7 +117,7 @@ function validateKind(input: CreateInvoiceInput): "INVOICE" | "CREDIT_NOTE" {
   return kind;
 }
 
-function validateInvoiceInput(input: CreateInvoiceInput): string {
+export function validateInvoiceInput(input: CreateInvoiceInput): string {
   if (!input.supplierId) throw new DomainError("VALIDATION", "supplierId is required");
   const number = input.number?.trim();
   if (!number) throw new DomainError("VALIDATION", "number is required");
@@ -131,7 +132,7 @@ function validateInvoiceInput(input: CreateInvoiceInput): string {
   return number;
 }
 
-async function assertInvoiceLinesBelongToPo(tx: Tx, purchaseOrderId: string, lines: InvoiceInputLine[]) {
+export async function assertInvoiceLinesBelongToPo(tx: Tx, purchaseOrderId: string, lines: InvoiceInputLine[]) {
   const referencedPoLineIds = lines
     .map((l) => l.poLineId)
     .filter((id): id is string => typeof id === "string");
@@ -178,7 +179,7 @@ async function createFromOrder(
   );
 }
 
-async function assertActiveCostCenters(tx: Tx, lines: InvoiceInputLine[]) {
+export async function assertActiveCostCenters(tx: Tx, lines: InvoiceInputLine[]) {
   const ids = [...new Set(lines.map((l) => l.costCenterId!))];
   const rows = await tx
     .select({ id: costCenters.id })
@@ -270,35 +271,6 @@ async function loadPoLinesForInvoice(
     .where(and(inArray(poLines.id, referencedPoLineIds), eq(poLines.purchaseOrderId, purchaseOrderId)));
 }
 
-async function loadReceivedQtyByPoLine(tx: Tx, poLineRows: PoLineRow[]): Promise<QtyByPoLine> {
-  const received: QtyByPoLine = {};
-  if (poLineRows.length === 0) return received;
-  const recs = await tx
-    .select({ poLineId: receiptLines.poLineId, qty: receiptLines.quantityReceived })
-    .from(receiptLines)
-    .where(inArray(receiptLines.poLineId, poLineRows.map((p) => p.id)));
-  for (const r of recs) {
-    received[r.poLineId] = (received[r.poLineId] ?? 0) + r.qty;
-  }
-  return received;
-}
-
-// addReceipt records service acceptance as a receipt line, so any receipt accepts the whole line.
-async function loadAcceptedServiceByPoLine(tx: Tx, poLineRows: PoLineRow[]): Promise<QtyByPoLine> {
-  const services = poLineRows.filter((p) => p.kind === "SERVICE");
-  if (services.length === 0) return {};
-  const accepted = await tx
-    .select({ poLineId: receiptLines.poLineId })
-    .from(receiptLines)
-    .where(inArray(receiptLines.poLineId, services.map((p) => p.id)));
-  const acceptedIds = new Set(accepted.map((r) => r.poLineId));
-  return Object.fromEntries(
-    services
-      .filter((p) => acceptedIds.has(p.id))
-      .map((p) => [p.id, p.quantityOrdered * p.unitPriceMinor]),
-  );
-}
-
 export async function matchInvoiceById(invoiceId: string, actorUserId: string) {
   return db.transaction(async (tx) => {
     const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
@@ -367,21 +339,6 @@ const PERSON_RULE_SENTENCE = {
   ENTERED_BY_ACTOR: "The person who entered an invoice cannot approve it",
   DECIDED_EARLIER_STEP: "One person cannot decide two steps of one invoice",
 } as const;
-
-/** Active users who hold the role of the step or ADMIN and are not in the excluded list. */
-async function countEligibleApprovers(tx: Tx, role: string, excludedIds: string[]) {
-  const [row] = await tx
-    .select({ n: sql<number>`count(*)::int` })
-    .from(users)
-    .where(
-      and(
-        isNull(users.deactivatedAt),
-        or(eq(users.role, role as typeof users.$inferSelect.role), eq(users.role, "ADMIN")),
-        excludedIds.length > 0 ? notInArray(users.id, excludedIds) : undefined,
-      ),
-    );
-  return row.n;
-}
 
 async function approveStep(tx: Tx, invoice: Invoice, actorUserId: string) {
   if (invoice.status !== "MATCHED") {

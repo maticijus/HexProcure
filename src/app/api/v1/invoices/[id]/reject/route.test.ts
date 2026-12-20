@@ -8,6 +8,7 @@ import { legacyToken } from "@/lib/testing/tokens";
 import { createInvoice } from "@/lib/services/p2p";
 import { runWithToken } from "@/lib/services/actor-context";
 import { POST } from "./route";
+import { POST as approve } from "../approve/route";
 
 beforeEach(truncateAll);
 afterAll(() => pool.end());
@@ -50,5 +51,21 @@ describe("POST /invoices/:id/reject", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ status: "REJECTED" });
     expect((await POST(apiRequest(admin, "POST", { reason: "again" }), idParams(inv.id))).status).toBe(409);
+  });
+
+  it("a REQUESTER cannot tell an unknown id from a known one on reject", async () => {
+    const { inv } = await matchedInvoice();
+    const rita = await sessionCookie("REQUESTER");
+    const known = await POST(apiRequest(rita, "POST", { reason: "no" }), idParams(inv.id));
+    const unknown = await POST(apiRequest(rita, "POST", { reason: "no" }), idParams(crypto.randomUUID()));
+    expect(known.status).toBe(403);
+    expect(unknown.status).toBe(403);
+    expect((await unknown.json()).error).toEqual((await known.json()).error);
+  });
+
+  it("a malformed id answers 400 on reject and on approve", async () => {
+    const admin = await sessionCookie("ADMIN");
+    expect((await POST(apiRequest(admin, "POST", { reason: "x" }), idParams("not-a-uuid"))).status).toBe(400);
+    expect((await approve(apiRequest(admin, "POST"), idParams("not-a-uuid"))).status).toBe(400);
   });
 });
