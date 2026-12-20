@@ -23,6 +23,8 @@ export async function assertFinanceOrAdmin(tx: Tx, actorUserId: string) {
   }
 }
 
+const CLOSED_TERMS = "Terms cannot change on a rejected or voided invoice";
+
 const paymentFields = {
   id: invoices.id,
   issueDate: invoices.issueDate,
@@ -52,12 +54,13 @@ export async function setInvoiceTerms(invoiceId: string, input: InvoiceTermsInpu
     if (current.paymentStatus === "PAID") {
       throw new DomainError("INVALID_STATE", "Terms cannot change on a PAID invoice; undo the payment first");
     }
+    if (current.closedAt !== null) throw new DomainError("INVALID_STATE", CLOSED_TERMS);
     const resolved = resolvePaymentTerms(current, input);
     if (!resolved.ok) throw new DomainError("VALIDATION", resolved.message);
     const [updated] = await tx
       .update(invoices)
       .set(resolved.terms)
-      .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), ne(invoices.paymentStatus, "PAID")))
+      .where(and(eq(invoices.id, invoiceId), eq(invoices.kind, "INVOICE"), ne(invoices.paymentStatus, "PAID"), isNull(invoices.closedAt)))
       .returning(paymentFields);
     if (!updated) return missOrState(tx, invoiceId, "Terms cannot change on a PAID invoice; undo the payment first");
     await audit(tx, "invoice", invoiceId, "PAYMENT_TERMS_SET", actorUserId, resolved.terms as unknown as Record<string, unknown>);
