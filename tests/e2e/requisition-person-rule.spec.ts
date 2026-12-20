@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { login, apiPost } from "./helpers";
+import { login, apiPost, dbQuery } from "./helpers";
 
 test("max sees no approve button on his own request", async ({ browser }) => {
   const max = await browser.newPage();
@@ -30,6 +30,9 @@ test("max sees no approve button on his own request", async ({ browser }) => {
   await login(admin, "admin@hexprocure.dev");
   await admin.goto("/approvals");
   await expect(admin.locator("tr", { hasText: "Person rule stools" }).getByRole("button", { name: "Approve" })).toBeVisible();
+  // leave the shared inbox empty for the specs that read "Nothing pending"
+  const approval = (await dbQuery<{ id: string }>("SELECT id FROM approvals WHERE requisition_id = $1", [id])).rows[0];
+  expect((await apiPost(admin, `/api/v1/approvals/${approval.id}/decide`, { decision: "reject" })).ok()).toBeTruthy();
   await max.close();
   await admin.close();
 });
