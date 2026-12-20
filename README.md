@@ -453,13 +453,13 @@ What is not built yet. How each finished feature behaves at its edges is in [doc
 - Tax rates exist on invoice lines only; requisitions and purchase orders are net.
 - Payment file: one format (ISO 20022 `pain.001.001.09`) for EUR; not sent to a bank by the app; no statement import, no netting.
 - Payments are all or nothing: the app stores no paid amount, so there is no partial payment.
-- Bank details: no sanctions screening and no blocked-supplier record.
+- Bank details: the IBAN is stored as plain text; no sanctions screening and no blocked-supplier record.
 - Returns to a supplier are not built; a price-only rebate on order goods cannot be entered.
-- A rejected or voided credit note is final: no route reopens it.
-- Agents and API tokens cannot approve, reject, void, withdraw, cancel or resubmit: those steps need a signed-in person.
+- A rejected or voided credit note is final: no route reopens it, so it is entered again.
+- API tokens cannot decide an approval step, approve an invoice, or reject, void, withdraw, cancel or resubmit: a signed-in person does that. An agent token can only auto-approve requisitions inside its daily cap.
 - Invoice rules are a starting point, not tax or legal advice; credit notes are not checked.
 - XML e-invoice import: no schema validation, and XML embedded in a PDF is not read.
-- An install with one ADMIN and no second eligible user cannot approve what that user entered or confirm bank details.
+- An install with one ADMIN and no second eligible user cannot approve what that user entered, confirm bank details or export a payment file.
 
 ## Editions
 
