@@ -15,7 +15,7 @@ function* groups(group: Group, key = "ROOT"): Generator<[string, Group]> {
     for (const child of list) yield* groups(child, childKey);
 }
 
-/** A hit for each value of the fields that is not in the set. An empty text is left to the rules that need the field. */
+/** A hit for each value of the fields that is not in the set. An empty text is not in the set either. */
 function outside(
   doc: Group,
   fields: string[],
@@ -25,8 +25,7 @@ function outside(
   for (const [, group] of groups(doc)) {
     for (const id of fields) {
       for (const val of group.bt[id] ?? [])
-        if (val.text !== "" && !allowed.has(val.text))
-          hits.push({ line: group.line });
+        if (!allowed.has(val.text)) hits.push({ line: group.line });
     }
   }
   return hits;
@@ -46,17 +45,17 @@ function categories(doc: Group, holders: ReadonlySet<string>): En16931Hit[] {
   return hits;
 }
 
-/** A hit for each value that carries the attribute with a value outside the set. */
+/** A hit for each value that carries the attribute with a value outside the set, among the fields `read` keeps. */
 function attribute(
   doc: Group,
   attr: string,
   allowed: ReadonlySet<string>,
-  only?: ReadonlySet<string>,
+  read: (id: string) => boolean = () => true,
 ): En16931Hit[] {
   const hits: En16931Hit[] = [];
   for (const [, group] of groups(doc)) {
     for (const [id, list] of Object.entries(group.bt)) {
-      if (only !== undefined && !only.has(id)) continue;
+      if (!read(id)) continue;
       for (const val of list)
         if (val.attrs[attr] !== undefined && !allowed.has(val.attrs[attr]))
           hits.push({ line: group.line });
@@ -84,8 +83,10 @@ const UBL_17 = new Set(["BG-20", "BG-21", "BG-23", "BG-27", "BG-28"]);
 const UBL_18 = new Set(["BG-25"]);
 const CII_17 = new Set(["BG-20", "BG-21", "BG-27", "BG-28"]);
 const CII_18 = new Set(["BG-23", "BG-25"]);
-// The CII amounts the currency rule reads are the tax totals only; in UBL it is every amount.
+// The CII amounts the currency rule reads are the tax totals only. In UBL it is every amount, each element once: the
+// TAX-TOTAL and TAX-SUBTOTAL AMOUNT fields already read the elements of BT-110, BT-111 and BT-117.
 const CII_TAX_TOTALS = new Set(["BT-110-1"]);
+const UBL_READ_TWICE = new Set(["BT-110", "BT-111", "BT-117"]);
 
 export const CODE_RULES: En16931Rule[] = [
   rule(
@@ -97,7 +98,9 @@ export const CODE_RULES: En16931Rule[] = [
         doc,
         "currencyID",
         CURRENCIES,
-        syntax === "CII" ? CII_TAX_TOTALS : undefined,
+        syntax === "CII"
+          ? (id) => CII_TAX_TOTALS.has(id)
+          : (id) => !UBL_READ_TWICE.has(id),
       ),
   ),
   rule(

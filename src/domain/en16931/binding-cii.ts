@@ -130,8 +130,6 @@ export const CII_TABLE: BindingRow[] = [
   f("BT-123", "BG-24", "ram:Name"),
   f("BT-124", "BG-24", "ram:URIID"),
   f("BT-125", "BG-24", "ram:AttachmentBinaryObject"),
-  // The reference type code of every header document: the BR-CL-07 context (no official file has one).
-  f("BT-122-1", "BG-24", "ram:ReferenceTypeCode"),
   // Lines
   f("BG-25", "ROOT", `${TX}/ram:IncludedSupplyChainTradeLineItem`),
   f("BT-126", "BG-25", "ram:AssociatedDocumentLineDocument/ram:LineID"),
