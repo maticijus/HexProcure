@@ -129,7 +129,11 @@ Migration 0030 also sets `lock_timeout` to 5 seconds:
 
 - `0030_requisition_lifecycle` adds the enum value `CANCELLED` to `requisition_status` and the nullable column `approvals.superseded_at`. Apply it with `scripts/migrate.mjs`, after 0029.
 
-The releases with the XML e-invoice import and the aging report add no database migration. An install that has not run `0026` to `0030` still has them pending: run them in order, with the app stopped for `0026`.
+Migration 0031 also sets `lock_timeout` to 5 seconds:
+
+- `0031_invoice_rule_sets` creates one new table, `invoice_rule_sets`, with a unique index that allows one active row. It changes no existing table and no existing row, and the table starts empty (no rule set is active). No step for the operator beyond running `scripts/migrate.mjs` like the others, after 0030.
+
+The releases with the XML e-invoice import and the aging report add no database migration. An install that has not run `0026` to `0031` still has them pending: run them in order, with the app stopped for `0026`.
 
 **Payment files.** A payment file is written to the same store as uploads: `DATA_DIR`, or the bucket when `S3_BUCKET` is set. It is listed in `payment_files.storage_key`, not in `attachments`. The app does not delete a payment file once the export has committed, not even when the file is cancelled, so back it up with the uploads (§8). The schema test `src/lib/payments/pain001-xsd.test.ts` needs `xmllint` (package `libxml2-utils`) on the machine that runs the tests; the CI job installs it. The file has not been sent to a bank. The "sent" mark is set by a person and has no undo; it stops a cancel of the file, and the app does not know what the bank did with a file.
 

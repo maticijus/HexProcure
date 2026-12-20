@@ -6,6 +6,7 @@ import { billingNetMinor, invoiceTaxSummary } from "@/domain/invoice-tax";
 import { isInvoiceOverdue } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
 import { loadOpenInvoices } from "./payables";
+import { ruleCheckFor } from "./invoice-rules-check";
 import { BILLING_NET, DomainError, CREDIT_SIGN } from "./p2p/shared";
 
 export const DEFAULT_LIMIT = 50;
@@ -421,6 +422,20 @@ export async function getInvoice(id: string, today: string = todayIso()) {
   });
   const totalMinor = mapped.reduce((sum, l) => sum + l.lineTotalMinor, 0);
   const creditedMinor = h.kind === "CREDIT_NOTE" ? null : await approvedCreditsMinor(id);
+  const ruleCheck = await ruleCheckFor(
+    db,
+    {
+      kind: h.kind as string,
+      status: h.status as string,
+      number: h.number as string,
+      issueDate: (h.issue_date as string | null) ?? null,
+      dueDate: (h.due_date as string | null) ?? null,
+      currency: h.currency as string,
+      statedTaxMinor: stated,
+    },
+    lines.map((l) => ({ description: l.description as string | null, ...taxableLine(l) })),
+    today,
+  );
   return {
     id: h.id as string,
     number: h.number as string,
@@ -449,6 +464,7 @@ export async function getInvoice(id: string, today: string = todayIso()) {
     closeReason: h.close_reason as string | null,
     ...paymentFields(h, today),
     exceptions: h.exceptions,
+    ruleCheck,
     lines: mapped,
     approvalSteps: approvalSteps.map((a) => ({
       sequence: num(a.sequence),

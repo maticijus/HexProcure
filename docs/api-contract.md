@@ -104,6 +104,20 @@ A session cookie is accepted only while its `sessions` row exists, is not revoke
   - 400 `VALIDATION`: no `file` field, not an XML file, or a refused file. A refused file adds `details: { rule, field? }`; the rules are the keys of `REFUSALS` in `src/domain/einvoice.ts`, among them `CURRENCY_MISMATCH_ORDER` and `CURRENCY_MISMATCH_CREDITED_INVOICE` (the file is in another currency than the order or the invoice it names). 403: wrong role (`Requires FINANCE or ADMIN role`) or `Token lacks scope invoices:write`. 411: no `Content-Length`. 413: the file is over 5 MiB, or the request body is over 5 MiB plus 64 KiB.
   - A token caller saves the result with `POST /invoices` under the rules of that route: it cannot send `issueDate` or `dueDate`. No attachment route is open to a scoped token, so only `legacy:full` can attach the file.
 
+### Invoice rules
+Session only: every API token is refused, `legacy:full` included (403), and no route has a scope. Reads are FINANCE or ADMIN (403 otherwise); writes are ADMIN (403 otherwise). A body over 16384 bytes, a body that is not JSON and a body that is not an object are 400 `VALIDATION`. The guide is [invoice-rules.md](invoice-rules.md).
+- `GET /invoice-rules/templates` - the shipped templates `eu`, `uk` and `us`: `[{ key, version, asOf, title, sources, leftToUser, rules }]`; each rule carries `maxLevel` and the level it ships with after `applyTemplate`.
+- `GET /invoice-rules/active` - the active set `{ id, templateKey, templateVersion, templateAsOf, version, appliedByUserId, appliedAt, rules, diff }`; each rule has `maxLevel`; `diff` lists what differs from the shipped template. 404 when no set is active.
+- `POST /invoice-rules/active` - body `{ templateKey: "eu"|"uk"|"us", replace?: boolean }`. 201 with the set. 409 `INVALID_STATE` when a set is active and `replace` is not true; with `replace` the old set is switched off and its row kept. The new `version` is one above the highest version of any set ever stored.
+- `DELETE /invoice-rules/active` - turns the set off, 200 `{ id, templateKey }`; the row is kept. 404 when no set is active.
+- `POST /invoice-rules/active/reset` - body `{ version }`; returns every rule, the template version and the as-of date to the shipped template. 200 with the set.
+- `PATCH /invoice-rules/active/rules/:key` - body `{ version, level?, params?, label? }`; the key can hold a dot (`uk.due_date`). 200 with the set. 404 for an unknown key. 400 `VALIDATION` with the list of errors in `details` for: an unknown member or parameter, a level above `maxLevel`, a parameter the check kind does not read, a label that is empty after trimming, over 200 characters or has a control character, a value out of range.
+- `POST /invoice-rules/active/rules/:key/reset` - body `{ version }`; the rule goes back to the shipped template. 200 with the set.
+- A `version` that is not the current one of the active set is 409 `INVALID_STATE`; take it from the apply answer or from a read.
+- Each change writes one audit row, entity type `invoice_rule_set`: `APPLIED`, `RULE_CHANGED`, `RULE_RESET`, `SET_RESET` (`changed`, `added`, `removed`) and `TURNED_OFF`.
+- `ruleCheck` on the invoice answers: `GET /invoices/:id`, `POST /invoices` (201) and `POST /invoices/:id/match` (200) carry `ruleCheck`: `null` or `{ ruleSet: { id, templateKey, templateVersion }, blocked, results: [{ key, level, label, lines? }] }`, with the failed rules of level `WARN` or `BLOCK`. It is `null` with no active set, for a credit note and for an invoice that is `APPROVED`, `REJECTED` or `VOIDED`. On create and match it is sent only to a session or a token allowed to read the invoice (`invoices:read` or `legacy:full`); a token with `invoices:write` only gets `null`. `GET /invoices` is unchanged.
+- `POST /invoices/:id/approve` on an invoice (not a credit note) with a failing `BLOCK` rule: 409 `INVALID_STATE`, `error.details` `{ rule: "INVOICE_RULE_BLOCK", ruleKeys }`, and a message that names the labels. It applies to an invoice with an order and to every step of an invoice without one.
+
 ### Payment files and bank details
 All routes here are session only, FINANCE or ADMIN (403 for REQUESTER and MANAGER). Every API token is refused, `legacy:full` included, and the routes have no scope (`null` in `ROUTE_SCOPES`). Answers carry `cache-control: no-store`. A malformed `:id` on the bank details and `/:id` payment file routes is a 400. Payment files are listed in the audit log as `PAYMENT_FILE_EXPORTED`, `PAYMENT_SCHEDULED`, `PAYMENT_FILE_DOWNLOADED`, `PAYMENT_FILE_CANCELLED`, `PAYMENT_FILE_SENT`, `PAYMENT_FILE_ITEM_RELEASED` and, on the invoice, `PAYMENT_RELEASED`; no payload holds an IBAN.
 
@@ -298,6 +312,8 @@ Payment file:
 | Cancel PO | – | ✓ | ✓ | ✓ |
 | Receive goods, accept services | ✓ | ✓ | ✓ | ✓ |
 | Create invoice or credit note | – | – | ✓ | ✓ |
+| Read the invoice rule set | – | – | ✓ | ✓ |
+| Apply, change, reset or turn off the invoice rule set | – | – | – | ✓ |
 | Import an XML e-invoice into a draft | – | – | ✓ | ✓ |
 | Run match | ✓ | ✓ | ✓ | ✓ |
 | Approve an order invoice or credit note (session only) | – | – | ✓ | ✓ |
