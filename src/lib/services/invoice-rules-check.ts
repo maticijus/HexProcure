@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { invoiceLines, invoiceRuleSets, poLines } from "@/lib/db/schema";
+import { invoiceLines, invoiceRuleSets, invoices, poLines } from "@/lib/db/schema";
 import { billingNetMinor } from "@/domain/invoice-tax";
 import { evaluateRules } from "@/domain/invoice-rules/evaluate";
 import type { InvoiceFacts, InvoiceLineFacts, Rule } from "@/domain/invoice-rules/model";
@@ -68,7 +68,9 @@ async function loadLines(executor: Executor, invoiceId: string): Promise<Invoice
     .select({ l: invoiceLines, kind: poLines.kind, poDescription: poLines.description })
     .from(invoiceLines)
     .leftJoin(poLines, eq(poLines.id, invoiceLines.poLineId))
-    .where(eq(invoiceLines.invoiceId, invoiceId));
+    .where(eq(invoiceLines.invoiceId, invoiceId))
+    // same order as getInvoice in reads.ts, so line numbers equal the page
+    .orderBy(sql`COALESCE(${invoiceLines.description}, ${poLines.description})`, asc(invoiceLines.id));
   return rows.map(({ l, kind, poDescription }) => ({
     description: l.description ?? poDescription,
     quantity: l.quantity,
@@ -81,6 +83,13 @@ async function loadLines(executor: Executor, invoiceId: string): Promise<Invoice
 /** The check for one stored invoice, for the create and match answers. */
 export async function ruleCheckForInvoice(executor: Executor, invoice: CheckedInvoice & { id: string }) {
   return ruleCheckFor(executor, invoice, () => loadLines(executor, invoice.id));
+}
+
+/** Same, from an id: reads the invoice row only when a rule set is active (one query otherwise). */
+export async function ruleCheckForInvoiceId(executor: Executor, id: string) {
+  if (!(await loadActiveRules(executor))) return null;
+  const [invoice] = await executor.select().from(invoices).where(eq(invoices.id, id));
+  return invoice ? ruleCheckForInvoice(executor, invoice) : null;
 }
 
 /** Call under the invoice row lock, before anything that sets APPROVED or decides a step. */

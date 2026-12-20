@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { matchInvoiceById } from "@/lib/services/p2p";
 import { db } from "@/lib/db";
-import { eq } from "drizzle-orm";
-import { invoices } from "@/lib/db/schema";
-import { ruleCheckForInvoice } from "@/lib/services/invoice-rules-check";
+import { tokenAllows } from "@/domain/scopes";
+import { ruleCheckForInvoiceId } from "@/lib/services/invoice-rules-check";
 import { errorToResponse, getActor } from "@/lib/api/helpers";
 
 export async function POST(
@@ -14,8 +13,9 @@ export async function POST(
     const actor = await getActor(request);
     const { id } = await params;
     const result = await matchInvoiceById(id, actor.id);
-    const [invoice] = await db.select().from(invoices).where(eq(invoices.id, id));
-    return NextResponse.json({ ...result, ruleCheck: invoice ? await ruleCheckForInvoice(db, invoice) : null });
+    // rule data only for a caller who may read the invoice (same scope check as GET /invoices/:id)
+    const mayRead = !actor.token || tokenAllows(actor.token.scopes, "GET", `/invoices/${id}`);
+    return NextResponse.json({ ...result, ruleCheck: mayRead ? await ruleCheckForInvoiceId(db, id) : null });
   } catch (error) {
     return errorToResponse(error);
   }
