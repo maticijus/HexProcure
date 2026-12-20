@@ -344,3 +344,24 @@ describe("the tax category of an imported line", () => {
     expect(toCreditPayload(applied, "EUR")?.every((l) => !("taxCategory" in l))).toBe(true);
   });
 });
+
+describe("resubmit lines keep the tax category of the stored line", () => {
+  const stored = [
+    { poLineId: "g1", description: "Desk lamp", costCenterId: "c1", quantity: 2, unitPriceMinor: 1000, lineTotalMinor: 2000, taxRateBps: null, taxCategory: "AE" },
+    { poLineId: "g2", description: "Chair", costCenterId: null, quantity: 1, unitPriceMinor: 500, lineTotalMinor: 500, taxRateBps: 1900, taxCategory: null },
+  ];
+
+  it("an order invoice form starts with the code and sends it again", async () => {
+    const { resubmitOrderLines } = await import("./invoice-draft");
+    const initial = resubmitOrderLines(stored, [{ id: "g1", description: "Desk lamp" }, { id: "g2", description: "Chair" }]);
+    expect(initial.map((l) => l.taxCategory ?? null)).toEqual(["AE", null]);
+    const applied = applyImportedLines(prefillLines([{ ...goods, id: "g1", description: "Desk lamp" }], "EUR"), initial, "EUR").lines;
+    expect(toInvoicePayload(applied, "EUR")?.[0].taxCategory).toBe("AE");
+  });
+
+  it("an invoice without an order sends the code again", async () => {
+    const { resubmitNoOrderLines } = await import("./invoice-draft");
+    const lines = resubmitNoOrderLines(stored, "EUR");
+    expect(toNoOrderPayload(lines.map((l) => ({ ...l, costCenterId: "c1" })), "EUR")?.map((l) => l.taxCategory ?? null)).toEqual(["AE", null]);
+  });
+});
