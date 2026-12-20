@@ -8,6 +8,9 @@ export type ParamName = "thresholdMinor" | "thresholdCurrency" | "allowedRatesBp
 export type Form = Record<ParamName, string>;
 export type ErrKey = Extract<MessageKey, `invoice_rules.err.${string}`>;
 
+/** Shown for an empty prefix entry (no prefix) so that it survives the round trip. */
+const NO_PREFIX = '""';
+
 const BY_KIND: Record<CheckKind, ParamName[]> = {
   present: [],
   each_line_present: [],
@@ -31,7 +34,7 @@ export function toForm(p: RuleParams): Form {
     toleranceMinor: s(p.toleranceMinor),
     maxAgeDays: s(p.maxAgeDays),
     maxFutureDays: s(p.maxFutureDays),
-    prefixes: p.idFormat?.prefixes?.join(",") ?? "",
+    prefixes: p.idFormat?.prefixes?.map((x) => (x === "" ? NO_PREFIX : x)).join(",") ?? "",
     prefixLetters: s(p.idFormat?.prefixLetters),
     digits: s(p.idFormat?.digits),
   };
@@ -60,7 +63,7 @@ export function fromForm(kind: CheckKind, f: Form): Out {
   }
   if (names.includes("prefixes")) {
     const id: NonNullable<RuleParams["idFormat"]> = {};
-    if (f.prefixes !== "") id.prefixes = f.prefixes.split(",").map((x) => x.trim().toUpperCase());
+    if (f.prefixes !== "") id.prefixes = f.prefixes.split(",").map((x) => (x.trim() === NO_PREFIX ? "" : x.trim().toUpperCase()));
     for (const n of ["prefixLetters", "digits"] as const) {
       const v = whole(n);
       if (v === null) return { ok: false, error: "invoice_rules.err.number" };

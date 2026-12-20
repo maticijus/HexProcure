@@ -27,6 +27,14 @@ export function RuleRow({ rule, maxLevel, version, template }: Props) {
   const [level, setLevel] = useState<RuleLevel>(rule.level);
   const [form, setForm] = useState<Form>(initial);
   const [error, setError] = useState<string | null>(null);
+  // The row keeps its error across a refresh; local edits reset when the set version changes.
+  const [seen, setSeen] = useState(version);
+  if (seen !== version) {
+    setSeen(version);
+    setLabel(rule.label);
+    setLevel(rule.level);
+    setForm(initial);
+  }
   const reason = levelReason(rule);
   const path = `${base}/${encodeURIComponent(rule.key)}`;
 

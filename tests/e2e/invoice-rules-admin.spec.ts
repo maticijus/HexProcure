@@ -94,3 +94,32 @@ test("finance sees the rules without a control, a requester gets no access", asy
   await page.getByRole("button", { name: "Turn off" }).click();
   await expect(page.getByTestId("template-uk")).toBeVisible();
 });
+
+test("a stale edit shows the message and the fresh state", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await login(page, "admin@hexprocure.dev");
+  await turnOffAny(page);
+  await page.goto("/admin/invoice-rules");
+  await page.getByTestId("template-uk").getByRole("button", { name: "Apply this template" }).click();
+  const row = page.getByTestId(`rule-${RULE}`);
+  await expect(row).toBeVisible();
+
+  // Another admin changes the set meanwhile: the version the page holds is now old.
+  const origin = new URL(page.url()).origin;
+  const active = await (await page.request.get("/api/v1/invoice-rules/active")).json();
+  const version = (active.data ?? active).version;
+  const res = await page.request.patch(`/api/v1/invoice-rules/active/rules/${RULE}`, {
+    headers: { origin },
+    data: { version, label: "Changed elsewhere" },
+  });
+  expect(res.status()).toBe(200);
+
+  await row.getByLabel("Level").selectOption("BLOCK");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(row).toContainText("The rule set changed meanwhile");
+  await expect(row.getByLabel("Label")).toHaveValue("Changed elsewhere");
+  await expect(row.getByLabel("Level")).toHaveValue("WARN");
+
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByTestId("template-uk")).toBeVisible();
+});

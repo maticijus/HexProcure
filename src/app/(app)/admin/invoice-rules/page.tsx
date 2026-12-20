@@ -96,7 +96,7 @@ export default async function InvoiceRulesPage() {
             <ul>
               {set.rules.map((r) =>
                 admin ? (
-                  <RuleRow key={`${r.key}-${set.version}`} rule={r} maxLevel={r.maxLevel} version={set.version} template={changed.get(r.key) ?? null} />
+                  <RuleRow key={r.key} rule={r} maxLevel={r.maxLevel} version={set.version} template={changed.get(r.key) ?? null} />
                 ) : (
                   <ReadOnlyRule key={r.key} rule={r} />
                 ),
