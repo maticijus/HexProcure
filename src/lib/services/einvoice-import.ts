@@ -1,5 +1,6 @@
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { EInvoiceRefusal, type EInvoiceDraft } from "@/domain/einvoice";
+import type { EInvoicePdfRefusal } from "@/domain/einvoice-pdf";
 import { db } from "@/lib/db";
 import { invoices, purchaseOrders, suppliers } from "@/lib/db/schema";
 import { t } from "@/lib/i18n";
@@ -20,7 +21,7 @@ export interface EInvoiceProposals {
   warnings: EInvoiceLinkWarning[];
 }
 
-export const einvoiceRefusalText = (refusal: EInvoiceRefusal) => t(`invoices.einvoice_refusal_${refusal.rule}`);
+export const einvoiceRefusalText = (refusal: EInvoiceRefusal | EInvoicePdfRefusal) => t(`invoices.einvoice_refusal_${refusal.rule}`);
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
