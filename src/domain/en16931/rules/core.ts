@@ -425,8 +425,9 @@ const periodOrder =
   (startId: string, endId: string) => (group: Group, syntax: Syntax) =>
     !endsBefore(bt(group, startId), bt(group, endId), syntax);
 
-/** Every tax category of the document, of any scheme or type code (the helper group of the model). */
-function categories(doc: Group): Group[] {
+/** Every tax category of the document, of any scheme or type code (the helper group of the model). Line allowances
+ *  and charges (BG-27, BG-28) count unless left out. */
+function categories(doc: Group, lineAllowances = true): Group[] {
   const own = [
     ...bg(doc, "BG-20"),
     ...bg(doc, "BG-21"),
@@ -434,14 +435,16 @@ function categories(doc: Group): Group[] {
   ].flatMap((g) => bg(g, "TAX-CATEGORY"));
   const inLine = lines(doc).flatMap((line) => [
     ...bg(line, "TAX-CATEGORY"),
-    ...[...bg(line, "BG-27"), ...bg(line, "BG-28")].flatMap((g) =>
-      bg(g, "TAX-CATEGORY"),
-    ),
+    ...(lineAllowances
+      ? [...bg(line, "BG-27"), ...bg(line, "BG-28")].flatMap((g) =>
+          bg(g, "TAX-CATEGORY"),
+        )
+      : []),
   ]);
   return [...own, ...inLine];
 }
-const categoryCodes = (doc: Group) =>
-  categories(doc).flatMap((c) => bt(c, "CODE"));
+const categoryCodes = (doc: Group, lineAllowances = true) =>
+  categories(doc, lineAllowances).flatMap((c) => bt(c, "CODE"));
 
 /** The country codes the Italian rule looks at: every `IdentificationCode` of UBL, every `CountryID` of CII. */
 function countryCodes(doc: Group, syntax: Syntax): Val[] {
@@ -655,8 +658,9 @@ const CHECKS: Record<string, Check> = {
       !has(categoryCodes(d), "B") ||
       countryCodes(d, s).every((v) => v.text === "IT"),
   ),
-  "BR-B-02": once((d) => {
-    const codes = categoryCodes(d);
+  // UBL looks at the breakdown, the document allowances and charges and the line items; CII at every category code.
+  "BR-B-02": once((d, s) => {
+    const codes = categoryCodes(d, s === "CII");
     return !(has(codes, "B") && has(codes, "S"));
   }),
 };
