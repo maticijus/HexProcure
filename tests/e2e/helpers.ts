@@ -35,8 +35,7 @@ export interface OrderedPo {
   poLineId: string;
   requisitionId: string;
 }
-/** requisition → submit → MANAGER approves → order, all as Max (the approver
- *  role of the first band). Total stays under the €500 MANAGER band so a
+/** requisition → submit as Max → ADMIN approves (the requester cannot) → order as Max. Total stays under the €500 MANAGER band so a
  *  single approval step suffices. */
 export async function createApprovedOrder(
   browser: Browser,
@@ -63,10 +62,17 @@ export async function createApprovedOrder(
       [requisitionId],
     )).rows[0];
 
-    const decideRes = await apiPost(page, `/api/v1/approvals/${approval.id}/decide`, {
-      decision: "approve",
-    });
-    if (!decideRes.ok()) throw new Error(`decide failed: ${decideRes.status()}`);
+    // The person who requested it cannot approve it: Ada (ADMIN) decides.
+    const adminPage = await browser.newPage();
+    try {
+      await login(adminPage, "admin@hexprocure.dev");
+      const decideRes = await apiPost(adminPage, `/api/v1/approvals/${approval.id}/decide`, {
+        decision: "approve",
+      });
+      if (!decideRes.ok()) throw new Error(`decide failed: ${decideRes.status()}`);
+    } finally {
+      await adminPage.close();
+    }
 
     const orderRes = await apiPost(page, `/api/v1/requisitions/${requisitionId}/order`);
     if (!orderRes.ok()) throw new Error(`order failed: ${orderRes.status()}`);

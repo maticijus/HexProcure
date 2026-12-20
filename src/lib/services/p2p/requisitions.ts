@@ -201,15 +201,7 @@ async function loadDecidableApproval(tx: Tx, approvalId: string, actorUserId: st
     { id: actor.id, role: actor.role },
     decision,
   );
-  if (!verdict.ok) {
-    if (verdict.reason === "WRONG_ROLE") throw new DomainError("FORBIDDEN", `Requires ${approval.approverRole} role`);
-    const none = (await countEligibleApprovers(tx, approval.approverRole, [req.requesterId])) === 0;
-    throw new DomainError(
-      "FORBIDDEN",
-      REQUESTED_BY_ACTOR +
-        (none ? `. No other active user holds the role ${approval.approverRole} or ADMIN: add one to approve this requisition` : ""),
-    );
-  }
+  if (!verdict.ok && verdict.reason === "WRONG_ROLE") throw new DomainError("FORBIDDEN", `Requires ${approval.approverRole} role`);
   const [fresh] = await tx.select().from(approvals).where(eq(approvals.id, approvalId));
   if (fresh.supersededAt) {
     throw new DomainError("INVALID_STATE", "This approval belongs to an earlier round");
@@ -219,6 +211,14 @@ async function loadDecidableApproval(tx: Tx, approvalId: string, actorUserId: st
   }
   if (!req || req.status !== "SUBMITTED") {
     throw new DomainError("INVALID_STATE", `Cannot decide an approval while the requisition is ${req?.status ?? "missing"}`);
+  }
+  if (!verdict.ok) {
+    const none = (await countEligibleApprovers(tx, approval.approverRole, [req.requesterId])) === 0;
+    throw new DomainError(
+      "FORBIDDEN",
+      REQUESTED_BY_ACTOR +
+        (none ? `. No other active user holds the role ${approval.approverRole} or ADMIN: add one to approve this requisition` : ""),
+    );
   }
   return fresh;
 }
