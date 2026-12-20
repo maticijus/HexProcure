@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { invoices, paymentFileItems, paymentFiles, supplierBankDetails, suppliers } from "@/lib/db/schema";
+import { invoices, paymentFileItems, paymentFiles, supplierBankDetails, suppliers, users } from "@/lib/db/schema";
 import { addDaysIso, isValidIsoDate } from "@/domain/dates";
 import { isValidIban, normalizeIban } from "@/domain/iban";
 import { buildPain001 } from "@/domain/pain001";
-import { fileState } from "@/domain/payment-file";
+import { fileState, mayCancel, mayMarkSent, mayRelease } from "@/domain/payment-file";
 import { sepaText } from "@/domain/sepa-text";
 import { readDebtorConfig } from "@/lib/payments/debtor-config";
 import { isUuid } from "@/lib/ids";
@@ -221,6 +221,35 @@ export async function listPaymentFiles(page: { limit: number; offset: number }, 
   });
 }
 
+const itemColumns = {
+  id: paymentFileItems.id,
+  invoiceId: paymentFileItems.invoiceId,
+  invoiceNumber: invoices.number,
+  supplierName: suppliers.name,
+  amountMinor: paymentFileItems.amountMinor,
+  ibanLast4: paymentFileItems.ibanLast4,
+  releasedAt: paymentFileItems.releasedAt,
+  releasedByUserId: paymentFileItems.releasedByUserId,
+  releaseReason: paymentFileItems.releaseReason,
+  paymentStatus: invoices.paymentStatus,
+};
+
+/** The items of several files in one query, for the payments page. Same fields as getPaymentFile per item, plus the file id. */
+export async function listPaymentFileItems(fileIds: string[], actorUserId: string) {
+  assertSession(SESSION_ONLY);
+  return db.transaction(async (tx) => {
+    await assertFinanceOrAdmin(tx, actorUserId);
+    if (fileIds.length === 0) return [];
+    return tx
+      .select({ ...itemColumns, paymentFileId: paymentFileItems.paymentFileId })
+      .from(paymentFileItems)
+      .innerJoin(invoices, eq(invoices.id, paymentFileItems.invoiceId))
+      .innerJoin(suppliers, eq(suppliers.id, invoices.supplierId))
+      .where(inArray(paymentFileItems.paymentFileId, fileIds))
+      .orderBy(invoices.number);
+  });
+}
+
 export async function getPaymentFile(id: string, actorUserId: string) {
   assertSession(SESSION_ONLY);
   return db.transaction(async (tx) => {
@@ -228,18 +257,7 @@ export async function getPaymentFile(id: string, actorUserId: string) {
     const [file] = await tx.select({ ...listed, sentByUserId: paymentFiles.sentByUserId }).from(paymentFiles).where(eq(paymentFiles.id, id));
     if (!file) throw new DomainError("NOT_FOUND", "Payment file not found");
     const items = await tx
-      .select({
-        id: paymentFileItems.id,
-        invoiceId: paymentFileItems.invoiceId,
-        invoiceNumber: invoices.number,
-        supplierName: suppliers.name,
-        amountMinor: paymentFileItems.amountMinor,
-        ibanLast4: paymentFileItems.ibanLast4,
-        releasedAt: paymentFileItems.releasedAt,
-        releasedByUserId: paymentFileItems.releasedByUserId,
-        releaseReason: paymentFileItems.releaseReason,
-        paymentStatus: invoices.paymentStatus,
-      })
+      .select(itemColumns)
       .from(paymentFileItems)
       .innerJoin(invoices, eq(invoices.id, paymentFileItems.invoiceId))
       .innerJoin(suppliers, eq(suppliers.id, invoices.supplierId))
@@ -264,14 +282,21 @@ export async function getPaymentFileContent(id: string, actorUserId: string): Pr
   });
 }
 
+/** assertFinanceOrAdmin that also hands back the role, for the domain predicates. */
+async function financeOrAdminRole(tx: Tx, actorUserId: string): Promise<string> {
+  await assertFinanceOrAdmin(tx, actorUserId);
+  const [actor] = await tx.select({ role: users.role }).from(users).where(eq(users.id, actorUserId));
+  return actor.role;
+}
+
 export async function cancelPaymentFile(id: string, actorUserId: string) {
   assertSession(SESSION_ONLY);
   return db.transaction(async (tx) => {
-    await assertFinanceOrAdmin(tx, actorUserId);
+    const role = await financeOrAdminRole(tx, actorUserId);
     const [file] = await tx.select().from(paymentFiles).where(eq(paymentFiles.id, id)).for("update");
     if (!file) throw new DomainError("NOT_FOUND", "Payment file not found");
     if (file.cancelledAt) return { id, cancelledAt: file.cancelledAt };
-    if (file.sentAt) throw new DomainError("INVALID_STATE", "This file is marked as sent to the bank. Release its invoices one by one", { rule: "PAYMENT_FILE_SENT" });
+    if (!mayCancel(file, role)) throw new DomainError("INVALID_STATE", "This file is marked as sent to the bank. Release its invoices one by one", { rule: "PAYMENT_FILE_SENT" });
     const items = await tx.select({ invoiceId: paymentFileItems.invoiceId }).from(paymentFileItems).where(and(eq(paymentFileItems.paymentFileId, id), isNull(paymentFileItems.releasedAt)));
     const invoiceIds = items.map((i) => i.invoiceId);
     const rows = await tx.select({ id: invoices.id, paymentStatus: invoices.paymentStatus }).from(invoices).where(inArray(invoices.id, invoiceIds)).for("update");
@@ -289,12 +314,13 @@ export async function cancelPaymentFile(id: string, actorUserId: string) {
 export async function markPaymentFileSent(id: string, actorUserId: string) {
   assertSession(SESSION_ONLY);
   return db.transaction(async (tx) => {
-    await assertFinanceOrAdmin(tx, actorUserId);
+    const role = await financeOrAdminRole(tx, actorUserId);
     const [file] = await tx.select().from(paymentFiles).where(eq(paymentFiles.id, id)).for("update");
     if (!file) throw new DomainError("NOT_FOUND", "Payment file not found");
-    const state = fileState(file);
-    if (state === "CANCELLED") throw new DomainError("INVALID_STATE", "A cancelled payment file cannot be marked as sent", { rule: "PAYMENT_FILE_CANCELLED" });
-    if (state === "SENT") throw new DomainError("INVALID_STATE", "This file is already marked as sent to the bank", { rule: "PAYMENT_FILE_ALREADY_SENT" });
+    if (!mayMarkSent(file, role)) {
+      if (fileState(file) === "CANCELLED") throw new DomainError("INVALID_STATE", "A cancelled payment file cannot be marked as sent", { rule: "PAYMENT_FILE_CANCELLED" });
+      throw new DomainError("INVALID_STATE", "This file is already marked as sent to the bank", { rule: "PAYMENT_FILE_ALREADY_SENT" });
+    }
     const now = new Date();
     await tx.update(paymentFiles).set({ sentAt: now, sentByUserId: actorUserId }).where(eq(paymentFiles.id, id));
     await audit(tx, "payment_file", id, "PAYMENT_FILE_SENT", actorUserId, { from: "LIVE", to: "SENT" });
@@ -308,7 +334,7 @@ const MAX_REASON = 500;
 export async function releasePaymentFileItem(fileId: string, itemId: string, input: { reason: string }, actorUserId: string) {
   assertSession(SESSION_ONLY);
   return db.transaction(async (tx) => {
-    await assertFinanceOrAdmin(tx, actorUserId);
+    const role = await financeOrAdminRole(tx, actorUserId);
     const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
     if (reason.length < 1 || reason.length > MAX_REASON) throw invalid("REASON_INVALID", `A reason of 1 to ${MAX_REASON} characters is required`);
     const [file] = await tx.select().from(paymentFiles).where(eq(paymentFiles.id, fileId)).for("update");
@@ -321,12 +347,14 @@ export async function releasePaymentFileItem(fileId: string, itemId: string, inp
     if (item.releasedAt) throw new DomainError("INVALID_STATE", "This item is already released", { rule: "ITEM_ALREADY_RELEASED" });
     const [inv] = await tx.select({ paymentStatus: invoices.paymentStatus }).from(invoices).where(eq(invoices.id, item.invoiceId)).for("update");
     if (inv?.paymentStatus === "PAID") throw new DomainError("INVALID_STATE", "The invoice is paid. Undo the payment first", { rule: "INVOICE_PAID" });
+    const notScheduled = () => new DomainError("INVALID_STATE", "The invoice is not scheduled for payment", { rule: "INVOICE_NOT_SCHEDULED" });
+    if (!mayRelease(file, item, { paymentStatus: inv?.paymentStatus ?? "" }, role)) throw notScheduled();
     const [moved] = await tx
       .update(invoices)
       .set({ paymentStatus: "UNPAID" })
       .where(and(eq(invoices.id, item.invoiceId), eq(invoices.paymentStatus, "SCHEDULED")))
       .returning({ id: invoices.id });
-    if (!moved) throw new DomainError("INVALID_STATE", "The invoice is not scheduled for payment", { rule: "INVOICE_NOT_SCHEDULED" });
+    if (!moved) throw notScheduled();
     const now = new Date();
     await tx.update(paymentFileItems).set({ releasedAt: now, releasedByUserId: actorUserId, releaseReason: reason }).where(eq(paymentFileItems.id, itemId));
     await audit(tx, "payment_file", fileId, "PAYMENT_FILE_ITEM_RELEASED", actorUserId, { itemId, invoiceId: item.invoiceId, reason, from: "LIVE", to: "RELEASED" });

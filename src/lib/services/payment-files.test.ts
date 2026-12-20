@@ -19,6 +19,7 @@ import {
   getPaymentFile,
   getPaymentFileContent,
   listExportableInvoices,
+  listPaymentFileItems,
   listPaymentFiles,
   setPaymentFileStoreForTesting,
 } from "./payment-files";
@@ -476,5 +477,44 @@ describe("listExportableInvoices", () => {
     expect(JSON.stringify(rows)).not.toContain(IBAN);
     expect((await refused(listExportableInvoices(o.requester.id))).code).toBe("FORBIDDEN");
     expect((await refused(runWithToken({ id: crypto.randomUUID(), kind: "user", label: null }, () => listExportableInvoices(o.finance.id)))).code).toBe("FORBIDDEN");
+  });
+});
+
+describe("the payments page read", () => {
+  it("the payments page loads the items of all listed files in one query", async () => {
+    const o = await seedOrg();
+    const [admin] = await db.insert(users).values({ name: "Ada", email: `ada-${crypto.randomUUID()}@hex.test`, role: "ADMIN" }).returning();
+    await db.insert(supplierBankDetails).values({ supplierId: o.supplier.id, iban: IBAN, changedByUserId: o.finance.id, confirmedByUserId: admin.id, confirmedAt: new Date() });
+    const fileIds: string[] = [];
+    for (let n = 0; n < 3; n++) {
+      const [inv] = await db.insert(invoices).values({ supplierId: o.supplier.id, currency: "EUR", number: `LI-${n}`, status: "APPROVED", statedTaxMinor: 0 }).returning();
+      await db.insert(invoiceLines).values({ invoiceId: inv.id, quantity: 1, unitPriceMinor: 1_000 + n });
+      fileIds.push((await createPaymentFile({ invoiceIds: [inv.id], executionDate: DATE }, o.finance.id)).id);
+    }
+    const seen: string[] = [];
+    const orig = pool.connect.bind(pool) as unknown as () => Promise<{ query: (...a: unknown[]) => unknown }>;
+    const wrapped = vi.spyOn(pool, "connect").mockImplementation((async () => {
+      const client = await orig();
+      const q = client.query.bind(client);
+      client.query = (...a: unknown[]) => {
+        const text = typeof a[0] === "string" ? a[0] : ((a[0] as { text?: string })?.text ?? "");
+        if (/payment_file_items/.test(text)) seen.push(text);
+        return q(...a);
+      };
+      return client;
+    }) as never);
+    const items = await listPaymentFileItems(fileIds, o.finance.id);
+    wrapped.mockRestore();
+    expect(seen).toHaveLength(1);
+    expect(items.map((i) => i.paymentFileId).sort()).toEqual([...fileIds].sort());
+    expect(items.map((i) => i.invoiceNumber).sort()).toEqual(["LI-0", "LI-1", "LI-2"]);
+    expect(items[0].ibanLast4).toBe(IBAN.slice(-4));
+    expect(JSON.stringify(items)).not.toContain(IBAN);
+  });
+
+  it("listPaymentFileItems refuses a REQUESTER and an empty list gives no rows", async () => {
+    const o = await seedOrg();
+    await expect(listPaymentFileItems([crypto.randomUUID()], o.requester.id)).rejects.toBeInstanceOf(DomainError);
+    expect(await listPaymentFileItems([], o.finance.id)).toEqual([]);
   });
 });

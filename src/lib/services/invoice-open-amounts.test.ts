@@ -10,6 +10,8 @@ import { todayIso } from "@/lib/timezone";
 import { agingReport } from "./payables";
 import { getInvoice } from "./reads";
 import { listExportableInvoices } from "./payment-files";
+import { recordInvoicePayment, revertInvoicePayment } from "@/lib/services/p2p";
+import { runWithToken } from "@/lib/services/actor-context";
 
 beforeEach(truncateAll);
 afterAll(() => pool.end());
@@ -73,5 +75,40 @@ describe("the three open fields of an invoice", () => {
     expect(read.openMinor).toBeNull();
     expect(read.openNetMinor).toBeNull();
     expect(read.openGrossMinor).toBeNull();
+  });
+});
+
+describe("the open amounts of a paid invoice", () => {
+  it("a PAID invoice shows zero open, net and gross", async () => {
+    const o = await setup();
+    const inv = await taxedInvoice(o, { stated: 1_900, rate: 1_900 });
+    await runWithToken(null, () => recordInvoicePayment(inv.id, todayIso(), o.finance.id));
+    const read = await getInvoice(inv.id);
+    expect(read.openMinor).toBe(0);
+    expect(read.openNetMinor).toBe(0);
+    expect(read.openGrossMinor).toBe(0);
+    expect(read.openTaxKnown).toBe(true);
+  });
+
+  it("a SCHEDULED invoice still shows its open amount", async () => {
+    const o = await setup();
+    const inv = await taxedInvoice(o, { stated: 1_900, rate: 1_900 });
+    await db.update(invoices).set({ paymentStatus: "SCHEDULED" }).where(eq(invoices.id, inv.id));
+    const read = await getInvoice(inv.id);
+    expect(read.openMinor).toBe(8_000);
+    expect(read.openNetMinor).toBe(8_000);
+    expect(read.openGrossMinor).toBe(9_520);
+  });
+
+  it("undoing the payment brings the open amount back", async () => {
+    const o = await setup();
+    const inv = await taxedInvoice(o, { stated: 1_900, rate: 1_900 });
+    await runWithToken(null, async () => {
+      await recordInvoicePayment(inv.id, todayIso(), o.finance.id);
+      await revertInvoicePayment(inv.id, o.finance.id);
+    });
+    const read = await getInvoice(inv.id);
+    expect(read.openMinor).toBe(8_000);
+    expect(read.openGrossMinor).toBe(9_520);
   });
 });

@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
 import { auditEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, supplierBankDetails, users } from "@/lib/db/schema";
@@ -8,6 +8,7 @@ import { runWithToken } from "@/lib/services/actor-context";
 import { DomainError, recordInvoicePayment, revertInvoicePayment } from "@/lib/services/p2p";
 import { pgErrorCode } from "@/lib/services/p2p/shared";
 import type { FileStore } from "@/lib/storage/file-store";
+import * as paymentFileDomain from "@/domain/payment-file";
 import { todayIso } from "@/lib/timezone";
 import { addDaysIso } from "@/domain/dates";
 import {
@@ -20,6 +21,11 @@ import {
   releasePaymentFileItem,
   setPaymentFileStoreForTesting,
 } from "./payment-files";
+
+vi.mock("@/domain/payment-file", async (orig) => {
+  const m = await orig<typeof import("@/domain/payment-file")>();
+  return { ...m, mayCancel: vi.fn(m.mayCancel), mayMarkSent: vi.fn(m.mayMarkSent), mayRelease: vi.fn(m.mayRelease) };
+});
 
 const IBAN = testIban("DE", "000000000000000001");
 const DEBTOR_IBAN = testIban("DE", "000000000000000002");
@@ -379,5 +385,19 @@ describe("no IBAN leaks", () => {
     expect(text).not.toContain(DEBTOR_IBAN);
     expect(text).not.toMatch(/[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}/);
     expect(text).toContain(IBAN.slice(-4));
+  });
+});
+
+describe("the domain predicates", () => {
+  it("cancel, sent and release go through the domain predicates", async () => {
+    const o = await setup();
+    const a = await exported(o, 1);
+    await cancelPaymentFile(a.file.id, o.finance.id);
+    expect(paymentFileDomain.mayCancel).toHaveBeenCalled();
+    const b = await exported(o, 1);
+    await markPaymentFileSent(b.file.id, o.finance.id);
+    expect(paymentFileDomain.mayMarkSent).toHaveBeenCalled();
+    await releasePaymentFileItem(b.file.id, b.itemOf(b.invs[0].id).id, { reason: REASON }, o.finance.id);
+    expect(paymentFileDomain.mayRelease).toHaveBeenCalled();
   });
 });
