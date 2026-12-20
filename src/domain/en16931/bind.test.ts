@@ -111,9 +111,8 @@ describe("bindEn16931, UBL", () => {
   });
 
   it("counts the elements no row reads, with sample paths", () => {
-    expect(unread.count).toBe(3);
+    expect(unread.count).toBe(2);
     expect(unread.samples).toEqual([
-      "ubl:Invoice/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory",
       "ubl:Invoice/cbc:Weird",
       "ubl:Invoice/cac:LegalMonetaryTotal/cbc:Odd",
     ]);
@@ -159,6 +158,83 @@ describe("bindEn16931, UBL", () => {
     expect(texts(note.bt["BT-3"])).toEqual(["381"]);
     expect(note.bg["BG-25"]).toHaveLength(1);
     expect(texts(note.bg["BG-25"]?.[0].bt["BT-129"])).toEqual(["3"]);
+  });
+});
+
+describe("bindEn16931, UBL tax categories of any scheme and VAT totals of any currency", () => {
+  const category = (name: string, code: string | undefined, scheme: string | undefined, rate?: string) =>
+    el(name, "", [
+      ...(code === undefined ? [] : [el("cbc:ID", code)]),
+      ...(rate === undefined ? [] : [el("cbc:Percent", rate)]),
+      ...(scheme === undefined ? [] : [el("cac:TaxScheme", "", [el("cbc:ID", scheme)])]),
+    ]);
+  const { doc: root, unread } = bindEn16931(
+    ubl([
+      el("cbc:DocumentCurrencyCode", "EUR"),
+      el("cac:AllowanceCharge", "", [el("cbc:ChargeIndicator", "false"), el("cbc:Amount", "1.00"), category("cac:TaxCategory", "AA", undefined)]),
+      el("cac:AllowanceCharge", "", [
+        el("cbc:ChargeIndicator", "true"),
+        el("cbc:Amount", "2.00"),
+        category("cac:TaxCategory", "S", "VAT", "25"),
+        category("cac:TaxCategory", "S", "GST", "5"),
+      ]),
+      el("cac:TaxTotal", "", [
+        el("cbc:TaxAmount", "3.00"),
+        el("cac:TaxSubtotal", "", [el("cbc:TaxAmount", "1.00"), category("cac:TaxCategory", "S", "vat", "25")]),
+        el("cac:TaxSubtotal", "", [el("cbc:TaxAmount", "2.00"), category("cac:TaxCategory", "K", undefined)]),
+      ]),
+      el("cac:TaxTotal", "", [el("cbc:TaxAmount", "9.00", [], { currencyID: "SEK" }), el("cac:TaxSubtotal", "", [category("cac:TaxCategory", undefined, "VAT")])]),
+      el("cac:TaxTotal", "", [el("cbc:TaxAmount", "0.00", [], { currencyID: "EUR" })]),
+      el("cac:InvoiceLine", "", [
+        el("cbc:ID", "1"),
+        el("cac:DocumentReference", "", [el("cbc:ID", "OBJ-9", [], { schemeID: "XXA" }), el("cbc:DocumentTypeCode", "130")]),
+        el("cac:Item", "", [category("cac:ClassifiedTaxCategory", "AA", undefined), category("cac:ClassifiedTaxCategory", "S", "VAT", "25")]),
+      ]),
+    ]),
+  );
+  const cats = (group: { bg: Record<string, { bt: Record<string, { text: string }[]> }[]> } | undefined) =>
+    group?.bg["TAX-CATEGORY"]?.map((c) => [texts(c.bt.CODE)?.[0], texts(c.bt.RATE)?.[0], texts(c.bt.SCHEME)?.[0]]);
+
+  it("reads every tax category of an allowance or charge with its scheme id, also one with no scheme", () => {
+    expect(cats(root.bg["BG-20"]?.[0])).toEqual([["AA", undefined, undefined]]);
+    expect(root.bg["BG-20"]?.[0].bt["BT-95"]).toBeUndefined();
+    expect(cats(root.bg["BG-21"]?.[0])).toEqual([
+      ["S", "25", "VAT"],
+      ["S", "5", "GST"],
+    ]);
+    expect(texts(root.bg["BG-21"]?.[0].bt["BT-102"])).toEqual(["S"]);
+  });
+
+  it("reads the category of each VAT breakdown whatever its scheme, beside the VAT only fields", () => {
+    expect(root.bg["BG-23"]?.map((g) => cats(g))).toEqual([[["S", "25", "vat"]], [["K", undefined, undefined]], [[undefined, undefined, "VAT"]]]);
+    expect(root.bg["BG-23"]?.map((g) => texts(g.bt["BT-118"]))).toEqual([["S"], undefined, undefined]);
+  });
+
+  it("reads every classified tax category of a line with its scheme id", () => {
+    expect(cats(root.bg["BG-25"]?.[0])).toEqual([
+      ["AA", undefined, undefined],
+      ["S", "25", "VAT"],
+    ]);
+    expect(root.bg["BG-25"]?.[0].bg["TAX-CATEGORY"]?.[0].line).toBe(1);
+  });
+
+  it("reads each TaxTotal with its own amount and its subtotal amounts, whatever the currency", () => {
+    const totals = root.bg["TAX-TOTAL"] ?? [];
+    expect(totals.map((t) => t.bt.AMOUNT)).toEqual([
+      [{ text: "3.00", attrs: {} }],
+      [{ text: "9.00", attrs: { currencyID: "SEK" } }],
+      [{ text: "0.00", attrs: { currencyID: "EUR" } }],
+    ]);
+    expect(totals.map((t) => t.bg["TAX-SUBTOTAL"]?.map((s) => texts(s.bt.AMOUNT)))).toEqual([[["1.00"], ["2.00"]], [undefined], undefined]);
+    expect(texts(root.bt["BT-110"])).toEqual(["0.00"]);
+  });
+
+  it("reads the line object identifier (type 130) with its scheme as BT-128", () => {
+    expect(root.bg["BG-25"]?.[0].bt["BT-128"]).toEqual([{ text: "OBJ-9", attrs: { schemeID: "XXA" } }]);
+  });
+
+  it("leaves nothing of these unread", () => {
+    expect(unread).toEqual({ count: 0, samples: [] });
   });
 });
 
@@ -224,11 +300,81 @@ describe("bindEn16931, CII", () => {
     expect(lines[0].bt["BT-130"]).toEqual([{ text: "H87", attrs: {} }]);
   });
 
-  it("reads a breakdown of the VAT type code, compared upper-cased, and counts one of another type as unread", () => {
-    expect(root.bg["BG-23"]).toHaveLength(1);
-    expect(unread.count).toBe(1);
-    expect(unread.samples).toEqual([
-      "rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax",
+  it("reads every header ApplicableTradeTax as a breakdown, the VAT only fields for the VAT type code (compared upper-cased)", () => {
+    expect(root.bg["BG-23"]).toHaveLength(2);
+    expect(root.bg["BG-23"]?.map((g) => texts(g.bt["BT-118"]))).toEqual([["S"], undefined]);
+    expect(root.bg["BG-23"]?.map((g) => texts(g.bt["BT-117"]))).toEqual([["19.00"], ["1.00"]]);
+    expect(root.bg["BG-23"]?.map((g) => g.bg["TAX-CATEGORY"]?.map((c) => [texts(c.bt.CODE), texts(c.bt.SCHEME)]))).toEqual([
+      [[["S"], ["vat"]]],
+      [[["Z"], ["OTH"]]],
     ]);
+    expect(unread).toEqual({ count: 0, samples: [] });
+  });
+});
+
+describe("bindEn16931, CII tax categories without a type code, line documents and the gross price unit", () => {
+  const trade = (name: string, children: XmlNode[]) => el(`ram:${name}`, "", children);
+  const { doc: root, unread } = bindEn16931(
+    cii([
+      el("rsm:SupplyChainTradeTransaction", "", [
+        trade("IncludedSupplyChainTradeLineItem", [
+          trade("AssociatedDocumentLineDocument", [el("ram:LineID", "1")]),
+          trade("SpecifiedLineTradeAgreement", [
+            trade("GrossPriceProductTradePrice", [el("ram:ChargeAmount", "10"), el("ram:BasisQuantity", "1", [], { unitCode: "XXX" })]),
+            trade("NetPriceProductTradePrice", [el("ram:ChargeAmount", "9"), el("ram:BasisQuantity", "1", [], { unitCode: "H87" })]),
+          ]),
+          trade("SpecifiedLineTradeSettlement", [
+            trade("ApplicableTradeTax", [el("ram:CategoryCode", "S"), el("ram:RateApplicablePercent", "25")]),
+            trade("AdditionalReferencedDocument", [el("ram:IssuerAssignedID", "OBJ-1"), el("ram:TypeCode", "130"), el("ram:ReferenceTypeCode", "XXA")]),
+            trade("AdditionalReferencedDocument", [el("ram:IssuerAssignedID", "")]),
+          ]),
+        ]),
+        trade("ApplicableHeaderTradeSettlement", [
+          el("ram:InvoiceCurrencyCode", "EUR"),
+          trade("SpecifiedTradeAllowanceCharge", [
+            trade("ChargeIndicator", [el("udt:Indicator", "false")]),
+            el("ram:ActualAmount", "3.00"),
+            trade("CategoryTradeTax", [el("ram:CategoryCode", "AA")]),
+          ]),
+          trade("ApplicableTradeTax", [el("ram:CalculatedAmount", "2.25"), el("ram:BasisAmount", "9"), el("ram:CategoryCode", "S"), el("ram:RateApplicablePercent", "25")]),
+        ]),
+      ]),
+    ]),
+  );
+  const cats = (group: { bg: Record<string, { bt: Record<string, { text: string }[]> }[]> } | undefined) =>
+    group?.bg["TAX-CATEGORY"]?.map((c) => [texts(c.bt.CODE)?.[0], texts(c.bt.RATE)?.[0], texts(c.bt.SCHEME)?.[0]]);
+
+  it("binds a header ApplicableTradeTax without a TypeCode as a breakdown, with no VAT only field", () => {
+    const breakdown = root.bg["BG-23"] ?? [];
+    expect(breakdown).toHaveLength(1);
+    expect(texts(breakdown[0].bt["BT-117"])).toEqual(["2.25"]);
+    expect(texts(breakdown[0].bt["BT-116"])).toEqual(["9"]);
+    expect(breakdown[0].bt["BT-118"]).toBeUndefined();
+    expect(cats(breakdown[0])).toEqual([["S", "25", undefined]]);
+  });
+
+  it("reads a line ApplicableTradeTax and an allowance CategoryTradeTax without a TypeCode", () => {
+    expect(cats(root.bg["BG-25"]?.[0])).toEqual([["S", "25", undefined]]);
+    expect(root.bg["BG-25"]?.[0].bt["BT-151"]).toBeUndefined();
+    expect(cats(root.bg["BG-20"]?.[0])).toEqual([["AA", undefined, undefined]]);
+  });
+
+  it("reads each line level additional referenced document as BG-24 of the line, and the object identifier as BT-128", () => {
+    const line = root.bg["BG-25"]?.[0];
+    expect(line?.bg["BG-24"]?.map((g) => [g.line, texts(g.bt["BT-122"])])).toEqual([
+      [1, ["OBJ-1"]],
+      [1, [""]],
+    ]);
+    expect(root.bg["BG-24"]).toBeUndefined();
+    expect(texts(line?.bt["BT-128"])).toEqual(["OBJ-1"]);
+    expect(texts(line?.bt["BT-128-1"])).toEqual(["XXA"]);
+  });
+
+  it("reads the unit code of the gross price base quantity after the net one, as BT-150", () => {
+    expect(texts(root.bg["BG-25"]?.[0].bt["BT-150"])).toEqual(["H87", "XXX"]);
+  });
+
+  it("leaves nothing of these unread", () => {
+    expect(unread).toEqual({ count: 0, samples: [] });
   });
 });

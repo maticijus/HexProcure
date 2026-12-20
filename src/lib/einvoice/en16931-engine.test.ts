@@ -36,7 +36,6 @@ const UNREAD_ALLOWLIST = [
   "cac:BillingReference/cac:InvoiceDocumentReference/cbc:IssueDate",
   "cac:ContractDocumentReference",
   "cac:CreditNoteLine/cac:AllowanceCharge/cbc:MultiplierFactorNumeric",
-  "cac:CreditNoteLine/cac:DocumentReference",
   "cac:CreditNoteLine/cac:Item/cac:BuyersItemIdentification",
   "cac:CreditNoteLine/cac:Item/cac:SellersItemIdentification",
   "cac:CreditNoteLine/cac:OrderLineReference",
@@ -52,6 +51,7 @@ const UNREAD_ALLOWLIST = [
   "cac:Delivery/cac:DeliveryParty",
   "cac:DespatchDocumentReference",
   "cac:InvoiceLine/cac:AllowanceCharge/cbc:MultiplierFactorNumeric",
+  // A line document reference with no type code 130 is not BT-128 (BR-CL-07 context): ubl-tc434-example5.xml has two.
   "cac:InvoiceLine/cac:DocumentReference",
   "cac:InvoiceLine/cac:Item/cac:BuyersItemIdentification",
   "cac:InvoiceLine/cac:Item/cac:SellersItemIdentification",
@@ -128,8 +128,6 @@ const UNREAD_ALLOWLIST = [
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:AssociatedDocumentLineDocument/ram:IncludedNote",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeAgreement/ram:BuyerOrderReferencedDocument",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge/ram:ChargeIndicator",
-  "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:BasisQuantity",
-  "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement/ram:AdditionalReferencedDocument",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement/ram:ReceivableSpecifiedTradeAccountingAccount",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:CalculationPercent",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedTradeProduct/ram:BuyerAssignedID",
@@ -240,5 +238,85 @@ describe("engine over the 1,140 official inner documents", () => {
     }
     console.log(`EN 16931 official engine: ${done} of ${seen.size} cases read and bound`);
     expect(done).toBe(1140);
+  });
+});
+
+describe("binder cost on large repeated elements (S1 HIGH 1)", () => {
+  const UBL_ROOT = (inner: string) =>
+    '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" ' +
+    'xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" ' +
+    'xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">' +
+    `<cbc:ID>1</cbc:ID><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>${inner}</Invoice>`;
+  const MIB = 1024 * 1024;
+  const bound = (label: string, xml: string) => {
+    const document = readEInvoiceXml(new TextEncoder().encode(xml));
+    const heapBefore = process.memoryUsage().heapUsed;
+    const started = performance.now();
+    const result = bindEn16931(document);
+    const ms = performance.now() - started;
+    const heapMiB = (process.memoryUsage().heapUsed - heapBefore) / MIB;
+    validateEn16931(document);
+    console.log(`binder cost, ${label}: ${xml.length} bytes, ${Math.round(ms)} ms, heap +${Math.round(heapMiB)} MiB`);
+    expect(ms, label).toBeLessThan(5000);
+    expect(heapMiB, label).toBeLessThan(256);
+    return result.doc;
+  };
+
+  it("binds 8,000 VAT scheme ids beside 8,000 seller VAT identifiers (BT-31) in linear cost", () => {
+    const ids = "<cbc:ID>VAT</cbc:ID>".repeat(8000);
+    const companies = "<cbc:CompanyID>NL1</cbc:CompanyID>".repeat(8000);
+    const xml = UBL_ROOT(
+      `<cac:AccountingSupplierParty><cac:Party><cac:PartyTaxScheme>${companies}<cac:TaxScheme>${ids}</cac:TaxScheme></cac:PartyTaxScheme></cac:Party></cac:AccountingSupplierParty>`,
+    );
+    expect(xml.length).toBeGreaterThan(400_000);
+    const doc = bound("8,000 BT-31", xml);
+    expect(doc.bg["BG-4"]?.[0].bt["BT-31"]).toHaveLength(8000);
+  }, 60_000);
+
+  it("binds 12,000 VAT totals in one TaxTotal (BT-110) in linear cost", () => {
+    const amounts = '<cbc:TaxAmount currencyID="EUR">1.00</cbc:TaxAmount>'.repeat(12_000);
+    const doc = bound("12,000 BT-110", UBL_ROOT(`<cac:TaxTotal>${amounts}</cac:TaxTotal>`));
+    expect(doc.bt["BT-110"]).toHaveLength(12_000);
+  }, 60_000);
+});
+
+// R1 HIGH-1: an official error case that binds equal to a success case of the same rule cannot be told apart by any
+// rule. The ids are the 223 business rules of the 1.3.17 artefacts: every BR- id of the test files except BR-CO-25,
+// which has a test file but no assert in 1.3.17.
+const EQUAL_BINDING_EXCEPTIONS = [
+  // The credit note cases put cac:InvoiceLine under a CreditNote root; the credit note table reads cac:CreditNoteLine
+  // only (coordinator ruling, fix round 1), so both bind to the same model.
+  "ubl-creditnote/BR-CL-18.xml#0 success",
+  "ubl-creditnote/BR-CL-18.xml#1 error",
+];
+
+describe("official error cases bind apart from the success cases of the same rule", () => {
+  it("leaves only the listed exceptions", () => {
+    const by = new Map<string, { ok: Map<string, string[]>; err: { json: string; name: string }[] }>();
+    for (const c of loadOfficialCases()) {
+      if (!c.ruleId.startsWith("BR-") || c.ruleId === "BR-CO-25") continue;
+      const document = readEInvoiceXml(c.xml);
+      const key = `${c.set === "cii" ? "CII" : "UBL"} ${c.ruleId}`;
+      const json = document.root + JSON.stringify(bindEn16931(document).doc);
+      const name = `${c.set}/${c.file}#${c.index} ${c.expect}`;
+      const entry = by.get(key) ?? { ok: new Map(), err: [] };
+      if (c.expect === "success") entry.ok.set(json, [...(entry.ok.get(json) ?? []), name]);
+      else entry.err.push({ json, name }); // error and warning expectations alike, as in the R1 probe
+      by.set(key, entry);
+    }
+    const equal = new Set<string>();
+    let compared = 0;
+    for (const entry of by.values()) {
+      if (entry.err.length === 0 || entry.ok.size === 0) continue;
+      compared++;
+      for (const e of entry.err) {
+        const twins = entry.ok.get(e.json);
+        if (!twins) continue;
+        equal.add(e.name);
+        for (const twin of twins) equal.add(twin);
+      }
+    }
+    expect(compared).toBe(193);
+    expect([...equal].sort()).toEqual([...EQUAL_BINDING_EXCEPTIONS].sort());
   });
 });

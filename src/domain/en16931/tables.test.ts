@@ -36,16 +36,25 @@ describe("binding tables", () => {
         for (const row of table) {
           expect(row.group === "ROOT" || ids.has(row.group), `${row.id} under ${row.group}`).toBe(true);
           expect(row.group.startsWith("BT-"), row.id).toBe(false);
-          expect(row.id).toMatch(/^B[TG]-\d+$/);
+          expect(row.id).toMatch(/^(B[TG]-\d+(-\d+)?|TAX-(CATEGORY|TOTAL|SUBTOTAL)|CODE|RATE|SCHEME|AMOUNT)$/);
         }
       });
 
       it("writes every step as a canonical name, with at most one predicate", () => {
         for (const row of table) {
           for (const step of row.path.match(/(?:[^/[]|\[[^\]]*\])+/g) ?? []) {
-            expect(step, `${row.id} ${row.path}`).toMatch(/^[a-z]+:[A-Za-z]+(\[[A-Za-z:/@$0-9-]+!?~?=[A-Za-z0-9|$-]+\])?$/);
+            expect(step, `${row.id} ${row.path}`).toMatch(/^([a-z]+:[A-Za-z]+|\.)(\[[A-Za-z:/@$0-9-]+!?~?=[A-Za-z0-9|$-]+\])?$/);
           }
         }
+      });
+
+      it("reads every tax category, of any scheme or type code, with its scheme in a TAX-CATEGORY group", () => {
+        const groups = table.filter((row) => row.id === "TAX-CATEGORY").map((row) => row.group);
+        expect(groups).toEqual(["BG-20", "BG-21", "BG-23", "BG-25", "BG-27", "BG-28"]);
+        expect(table.filter((row) => row.group === "TAX-CATEGORY").map((row) => row.id)).toEqual(["CODE", "RATE", "SCHEME"]);
+        // A key names either a group or a field, never both.
+        const groupIds = new Set(table.map((row) => row.group));
+        for (const row of table) if (row.id.startsWith("BT-") || ["CODE", "RATE", "SCHEME", "AMOUNT"].includes(row.id)) expect(groupIds.has(row.id), row.id).toBe(false);
       });
 
       it("asks for an attribute only on a field", () => {
@@ -55,6 +64,18 @@ describe("binding tables", () => {
       });
     });
   }
+
+  it("reads each UBL TaxTotal with its amount and its subtotal amounts in TAX-TOTAL; CII has no such element", () => {
+    for (const table of [UBL_TABLE, UBL_CREDIT_NOTE_TABLE]) {
+      expect(table.filter((row) => /TAX-(SUB)?TOTAL/.test(row.id + row.group)).map((row) => `${row.group} ${row.id} ${row.path}`)).toEqual([
+        "ROOT TAX-TOTAL cac:TaxTotal",
+        "TAX-TOTAL AMOUNT cbc:TaxAmount",
+        "TAX-TOTAL TAX-SUBTOTAL cac:TaxSubtotal",
+        "TAX-SUBTOTAL AMOUNT cbc:TaxAmount",
+      ]);
+    }
+    expect(CII_TABLE.some((row) => row.id === "TAX-TOTAL")).toBe(false);
+  });
 
   it("keeps the credit note apart from the invoice", () => {
     const lines = (table: typeof UBL_TABLE) => table.find((row) => row.id === "BG-25")?.path;
