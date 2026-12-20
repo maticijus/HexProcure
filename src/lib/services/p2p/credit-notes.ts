@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { budgetReservations, budgets, costCenters, integrationEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, poLines, receiptLines, users } from "@/lib/db/schema";
+import { budgetReservations, budgets, costCenters, integrationEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, poLines, users } from "@/lib/db/schema";
 import { billedPerPoLine, checkCreditNote, type CreditNoteContext } from "@/domain/credit-note";
 import { voidCapacityProblems, voidRefusal, type VoidCapacityLine } from "@/domain/credit-note-void";
 import { guard as budgetGuard } from "@/domain/budget";
@@ -12,7 +12,9 @@ import {
   claimMatched,
   COMMITTED_INVOICE_STATUSES,
   insertInvoiceWithLines,
+  loadAcceptedServiceByPoLine,
   loadPriorInvoicedByPoLine,
+  loadReceivedQtyByPoLine,
   matchRefusal,
   recordMatch,
   type BilledLine,
@@ -163,19 +165,13 @@ async function loadVoidCapacity(tx: Tx, note: Invoice, orderId: string) {
   if (ids.length === 0) return { lines: [] as VoidCapacityLine[], names: new Map<string, string>() };
   const rows = await tx.select().from(poLines).where(and(inArray(poLines.id, ids), eq(poLines.purchaseOrderId, orderId)));
   const prior = await loadPriorInvoicedByPoLine(tx, { id: note.id, purchaseOrderId: orderId }, rows);
-  const received = await tx
-    .select({ poLineId: receiptLines.poLineId, qty: receiptLines.quantityReceived })
-    .from(receiptLines)
-    .where(inArray(receiptLines.poLineId, ids));
-  const receivedQty = new Map<string, number>();
-  for (const r of received) receivedQty.set(r.poLineId, (receivedQty.get(r.poLineId) ?? 0) + r.qty);
+  const receivedQty = await loadReceivedQtyByPoLine(tx, rows);
+  const acceptedAmount = await loadAcceptedServiceByPoLine(tx, rows);
   const lines = rows.map((p): VoidCapacityLine => {
-    // addReceipt records service acceptance as a receipt line, so any receipt accepts the whole line.
-    const orderedAmount = p.quantityOrdered * p.unitPriceMinor;
     if (p.kind === "SERVICE") {
-      return { poLineId: p.id, kind: "SERVICE", invoiced: prior.amountByPoLine[p.id] ?? 0, ordered: orderedAmount, limit: receivedQty.has(p.id) ? orderedAmount : 0 };
+      return { poLineId: p.id, kind: "SERVICE", invoiced: prior.amountByPoLine[p.id] ?? 0, ordered: p.quantityOrdered * p.unitPriceMinor, limit: acceptedAmount[p.id] ?? 0 };
     }
-    return { poLineId: p.id, kind: "GOODS", invoiced: prior.qtyByPoLine[p.id] ?? 0, ordered: p.quantityOrdered, limit: receivedQty.get(p.id) ?? 0 };
+    return { poLineId: p.id, kind: "GOODS", invoiced: prior.qtyByPoLine[p.id] ?? 0, ordered: p.quantityOrdered, limit: receivedQty[p.id] ?? 0 };
   });
   return { lines, names: new Map(rows.map((p) => [p.id, p.description])) };
 }
