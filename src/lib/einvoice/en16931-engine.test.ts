@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { bindEn16931 } from "@/domain/en16931/bind";
 import { evaluateRules, validateEn16931 } from "@/domain/en16931/evaluate";
+import { EN16931_RULES } from "@/domain/en16931/rules";
 import type { EInvoiceDocument } from "@/domain/en16931/model";
 import { EInvoiceRefusal } from "@/domain/einvoice";
 import { loadOfficialCases, loadOfficialDocuments } from "./en16931-official.test-support";
@@ -30,16 +31,16 @@ const UNREAD_ALLOWLIST = [
   "cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cbc:CountrySubentity",
   "cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cbc:PostalZone",
   "cac:AccountingSupplierParty/cac:Party/cac:PostalAddress/cbc:StreetName",
-  "cac:AllowanceCharge/cac:TaxCategory/cac:TaxScheme",
+  "cac:AdditionalDocumentReference/cbc:DocumentTypeCode",
   "cac:AllowanceCharge/cbc:MultiplierFactorNumeric",
   "cac:BillingReference/cac:InvoiceDocumentReference/cbc:IssueDate",
   "cac:ContractDocumentReference",
   "cac:CreditNoteLine/cac:AllowanceCharge/cbc:MultiplierFactorNumeric",
   "cac:CreditNoteLine/cac:DocumentReference",
   "cac:CreditNoteLine/cac:Item/cac:BuyersItemIdentification",
-  "cac:CreditNoteLine/cac:Item/cac:ClassifiedTaxCategory/cac:TaxScheme",
   "cac:CreditNoteLine/cac:Item/cac:SellersItemIdentification",
   "cac:CreditNoteLine/cac:OrderLineReference",
+  "cac:CreditNoteLine/cac:Price/cac:AllowanceCharge/cbc:ChargeIndicator",
   "cac:CreditNoteLine/cbc:AccountingCost",
   "cac:CreditNoteLine/cbc:Note",
   "cac:Delivery/cac:DeliveryLocation/cac:Address/cac:AddressLine",
@@ -53,9 +54,9 @@ const UNREAD_ALLOWLIST = [
   "cac:InvoiceLine/cac:AllowanceCharge/cbc:MultiplierFactorNumeric",
   "cac:InvoiceLine/cac:DocumentReference",
   "cac:InvoiceLine/cac:Item/cac:BuyersItemIdentification",
-  "cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cac:TaxScheme",
   "cac:InvoiceLine/cac:Item/cac:SellersItemIdentification",
   "cac:InvoiceLine/cac:OrderLineReference",
+  "cac:InvoiceLine/cac:Price/cac:AllowanceCharge/cbc:ChargeIndicator",
   "cac:InvoiceLine/cbc:AccountingCost",
   "cac:InvoiceLine/cbc:Note",
   "cac:OrderReference/cbc:SalesOrderID",
@@ -73,13 +74,14 @@ const UNREAD_ALLOWLIST = [
   "cac:TaxRepresentativeParty/cac:PostalAddress/cbc:CountrySubentity",
   "cac:TaxRepresentativeParty/cac:PostalAddress/cbc:PostalZone",
   "cac:TaxRepresentativeParty/cac:PostalAddress/cbc:StreetName",
-  "cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory/cac:TaxScheme",
   "cbc:AccountingCost",
   "cbc:BuyerReference",
   "cbc:ProfileID",
   "cbc:UBLVersionID",
+  "rsm:ExchangedDocument/ram:IncludedNote",
   "rsm:ExchangedDocument/ram:IncludedNote/ram:Content",
   "rsm:ExchangedDocumentContext/ram:BusinessProcessSpecifiedDocumentContextParameter",
+  "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:AdditionalReferencedDocument/ram:TypeCode",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerReference",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:DefinedTradeContact",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeAgreement/ram:BuyerTradeParty/ram:PostalTradeAddress/ram:CityName",
@@ -112,13 +114,12 @@ const UNREAD_ALLOWLIST = [
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:LineOne",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:LineTwo",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:PostcodeCode",
-  "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:TypeCode",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:CreditorReferenceID",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:InvoiceReferencedDocument/ram:FormattedIssueDateTime",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:PaymentReference",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:ReceivableSpecifiedTradeAccountingAccount",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:CalculationPercent",
-  "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:CategoryTradeTax/ram:TypeCode",
+  "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:Description",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradePaymentTerms/ram:DirectDebitMandateID",
   "rsm:SupplyChainTradeTransaction/ram:ApplicableHeaderTradeSettlement/ram:SpecifiedTradeSettlementPaymentMeans/ram:Information",
@@ -129,7 +130,6 @@ const UNREAD_ALLOWLIST = [
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge/ram:ChargeIndicator",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:BasisQuantity",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement/ram:AdditionalReferencedDocument",
-  "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement/ram:ApplicableTradeTax/ram:TypeCode",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement/ram:ReceivableSpecifiedTradeAccountingAccount",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:CalculationPercent",
   "rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedTradeProduct/ram:BuyerAssignedID",
@@ -219,7 +219,7 @@ describe("binding coverage over the 62 official documents", () => {
   });
 });
 
-describe("engine over the 1,140 official inner documents, no rule registered", () => {
+describe("engine over the 1,140 official inner documents", () => {
   it("reads, binds and evaluates each one, and nothing throws", () => {
     const seen = new Set<string>();
     let done = 0;
@@ -230,11 +230,12 @@ describe("engine over the 1,140 official inner documents, no rule registered", (
       const document: EInvoiceDocument = readEInvoiceXml(c.xml);
       const { doc } = bindEn16931(document);
       expect(doc.bt).toBeDefined();
+      // Whatever is registered runs without a throw; with no rule given the result is empty.
       const result = validateEn16931(document);
-      expect(result.rulesRun).toBe(0);
-      expect(result.failed).toEqual([]);
+      expect(result.rulesRun).toBe(EN16931_RULES.length);
       expect(result.syntax).toBe(c.set === "cii" ? "CII" : "UBL");
-      expect(evaluateRules(document, []).artefact).toBe("1.3.17");
+      const none = evaluateRules(document, []);
+      expect([none.artefact, none.rulesRun, none.failed]).toEqual(["1.3.17", 0, []]);
       done++;
     }
     console.log(`EN 16931 official engine: ${done} of ${seen.size} cases read and bound`);

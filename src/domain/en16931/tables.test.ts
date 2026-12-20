@@ -43,7 +43,7 @@ describe("binding tables", () => {
       it("writes every step as a canonical name, with at most one predicate", () => {
         for (const row of table) {
           for (const step of row.path.match(/(?:[^/[]|\[[^\]]*\])+/g) ?? []) {
-            expect(step, `${row.id} ${row.path}`).toMatch(/^[a-z]+:[A-Za-z]+(\[[A-Za-z:/@$0-9-]+!?=[A-Za-z0-9|$-]+\])?$/);
+            expect(step, `${row.id} ${row.path}`).toMatch(/^[a-z]+:[A-Za-z]+(\[[A-Za-z:/@$0-9-]+!?~?=[A-Za-z0-9|$-]+\])?$/);
           }
         }
       });

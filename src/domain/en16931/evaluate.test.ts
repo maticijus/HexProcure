@@ -25,9 +25,8 @@ const rule = (id: string, hits: (number | undefined)[], extra: Partial<En16931Ru
 });
 
 describe("registry", () => {
-  it("is empty until the rule families are filled", () => {
-    expect([CORE_RULES, CALC_RULES, VAT_RULES, CODE_RULES].map((family) => family.length)).toEqual([0, 0, 0, 0]);
-    expect(EN16931_RULES).toEqual([]);
+  it("is the four families in order, whatever they hold", () => {
+    expect(EN16931_RULES).toEqual([...CORE_RULES, ...CALC_RULES, ...VAT_RULES, ...CODE_RULES]);
   });
 });
 
@@ -35,13 +34,17 @@ describe("evaluateRules", () => {
   const lines = (n: number) => Array.from({ length: n }, (_, i) => el("cac:InvoiceLine", "", [el("cbc:ID", String(i + 1))]));
 
   it("gives an empty result for no rule", () => {
-    expect(validateEn16931(doc([el("cbc:ID", "1")]))).toEqual({
+    expect(evaluateRules(doc([el("cbc:ID", "1")]), [])).toEqual({
       artefact: "1.3.17",
       syntax: "UBL",
       rulesRun: 0,
       failed: [],
       structure: { foreignNamespaceElements: 0, unreadElements: 0, unreadSamples: [] },
     });
+  });
+
+  it("validateEn16931 runs the registry", () => {
+    expect(validateEn16931(doc([])).rulesRun).toBe(EN16931_RULES.length);
   });
 
   it("runs every rule, lists the failed ones sorted by id with the level of the syntax", () => {
