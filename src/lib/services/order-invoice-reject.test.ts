@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
+import pg from "pg";
 import { db, pool } from "@/lib/db";
 import { approvals, auditEvents, budgetReservations, integrationEvents, invoices, users } from "@/lib/db/schema";
 import { createRequisitionWithLine, seedOrg, truncateAll } from "@/lib/testing/seed";
@@ -13,6 +14,7 @@ import {
   submitRequisition,
 } from "@/lib/services/p2p";
 import { rejectInvoice } from "@/lib/services/p2p/invoice-reject";
+import { DomainError } from "@/lib/services/p2p/shared";
 import { getPurchaseOrder } from "@/lib/services/reads";
 import { accrualsReport } from "@/lib/services/accruals";
 
@@ -146,5 +148,110 @@ describe("rejecting an invoice with a purchase order", () => {
     const status = (await stored(inv.id)).status;
     expect(["REJECTED", "APPROVED"]).toContain(status);
     expect(results[status === "REJECTED" ? 0 : 1].status).toBe("fulfilled");
+    expect(results[status === "REJECTED" ? 1 : 0]).toMatchObject({ status: "rejected", reason: { code: "INVALID_STATE" } });
   });
+
+  it("a database error in the role check is not answered as FORBIDDEN", async () => {
+    await seedOrg();
+    // An actor id that is not a UUID makes the role query itself fail in Postgres.
+    const error = await rejectInvoice(crypto.randomUUID(), { reason: "no" }, "not-a-uuid").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(DomainError);
+  });
+});
+
+const waiting = async () =>
+  (
+    await db.execute(sql`
+      SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE NOT l.granted AND a.datname = current_database()`)
+  ).rows[0].n as number;
+
+/** "ok", a DomainError code, or the Postgres code (40P01 is a deadlock). */
+const outcome = (r: PromiseSettledResult<unknown>) => {
+  if (r.status === "fulfilled") return "ok";
+  const e = r.reason as { code?: string; cause?: { code?: string }; message?: string };
+  return e.code ?? e.cause?.code ?? String(e.message);
+};
+
+/** A third session holds the credited invoice, as a sibling note match or a terms change would. The match of the note
+ *  takes the note and waits on the credited invoice, the reject starts while it waits, then the holder lets go. */
+async function raceWithNoteMatch(creditedId: string, noteId: string, financeId: string, reject: () => Promise<unknown>) {
+  const holder = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await holder.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM invoices WHERE id = $1 FOR UPDATE", [creditedId]);
+    let matchDone = false;
+    let rejectDone = false;
+    const match = matchInvoiceById(noteId, financeId).finally(() => (matchDone = true));
+    while (!matchDone && (await waiting()) < 1);
+    const rejected = reject().finally(() => (rejectDone = true));
+    // Settled at once, so a refusal before the holder lets go is not an unhandled rejection.
+    const settled = Promise.allSettled([match, rejected]);
+    while (!rejectDone && (await waiting()) < 2);
+    await holder.query("COMMIT");
+    return (await settled).map(outcome);
+  } finally {
+    await holder.end();
+  }
+}
+
+/** An approved order invoice (entered by FINANCE, approved by ADMIN) and a maker of one-unit credit notes on it. */
+async function approvedWithNotes() {
+  const { s, poLineId, enter } = await orderWith();
+  const inv = await enter("INV-1");
+  await matchInvoiceById(inv.id, s.finance.id);
+  const admin = await user("ADMIN");
+  await approveInvoice(inv.id, admin.id);
+  expect((await stored(inv.id)).status).toBe("APPROVED");
+  const note = () =>
+    createInvoice(
+      {
+        kind: "CREDIT_NOTE",
+        creditedInvoiceId: inv.id,
+        supplierId: s.supplier.id,
+        number: `CN-${crypto.randomUUID()}`,
+        lines: [{ poLineId, quantity: 1, unitPriceMinor: 1999 }],
+      },
+      s.finance.id,
+    );
+  return { s, admin, inv, note };
+}
+
+describe("reject beside a credit note match: lock order", () => {
+  it("reject of a credit note and the match of that note started together never deadlock, 20 times", async () => {
+    const { s, admin, inv, note } = await approvedWithNotes();
+    for (let round = 0; round < 20; round++) {
+      const n = await note();
+      const outcomes = await raceWithNoteMatch(inv.id, n.id, s.finance.id, () => rejectInvoice(n.id, { reason: "duplicate" }, admin.id));
+      expect(outcomes).toEqual(["ok", "ok"]);
+      expect((await stored(n.id)).status).toBe("REJECTED");
+    }
+  }, 120_000);
+
+  it("reject of the approved credited invoice and the match of its note started together never deadlock, 20 times", async () => {
+    const { s, admin, inv, note } = await approvedWithNotes();
+    for (let round = 0; round < 20; round++) {
+      const n = await note();
+      const outcomes = await raceWithNoteMatch(inv.id, n.id, s.finance.id, () => rejectInvoice(inv.id, { reason: "late" }, admin.id));
+      expect(outcomes).toEqual(["ok", "INVALID_STATE"]);
+      expect((await stored(n.id)).status).toBe("MATCHED");
+      // Frees the credited quantity for the next round.
+      await rejectInvoice(n.id, { reason: "next round" }, admin.id);
+    }
+    expect((await stored(inv.id)).status).toBe("APPROVED");
+  }, 120_000);
+
+  it("a REQUESTER reject beside a FINANCE match of the note does not break the match", async () => {
+    const { s, inv, note } = await approvedWithNotes();
+    const n = await note();
+    const outcomes = await raceWithNoteMatch(inv.id, n.id, s.finance.id, () => rejectInvoice(n.id, { reason: "no" }, s.requester.id));
+    expect(outcomes).toEqual(["ok", "FORBIDDEN"]);
+    expect((await stored(n.id)).status).toBe("MATCHED");
+    const onCredited = await raceWithNoteMatch(inv.id, (await note()).id, s.finance.id, () =>
+      rejectInvoice(inv.id, { reason: "no" }, s.requester.id),
+    );
+    expect(onCredited).toEqual(["ok", "FORBIDDEN"]);
+  }, 60_000);
 });
