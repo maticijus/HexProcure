@@ -1,0 +1,174 @@
+import { CII_TABLE } from "./binding-cii";
+import { UBL_CREDIT_NOTE_TABLE, UBL_TABLE } from "./binding-ubl";
+import type { BindingRow, EInvoiceDocument, Group, Val, XmlNode } from "./model";
+
+const MAX_SAMPLES = 10;
+const SAFE_SEGMENT = /^[A-Za-z][A-Za-z0-9:._-]{0,80}$/;
+const STEP = /^([a-z]+:[A-Za-z]+)(?:\[([^\]=!]+)(!?)=([^\]]+)\])?$/;
+
+interface Predicate {
+  /** Child names to walk from the candidate; empty means the candidate itself. */
+  path: string[];
+  attr?: string;
+  negate: boolean;
+  literals: string[];
+  /** The id of a root field whose text the value is compared with (`$BT-5`). */
+  ref?: string;
+}
+interface Step {
+  name: string;
+  predicate?: Predicate;
+}
+interface Compiled {
+  row: BindingRow;
+  steps: Step[];
+}
+interface Table {
+  byGroup: Map<string, Compiled[]>;
+  refs: Map<string, Compiled[]>;
+}
+
+/** Splits a path at the slashes that are not inside a predicate. */
+export function splitPath(path: string): string[] {
+  return path.match(/(?:[^/[]|\[[^\]]*\])+/g) ?? [];
+}
+
+function compileStep(text: string): Step {
+  const match = STEP.exec(text);
+  if (!match) throw new Error(`bad binding step: ${text}`);
+  const [, name, left, bang, value] = match;
+  if (left === undefined) return { name };
+  const parts = left.split("/");
+  const last = parts[parts.length - 1];
+  const attr = last.startsWith("@") ? last.slice(1) : undefined;
+  const path = attr === undefined ? parts : parts.slice(0, -1);
+  const ref = value.startsWith("$") ? value.slice(1) : undefined;
+  return { name, predicate: { path, attr, negate: bang === "!", literals: ref ? [] : value.split("|"), ref } };
+}
+
+const tables = new WeakMap<BindingRow[], Table>();
+
+function compile(rows: BindingRow[]): Table {
+  const cached = tables.get(rows);
+  if (cached) return cached;
+  const byGroup = new Map<string, Compiled[]>();
+  for (const row of rows) {
+    const list = byGroup.get(row.group) ?? [];
+    list.push({ row, steps: splitPath(row.path).map(compileStep) });
+    byGroup.set(row.group, list);
+  }
+  const refs = new Map<string, Compiled[]>();
+  for (const compiled of byGroup.get("ROOT") ?? []) {
+    refs.set(compiled.row.id, [...(refs.get(compiled.row.id) ?? []), compiled]);
+  }
+  const table = { byGroup, refs };
+  tables.set(rows, table);
+  return table;
+}
+
+class Binding {
+  readonly visited = new Set<XmlNode>();
+  private readonly refText = new Map<string, string | undefined>();
+
+  constructor(
+    readonly root: XmlNode,
+    private readonly table: Table,
+  ) {
+    this.visited.add(root);
+  }
+
+  private reference(id: string): string | undefined {
+    if (!this.refText.has(id)) {
+      const first = (this.table.refs.get(id) ?? []).flatMap((c) => this.resolve(this.root, c.steps))[0];
+      this.refText.set(id, first?.text);
+    }
+    return this.refText.get(id);
+  }
+
+  private holds(node: XmlNode, predicate: Predicate): boolean {
+    let targets = [node];
+    for (const name of predicate.path) {
+      targets = targets.flatMap((t) => t.children.filter((c) => c.name === name));
+      for (const t of targets) this.visited.add(t);
+    }
+    const wanted = predicate.ref === undefined ? undefined : this.reference(predicate.ref);
+    const equal = targets.some((t) => {
+      const value = predicate.attr === undefined ? t.text : t.attrs[predicate.attr];
+      if (value === undefined) return false;
+      return predicate.ref === undefined ? predicate.literals.includes(value) : value === wanted;
+    });
+    return equal !== predicate.negate;
+  }
+
+  /** The elements a path reaches from `from`. Every element on the way counts as read. */
+  resolve(from: XmlNode, steps: Step[]): XmlNode[] {
+    let current = [from];
+    for (const step of steps) {
+      const next: XmlNode[] = [];
+      for (const node of current) {
+        for (const child of node.children) {
+          if (child.name === step.name && (!step.predicate || this.holds(child, step.predicate))) next.push(child);
+        }
+      }
+      for (const node of next) this.visited.add(node);
+      current = next;
+    }
+    return current;
+  }
+
+  fill(node: XmlNode, groupId: string, line?: number): Group {
+    const group: Group = { bt: {}, bg: {} };
+    if (line !== undefined) group.line = line;
+    for (const { row, steps } of this.table.byGroup.get(groupId) ?? []) {
+      const matches = this.resolve(node, steps);
+      if (row.id.startsWith("BT-")) {
+        const values: Val[] = [];
+        for (const match of matches) {
+          if (row.attr === undefined) values.push({ text: match.text, attrs: { ...match.attrs } });
+          else if (match.attrs[row.attr] !== undefined) values.push({ text: match.attrs[row.attr], attrs: {} });
+        }
+        if (values.length > 0) group.bt[row.id] = [...(group.bt[row.id] ?? []), ...values];
+      } else if (matches.length > 0) {
+        const children = matches.map((match, index) => this.fill(match, row.id, row.id === "BG-25" ? index + 1 : line));
+        group.bg[row.id] = [...(group.bg[row.id] ?? []), ...children];
+      }
+    }
+    return group;
+  }
+}
+
+function sample(path: string[]): string {
+  return path.every((segment) => SAFE_SEGMENT.test(segment)) ? path.join("/") : "?";
+}
+
+/** The topmost elements nobody read, in document order, each with its path. */
+function unreadElements(root: XmlNode, visited: Set<XmlNode>): { count: number; samples: string[] } {
+  let count = 0;
+  const samples: string[] = [];
+  const walk = (node: XmlNode, path: string[]) => {
+    for (const child of node.children) {
+      const at = [...path, child.name];
+      if (visited.has(child)) {
+        walk(child, at);
+      } else {
+        count++;
+        const text = sample(at);
+        if (samples.length < MAX_SAMPLES && (text === "?" || !samples.includes(text))) samples.push(text);
+      }
+    }
+  };
+  walk(root, [root.name]);
+  return { count, samples };
+}
+
+export function bindTable(node: XmlNode, rows: BindingRow[]): { doc: Group; unread: { count: number; samples: string[] } } {
+  const binding = new Binding(node, compile(rows));
+  const doc = binding.fill(node, "ROOT");
+  return { doc, unread: unreadElements(node, binding.visited) };
+}
+
+/** Reads the node tree of a document into the groups of the EN 16931 model. Reads nothing as a number. */
+export function bindEn16931(document: EInvoiceDocument): { doc: Group; unread: { count: number; samples: string[] } } {
+  const table = document.format === "CII" ? CII_TABLE : document.root === "CreditNote" ? UBL_CREDIT_NOTE_TABLE : UBL_TABLE;
+  return bindTable(document.node, table);
+}
