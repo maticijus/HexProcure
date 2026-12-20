@@ -241,6 +241,8 @@ export const invoices = {
   "invoices.file_check_level_warning": "Warning",
   "invoices.file_check_rules": "EN 16931 rules: ",
   "invoices.file_check_counts": "{rules} rules run, release {release} of the rule files, {failed} rules failed.",
+  "invoices.file_check_source": "Result of the file {file}, attached by {by} on {at}.",
+  "invoices.file_check_unknown_uploader": "Unknown user",
   "invoices.file_check_no_block": "The file check does not block approval.",
   "invoices.resubmit_refused": "Only the person who entered a rejected invoice can edit and resubmit it.",
 } as const;

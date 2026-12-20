@@ -1,18 +1,29 @@
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { attachments, invoiceRuleSets } from "@/lib/db/schema";
+import { attachments, invoiceRuleSets, users } from "@/lib/db/schema";
 import type { FactField, Rule } from "@/domain/invoice-rules/model";
 import { joinSentences, type StoredEInvoiceCheck, type StoredEInvoiceCheckWithSentences } from "./einvoice-check";
 
-/** The stored file check of the newest attachment of the invoice that has one, with sentences joined; or null. */
-export async function newestEInvoiceCheck(invoiceId: string): Promise<StoredEInvoiceCheckWithSentences | null> {
+/** Which attachment a result comes from: anyone who may attach to an invoice can set it, so the page names it. */
+export interface EInvoiceCheckSource {
+  filename: string;
+  uploadedBy: string | null;
+  uploadedAt: Date;
+}
+
+export type InvoiceEInvoiceCheck = StoredEInvoiceCheckWithSentences & { source: EInvoiceCheckSource };
+
+/** The stored file check of the newest attachment of the invoice that has one, with sentences joined and its source; or null. */
+export async function newestEInvoiceCheck(invoiceId: string): Promise<InvoiceEInvoiceCheck | null> {
   const [row] = await db
-    .select({ check: attachments.einvoiceCheck })
+    .select({ check: attachments.einvoiceCheck, filename: attachments.filename, uploadedBy: users.name, uploadedAt: attachments.createdAt })
     .from(attachments)
+    .leftJoin(users, eq(users.id, attachments.uploadedByUserId))
     .where(and(eq(attachments.entityType, "invoice"), eq(attachments.entityId, invoiceId), isNotNull(attachments.einvoiceCheck)))
     .orderBy(desc(attachments.createdAt), desc(attachments.id))
     .limit(1);
-  return row?.check ? joinSentences(row.check as StoredEInvoiceCheck) : null;
+  if (!row?.check) return null;
+  return { ...joinSentences(row.check as StoredEInvoiceCheck), source: { filename: row.filename, uploadedBy: row.uploadedBy, uploadedAt: row.uploadedAt } };
 }
 
 /** The fields each rule of the active rule set reads, by rule key: the link to the file check needs them. */

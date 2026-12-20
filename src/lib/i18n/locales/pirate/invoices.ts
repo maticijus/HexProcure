@@ -236,6 +236,8 @@ export const invoices: Messages = {
   "invoices.file_check_level_warning": "Warnin'",
   "invoices.file_check_rules": "EN 16931 rules: ",
   "invoices.file_check_counts": "{rules} rules run, release {release} o' the rule files, {failed} rules failed.",
+  "invoices.file_check_source": "Result o' the file {file}, attached by {by} on {at}.",
+  "invoices.file_check_unknown_uploader": "Unknown sailor",
   "invoices.file_check_no_block": "The file check does not block approval.",
   "invoices.resubmit_refused": "Only the sailor who logged a refused invoice can mend and send it again.",
 };

@@ -1,8 +1,9 @@
 import { Card } from "@/components/ui";
 import { mergeCheckRows, type CheckRow } from "@/domain/en16931/rule-set-link";
 import type { FactField } from "@/domain/invoice-rules/model";
-import type { StoredEInvoiceCheckWithSentences } from "@/lib/services/einvoice-check";
+import type { InvoiceEInvoiceCheck } from "@/lib/services/einvoice-check-read";
 import type { RuleCheck } from "@/lib/services/invoice-rules-check";
+import { formatDateValue } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
 const levelWord = (level: CheckRow["level"]) =>
@@ -18,7 +19,7 @@ export function InvoiceRuleCheck({
   ruleFields,
 }: {
   ruleCheck: RuleCheck | null;
-  einvoiceCheck: StoredEInvoiceCheckWithSentences | null;
+  einvoiceCheck: InvoiceEInvoiceCheck | null;
   ruleFields: Record<string, FactField[]>;
 }) {
   const results = ruleCheck?.results ?? [];
@@ -48,6 +49,13 @@ export function InvoiceRuleCheck({
         )}
         {einvoiceCheck && (
           <div data-testid="einvoice-check" className="px-5 py-3 text-xs text-gray-500 border-t border-gray-100">
+            <p data-testid="einvoice-source">
+              {t("invoices.file_check_source", {
+                file: einvoiceCheck.source.filename,
+                by: einvoiceCheck.source.uploadedBy ?? t("invoices.file_check_unknown_uploader"),
+                at: formatDateValue(einvoiceCheck.source.uploadedAt),
+              })}
+            </p>
             <p>
               {t("invoices.file_check_counts", { rules: einvoiceCheck.rulesRun, release: einvoiceCheck.artefact, failed: einvoiceCheck.failed.length })}
             </p>
