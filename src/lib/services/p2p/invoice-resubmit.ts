@@ -44,7 +44,8 @@ export async function resubmitInvoice(invoiceId: string, input: CreateInvoiceInp
     if (row.kind !== "INVOICE" || row.status !== "REJECTED") {
       throw new DomainError("INVALID_STATE", `This ${row.kind === "CREDIT_NOTE" ? "credit note" : "invoice"} is ${row.status} and cannot be resubmitted`);
     }
-    if (!mayResubmit({ kind: row.kind, status: row.status, enteredById: row.createdByUserId }, { id: actorUserId, role: "" })) {
+    const viewer = { id: actorUserId, role: "" };
+    if (!mayResubmit({ kind: row.kind, status: row.status, enteredById: row.createdByUserId }, viewer)) {
       throw new DomainError("FORBIDDEN", "Only the person who entered a rejected invoice can resubmit it");
     }
 
