@@ -58,8 +58,8 @@ describe("EN 16931 VAT category rules on the official test files", () => {
 
 describe("EN 16931 VAT category rules on own cases", () => {
   const names = readdirSync(OWN).filter((f) => f.endsWith(".fail.xml")).map((f) => f.replace(".fail.xml", ""));
-  it("holds a failing case with a passing twin for eleven rules", () => {
-    expect(names).toHaveLength(11);
+  it("holds a failing case with a passing twin for twelve rules", () => {
+    expect(names).toHaveLength(12);
     expect(names).toContain("BR-IC-10");
   });
   for (const id of names) {
