@@ -11,6 +11,8 @@ const ALLOWANCE = "[ram:ChargeIndicator/udt:Indicator=false|0]";
 const CHARGE = "[ram:ChargeIndicator/udt:Indicator=true|1]";
 const VAT_ID = "ram:SpecifiedTaxRegistration/ram:ID[@schemeID=VA]";
 const OTHER_ID = "ram:SpecifiedTaxRegistration/ram:ID[@schemeID=FC]";
+// The Schematron compares the tax type code after upper-casing it.
+const VAT = "[ram:TypeCode~=VAT]";
 
 const f = (id: string, group: string, path: string, attr?: string): BindingRow => (attr ? { id, group, path, attr } : { id, group, path });
 
@@ -87,15 +89,15 @@ export const CII_TABLE: BindingRow[] = [
   f("BG-20", "ROOT", `${ST}/ram:SpecifiedTradeAllowanceCharge${ALLOWANCE}`),
   f("BT-92", "BG-20", "ram:ActualAmount"),
   f("BT-93", "BG-20", "ram:BasisAmount"),
-  f("BT-95", "BG-20", "ram:CategoryTradeTax/ram:CategoryCode"),
-  f("BT-96", "BG-20", "ram:CategoryTradeTax/ram:RateApplicablePercent"),
+  f("BT-95", "BG-20", `ram:CategoryTradeTax${VAT}/ram:CategoryCode`),
+  f("BT-96", "BG-20", `ram:CategoryTradeTax${VAT}/ram:RateApplicablePercent`),
   f("BT-97", "BG-20", "ram:Reason"),
   f("BT-98", "BG-20", "ram:ReasonCode"),
   f("BG-21", "ROOT", `${ST}/ram:SpecifiedTradeAllowanceCharge${CHARGE}`),
   f("BT-99", "BG-21", "ram:ActualAmount"),
   f("BT-100", "BG-21", "ram:BasisAmount"),
-  f("BT-102", "BG-21", "ram:CategoryTradeTax/ram:CategoryCode"),
-  f("BT-103", "BG-21", "ram:CategoryTradeTax/ram:RateApplicablePercent"),
+  f("BT-102", "BG-21", `ram:CategoryTradeTax${VAT}/ram:CategoryCode`),
+  f("BT-103", "BG-21", `ram:CategoryTradeTax${VAT}/ram:RateApplicablePercent`),
   f("BT-104", "BG-21", "ram:Reason"),
   f("BT-105", "BG-21", "ram:ReasonCode"),
   // Totals (BG-22 has no group of its own: the fields sit at the root, for both syntaxes)
@@ -110,7 +112,7 @@ export const CII_TABLE: BindingRow[] = [
   f("BT-114", "ROOT", `${SUM}/ram:RoundingAmount`),
   f("BT-115", "ROOT", `${SUM}/ram:DuePayableAmount`),
   // VAT breakdown
-  f("BG-23", "ROOT", `${ST}/ram:ApplicableTradeTax`),
+  f("BG-23", "ROOT", `${ST}/ram:ApplicableTradeTax${VAT}`),
   f("BT-116", "BG-23", "ram:BasisAmount"),
   f("BT-117", "BG-23", "ram:CalculatedAmount"),
   f("BT-118", "BG-23", "ram:CategoryCode"),
@@ -118,7 +120,8 @@ export const CII_TABLE: BindingRow[] = [
   f("BT-120", "BG-23", "ram:ExemptionReason"),
   f("BT-121", "BG-23", "ram:ExemptionReasonCode"),
   // Supporting documents
-  f("BG-24", "ROOT", `${AG}/ram:AdditionalReferencedDocument[ram:TypeCode!=130]`),
+  // BG-24 is every additional referenced document, as the Schematron context is (BR-52): a reference with type 130 is also BT-18.
+  f("BG-24", "ROOT", `${AG}/ram:AdditionalReferencedDocument`),
   f("BT-122", "BG-24", "ram:IssuerAssignedID"),
   f("BT-123", "BG-24", "ram:Name"),
   f("BT-124", "BG-24", "ram:URIID"),
@@ -134,8 +137,8 @@ export const CII_TABLE: BindingRow[] = [
   f("BT-148", "BG-25", "ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:ChargeAmount"),
   f("BT-149", "BG-25", "ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:BasisQuantity"),
   f("BT-150", "BG-25", "ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:BasisQuantity", "unitCode"),
-  f("BT-151", "BG-25", `${LINE_ST}/ram:ApplicableTradeTax/ram:CategoryCode`),
-  f("BT-152", "BG-25", `${LINE_ST}/ram:ApplicableTradeTax/ram:RateApplicablePercent`),
+  f("BT-151", "BG-25", `${LINE_ST}/ram:ApplicableTradeTax${VAT}/ram:CategoryCode`),
+  f("BT-152", "BG-25", `${LINE_ST}/ram:ApplicableTradeTax${VAT}/ram:RateApplicablePercent`),
   f("BT-153", "BG-25", "ram:SpecifiedTradeProduct/ram:Name"),
   f("BT-154", "BG-25", "ram:SpecifiedTradeProduct/ram:Description"),
   f("BT-157", "BG-25", "ram:SpecifiedTradeProduct/ram:GlobalID"),

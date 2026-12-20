@@ -4,13 +4,15 @@ import type { BindingRow, EInvoiceDocument, Group, Val, XmlNode } from "./model"
 
 const MAX_SAMPLES = 10;
 const SAFE_SEGMENT = /^[A-Za-z][A-Za-z0-9:._-]{0,80}$/;
-const STEP = /^([a-z]+:[A-Za-z]+)(?:\[([^\]=!]+)(!?)=([^\]]+)\])?$/;
+const STEP = /^([a-z]+:[A-Za-z]+)(?:\[([^\]=!~]+)(!?)(~?)=([^\]]+)\])?$/;
 
 interface Predicate {
   /** Child names to walk from the candidate; empty means the candidate itself. */
   path: string[];
   attr?: string;
   negate: boolean;
+  /** Compare after upper-casing the value, as the Schematron does for the VAT scheme id. */
+  fold: boolean;
   literals: string[];
   /** The id of a root field whose text the value is compared with (`$BT-5`). */
   ref?: string;
@@ -36,7 +38,7 @@ export function splitPath(path: string): string[] {
 function compileStep(text: string): Step {
   const match = STEP.exec(text);
   if (!match) throw new Error(`bad binding step: ${text}`);
-  const [, name, left, bang, value] = match;
+  const [, name, left, bang, tilde, value] = match;
   if (left === undefined) return { name };
   const parts = left.split("/");
   const last = parts[parts.length - 1];
@@ -49,6 +51,7 @@ function compileStep(text: string): Step {
       path,
       attr,
       negate: bang === "!",
+      fold: tilde === "~",
       literals: ref ? [] : value.split("|"),
       ref,
     },
@@ -94,35 +97,44 @@ class Binding {
     return this.refText.get(id);
   }
 
-  private holds(element: XmlNode, predicate: Predicate): boolean {
+  /** Whether the predicate holds for a candidate, with the elements it looked at on the way. */
+  private holds(element: XmlNode, predicate: Predicate): { ok: boolean; seen: XmlNode[] } {
     let targets = [element];
+    const seen: XmlNode[] = [];
     for (const name of predicate.path) {
       targets = targets.flatMap((t) => t.children.filter((c) => c.name === name));
-      for (const t of targets) this.visited.add(t);
+      seen.push(...targets);
     }
     const wanted = predicate.ref === undefined ? undefined : this.reference(predicate.ref);
     const equal = targets.some((t) => {
       const value = predicate.attr === undefined ? t.text : t.attrs[predicate.attr];
       if (value === undefined) return false;
-      return predicate.ref === undefined ? predicate.literals.includes(value) : value === wanted;
+      if (predicate.ref !== undefined) return value === wanted;
+      return predicate.literals.includes(predicate.fold ? value.toUpperCase() : value);
     });
-    return equal !== predicate.negate;
+    return { ok: equal !== predicate.negate, seen };
   }
 
-  /** The elements a path reaches from `from`. Every element on the way counts as read. */
+  /** The elements a path reaches from `from`. The elements on the way count as read only for a path that gets to its end. */
   resolve(from: XmlNode, steps: Step[]): XmlNode[] {
-    let current = [from];
-    for (const step of steps) {
-      const next: XmlNode[] = [];
-      for (const node of current) {
-        for (const child of node.children) {
-          if (child.name === step.name && (!step.predicate || this.holds(child, step.predicate))) next.push(child);
-        }
+    const found: XmlNode[] = [];
+    const read: XmlNode[] = [];
+    const walk = (node: XmlNode, index: number, trail: XmlNode[]) => {
+      if (index === steps.length) {
+        found.push(node);
+        read.push(...trail);
+        return;
       }
-      for (const node of next) this.visited.add(node);
-      current = next;
-    }
-    return current;
+      const step = steps[index];
+      for (const child of node.children) {
+        if (child.name !== step.name) continue;
+        const verdict = step.predicate ? this.holds(child, step.predicate) : { ok: true, seen: [] };
+        if (verdict.ok) walk(child, index + 1, [...trail, child, ...verdict.seen]);
+      }
+    };
+    walk(from, 0, []);
+    for (const node of read) this.visited.add(node);
+    return found;
   }
 
   fill(element: XmlNode, groupId: string, line?: number): Group {

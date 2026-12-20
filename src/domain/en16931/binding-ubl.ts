@@ -3,8 +3,9 @@ import type { BindingRow } from "./model";
 // Paths come from the UBL 2.1 structure as the official examples show it. Rows with the same id add to the same key.
 const ALLOWANCE = "[cbc:ChargeIndicator=false|0]";
 const CHARGE = "[cbc:ChargeIndicator=true|1]";
-const VAT = "[cac:TaxScheme/cbc:ID=VAT]";
-const NOT_VAT = "[cac:TaxScheme/cbc:ID!=VAT]";
+// The Schematron compares the scheme id after upper-casing it, so "vat" is the VAT scheme too.
+const VAT = "[cac:TaxScheme/cbc:ID~=VAT]";
+const NOT_VAT = "[cac:TaxScheme/cbc:ID!~=VAT]";
 
 function ubl(root: "Invoice" | "CreditNote"): BindingRow[] {
   const invoice = root === "Invoice";
@@ -78,15 +79,15 @@ function ubl(root: "Invoice" | "CreditNote"): BindingRow[] {
     f("BG-20", "ROOT", `cac:AllowanceCharge${ALLOWANCE}`),
     f("BT-92", "BG-20", "cbc:Amount"),
     f("BT-93", "BG-20", "cbc:BaseAmount"),
-    f("BT-95", "BG-20", "cac:TaxCategory/cbc:ID"),
-    f("BT-96", "BG-20", "cac:TaxCategory/cbc:Percent"),
+    f("BT-95", "BG-20", `cac:TaxCategory${VAT}/cbc:ID`),
+    f("BT-96", "BG-20", `cac:TaxCategory${VAT}/cbc:Percent`),
     f("BT-97", "BG-20", "cbc:AllowanceChargeReason"),
     f("BT-98", "BG-20", "cbc:AllowanceChargeReasonCode"),
     f("BG-21", "ROOT", `cac:AllowanceCharge${CHARGE}`),
     f("BT-99", "BG-21", "cbc:Amount"),
     f("BT-100", "BG-21", "cbc:BaseAmount"),
-    f("BT-102", "BG-21", "cac:TaxCategory/cbc:ID"),
-    f("BT-103", "BG-21", "cac:TaxCategory/cbc:Percent"),
+    f("BT-102", "BG-21", `cac:TaxCategory${VAT}/cbc:ID`),
+    f("BT-103", "BG-21", `cac:TaxCategory${VAT}/cbc:Percent`),
     f("BT-104", "BG-21", "cbc:AllowanceChargeReason"),
     f("BT-105", "BG-21", "cbc:AllowanceChargeReasonCode"),
     // Totals (BG-22 has no group of its own: the fields sit at the root, for both syntaxes)
@@ -104,12 +105,13 @@ function ubl(root: "Invoice" | "CreditNote"): BindingRow[] {
     f("BG-23", "ROOT", "cac:TaxTotal/cac:TaxSubtotal"),
     f("BT-116", "BG-23", "cbc:TaxableAmount"),
     f("BT-117", "BG-23", "cbc:TaxAmount"),
-    f("BT-118", "BG-23", "cac:TaxCategory/cbc:ID"),
-    f("BT-119", "BG-23", "cac:TaxCategory/cbc:Percent"),
-    f("BT-120", "BG-23", "cac:TaxCategory/cbc:TaxExemptionReason"),
-    f("BT-121", "BG-23", "cac:TaxCategory/cbc:TaxExemptionReasonCode"),
+    f("BT-118", "BG-23", `cac:TaxCategory${VAT}/cbc:ID`),
+    f("BT-119", "BG-23", `cac:TaxCategory${VAT}/cbc:Percent`),
+    f("BT-120", "BG-23", `cac:TaxCategory${VAT}/cbc:TaxExemptionReason`),
+    f("BT-121", "BG-23", `cac:TaxCategory${VAT}/cbc:TaxExemptionReasonCode`),
     // Supporting documents
-    f("BG-24", "ROOT", "cac:AdditionalDocumentReference[cbc:DocumentTypeCode!=130]"),
+    // BG-24 is every additional document reference, as the Schematron context is (BR-52): a reference with type 130 is also BT-18.
+    f("BG-24", "ROOT", "cac:AdditionalDocumentReference"),
     f("BT-122", "BG-24", "cbc:ID"),
     f("BT-123", "BG-24", "cbc:DocumentDescription"),
     f("BT-124", "BG-24", "cac:Attachment/cac:ExternalReference/cbc:URI"),
@@ -121,12 +123,12 @@ function ubl(root: "Invoice" | "CreditNote"): BindingRow[] {
     f("BT-130", "BG-25", invoice ? "cbc:InvoicedQuantity" : "cbc:CreditedQuantity", "unitCode"),
     f("BT-131", "BG-25", "cbc:LineExtensionAmount"),
     f("BT-146", "BG-25", "cac:Price/cbc:PriceAmount"),
-    f("BT-147", "BG-25", "cac:Price/cac:AllowanceCharge[cbc:ChargeIndicator=false|0]/cbc:Amount"),
-    f("BT-148", "BG-25", "cac:Price/cac:AllowanceCharge[cbc:ChargeIndicator=false|0]/cbc:BaseAmount"),
+    f("BT-147", "BG-25", "cac:Price/cac:AllowanceCharge/cbc:Amount"),
+    f("BT-148", "BG-25", "cac:Price/cac:AllowanceCharge/cbc:BaseAmount"),
     f("BT-149", "BG-25", "cac:Price/cbc:BaseQuantity"),
     f("BT-150", "BG-25", "cac:Price/cbc:BaseQuantity", "unitCode"),
-    f("BT-151", "BG-25", "cac:Item/cac:ClassifiedTaxCategory/cbc:ID"),
-    f("BT-152", "BG-25", "cac:Item/cac:ClassifiedTaxCategory/cbc:Percent"),
+    f("BT-151", "BG-25", `cac:Item/cac:ClassifiedTaxCategory${VAT}/cbc:ID`),
+    f("BT-152", "BG-25", `cac:Item/cac:ClassifiedTaxCategory${VAT}/cbc:Percent`),
     f("BT-153", "BG-25", "cac:Item/cbc:Name"),
     f("BT-154", "BG-25", "cac:Item/cbc:Description"),
     f("BT-157", "BG-25", "cac:Item/cac:StandardItemIdentification/cbc:ID"),
