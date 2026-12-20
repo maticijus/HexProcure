@@ -87,7 +87,10 @@ interface Facts {
   hasLines: boolean;
 }
 
-/** Feeds the sums of every code and rate an item names. Codes and rates of one item combine as the Schematron predicates do. */
+/**
+ * Feeds the sums of every code and rate an item names. Codes and rates of one item combine as the Schematron predicates do.
+ * Only the nine family codes get sums, and only S, IG and IP sums per rate (the only ones BR-xx-08 reads), so the work stays linear in the categories (S1 HIGH 1).
+ */
 function spread(sums: Map<string, Sums>, cats: Cat[], kind: Kind, amount: Decimal | null | undefined): void {
   const rates = new Set<string>();
   for (const c of cats) {
@@ -95,9 +98,12 @@ function spread(sums: Map<string, Sums>, cats: Cat[], kind: Kind, amount: Decima
     if (d) rates.add(rateKey(d));
   }
   for (const code of new Set(cats.map((c) => c.code))) {
+    const perRate = PER_RATE.get(code);
+    if (perRate === undefined) continue;
     let entry = sums.get(code);
     if (!entry) sums.set(code, (entry = { all: bucket(), rate: new Map() }));
     put(entry.all, kind, amount);
+    if (!perRate) continue;
     for (const rk of rates) {
       let b = entry.rate.get(rk);
       if (!b) entry.rate.set(rk, (b = bucket()));
@@ -121,17 +127,17 @@ function facts(root: Group): Facts {
   const lineGroups = groups(root, "BG-25");
   for (const line of lineGroups) {
     const cats = fromGroup(line);
-    lines.push(...cats);
+    for (const c of cats) lines.push(c);
     spread(sums, cats, "line", num(first(line, "BT-131")));
   }
   for (const g of groups(root, "BG-20")) {
     const cats = fromGroup(g);
-    allowances.push(...cats);
+    for (const c of cats) allowances.push(c);
     spread(sums, cats, "allow", num(first(g, "BT-92")));
   }
   for (const g of groups(root, "BG-21")) {
     const cats = fromGroup(g);
-    charges.push(...cats);
+    for (const c of cats) charges.push(c);
     spread(sums, cats, "charge", num(first(g, "BT-99")));
   }
   const breakdowns = groups(root, "BG-23").flatMap(fromGroup);
@@ -167,14 +173,18 @@ const FAMILIES: Family[] = [
   { id: "IP", code: "M", seller: "any", buyer: "none", rate: "nonnegative", perRate: true, reason: "forbidden" },
 ];
 
+/** Whether a family code has sums per rate; codes outside the nine families have no entry. */
+const PER_RATE = new Map(FAMILIES.map((f) => [f.code, f.perRate]));
+
 const matching = (cats: Cat[], f: Family): Cat[] => cats.filter((c) => c.code === f.code && c.vat);
-const one: En16931Hit[] = [{}];
+/** One hit at the root, a fresh array per call so no caller shares it. */
+const one = (): En16931Hit[] => [{}];
 
 /** Hits of a rule whose context is the whole document in UBL and each context element in CII. */
 function contextHits(syntax: Syntax, items: Cat[], failing: (item: Cat) => boolean): En16931Hit[] {
   const bad = items.filter(failing);
   if (bad.length === 0) return [];
-  return syntax === "UBL" ? one : bad.map((c) => (c.line === undefined ? {} : { line: c.line }));
+  return syntax === "UBL" ? one() : bad.map((c) => (c.line === undefined ? {} : { line: c.line }));
 }
 
 const parties = (root: Group) => {
@@ -210,7 +220,7 @@ function checkCount(f: Family): Check {
     const used = matching(x.lines, f).length + matching(x.allowances, f).length + matching(x.charges, f).length;
     const held = matching(x.breakdowns, f).length;
     // A category with rates (S, IG, IP) has one breakdown per rate, so only none at all is a miss.
-    return used > 0 && (f.perRate ? held === 0 : held !== 1) ? one : [];
+    return used > 0 && (f.perRate ? held === 0 : held !== 1) ? one() : [];
   };
 }
 
@@ -306,7 +316,7 @@ function checkIntra(kind: "date" | "country"): Check {
         : syntax === "UBL"
           ? (country ?? "").length > 1
           : country !== undefined;
-    return ok ? [] : syntax === "UBL" ? one : held.map(() => ({}));
+    return ok ? [] : syntax === "UBL" ? one() : held.map(() => ({}));
   };
 }
 
@@ -317,7 +327,7 @@ function checkOnly(pick: (x: Facts) => Cat[]): Check {
     const held = anyBreakdown(root, f);
     if (held.length === 0) return [];
     const other = pick(facts(root)).some((c) => c.vat && c.code !== f.code);
-    return !other ? [] : syntax === "UBL" ? one : held.map(() => ({}));
+    return !other ? [] : syntax === "UBL" ? one() : held.map(() => ({}));
   };
 }
 
