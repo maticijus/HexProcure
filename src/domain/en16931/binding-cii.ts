@@ -13,6 +13,8 @@ const VAT_ID = "ram:SpecifiedTaxRegistration/ram:ID[@schemeID=VA]";
 const OTHER_ID = "ram:SpecifiedTaxRegistration/ram:ID[@schemeID=FC]";
 // The Schematron compares the tax type code after upper-casing it.
 const VAT = "[ram:TypeCode~=VAT]";
+// The VAT only fields of a breakdown: the breakdown itself is every header ApplicableTradeTax (BR-45 to BR-48).
+const SELF_VAT = `.${VAT}`;
 
 const f = (id: string, group: string, path: string, attr?: string): BindingRow => (attr ? { id, group, path, attr } : { id, group, path });
 
@@ -112,13 +114,13 @@ export const CII_TABLE: BindingRow[] = [
   f("BT-114", "ROOT", `${SUM}/ram:RoundingAmount`),
   f("BT-115", "ROOT", `${SUM}/ram:DuePayableAmount`),
   // VAT breakdown
-  f("BG-23", "ROOT", `${ST}/ram:ApplicableTradeTax${VAT}`),
+  f("BG-23", "ROOT", `${ST}/ram:ApplicableTradeTax`),
   f("BT-116", "BG-23", "ram:BasisAmount"),
   f("BT-117", "BG-23", "ram:CalculatedAmount"),
-  f("BT-118", "BG-23", "ram:CategoryCode"),
-  f("BT-119", "BG-23", "ram:RateApplicablePercent"),
-  f("BT-120", "BG-23", "ram:ExemptionReason"),
-  f("BT-121", "BG-23", "ram:ExemptionReasonCode"),
+  f("BT-118", "BG-23", `${SELF_VAT}/ram:CategoryCode`),
+  f("BT-119", "BG-23", `${SELF_VAT}/ram:RateApplicablePercent`),
+  f("BT-120", "BG-23", `${SELF_VAT}/ram:ExemptionReason`),
+  f("BT-121", "BG-23", `${SELF_VAT}/ram:ExemptionReasonCode`),
   // Supporting documents
   // BG-24 is every additional referenced document, as the Schematron context is (BR-52): a reference with type 130 is also BT-18.
   f("BG-24", "ROOT", `${AG}/ram:AdditionalReferencedDocument`),
@@ -131,12 +133,16 @@ export const CII_TABLE: BindingRow[] = [
   f("BT-126", "BG-25", "ram:AssociatedDocumentLineDocument/ram:LineID"),
   f("BT-129", "BG-25", "ram:SpecifiedLineTradeDelivery/ram:BilledQuantity"),
   f("BT-130", "BG-25", "ram:SpecifiedLineTradeDelivery/ram:BilledQuantity", "unitCode"),
+  f("BT-128", "BG-25", `${LINE_ST}/ram:AdditionalReferencedDocument[ram:TypeCode=130]/ram:IssuerAssignedID`),
+  f("BT-128-1", "BG-25", `${LINE_ST}/ram:AdditionalReferencedDocument[ram:TypeCode=130]/ram:ReferenceTypeCode`),
   f("BT-131", "BG-25", `${LINE_ST}/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount`),
   f("BT-146", "BG-25", "ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:ChargeAmount"),
   f("BT-147", "BG-25", "ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge/ram:ActualAmount"),
   f("BT-148", "BG-25", "ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:ChargeAmount"),
   f("BT-149", "BG-25", "ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:BasisQuantity"),
   f("BT-150", "BG-25", "ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice/ram:BasisQuantity", "unitCode"),
+  // The gross price base quantity unit code is in the BR-CL-23 context too; it follows the net one under the same key.
+  f("BT-150", "BG-25", "ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:BasisQuantity", "unitCode"),
   f("BT-151", "BG-25", `${LINE_ST}/ram:ApplicableTradeTax${VAT}/ram:CategoryCode`),
   f("BT-152", "BG-25", `${LINE_ST}/ram:ApplicableTradeTax${VAT}/ram:RateApplicablePercent`),
   f("BT-153", "BG-25", "ram:SpecifiedTradeProduct/ram:Name"),
@@ -160,4 +166,17 @@ export const CII_TABLE: BindingRow[] = [
   f("BG-32", "BG-25", "ram:SpecifiedTradeProduct/ram:ApplicableProductCharacteristic"),
   f("BT-160", "BG-32", "ram:Description"),
   f("BT-161", "BG-32", "ram:Value"),
+  // Every line level additional referenced document is a BG-24 of its line (the BR-52 context is all of them).
+  f("BG-24", "BG-25", `${LINE_ST}/ram:AdditionalReferencedDocument`),
+  // Every tax category, whatever its type code, with the type code as written (rules whose context has no VAT filter,
+  // such as BR-CL-17, BR-CL-18 and the counts of BR-S-01, read these; a rule upper-cases and trims the code itself).
+  f("TAX-CATEGORY", "BG-20", "ram:CategoryTradeTax"),
+  f("TAX-CATEGORY", "BG-21", "ram:CategoryTradeTax"),
+  f("TAX-CATEGORY", "BG-23", "."),
+  f("TAX-CATEGORY", "BG-25", `${LINE_ST}/ram:ApplicableTradeTax`),
+  f("TAX-CATEGORY", "BG-27", "ram:CategoryTradeTax"),
+  f("TAX-CATEGORY", "BG-28", "ram:CategoryTradeTax"),
+  f("CODE", "TAX-CATEGORY", "ram:CategoryCode"),
+  f("RATE", "TAX-CATEGORY", "ram:RateApplicablePercent"),
+  f("SCHEME", "TAX-CATEGORY", "ram:TypeCode"),
 ];

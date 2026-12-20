@@ -121,6 +121,7 @@ function ubl(root: "Invoice" | "CreditNote"): BindingRow[] {
     f("BT-126", "BG-25", "cbc:ID"),
     f("BT-129", "BG-25", invoice ? "cbc:InvoicedQuantity" : "cbc:CreditedQuantity"),
     f("BT-130", "BG-25", invoice ? "cbc:InvoicedQuantity" : "cbc:CreditedQuantity", "unitCode"),
+    f("BT-128", "BG-25", "cac:DocumentReference[cbc:DocumentTypeCode=130]/cbc:ID"),
     f("BT-131", "BG-25", "cbc:LineExtensionAmount"),
     f("BT-146", "BG-25", "cac:Price/cbc:PriceAmount"),
     f("BT-147", "BG-25", "cac:Price/cac:AllowanceCharge/cbc:Amount"),
@@ -150,6 +151,22 @@ function ubl(root: "Invoice" | "CreditNote"): BindingRow[] {
     f("BG-32", "BG-25", "cac:Item/cac:AdditionalItemProperty"),
     f("BT-160", "BG-32", "cbc:Name"),
     f("BT-161", "BG-32", "cbc:Value"),
+    // Every tax category, whatever its scheme, with the scheme id as written (rules whose context has no VAT filter,
+    // such as BR-CL-17, BR-CL-18 and the counts of BR-S-01, read these; a rule upper-cases and trims the scheme itself).
+    f("TAX-CATEGORY", "BG-20", "cac:TaxCategory"),
+    f("TAX-CATEGORY", "BG-21", "cac:TaxCategory"),
+    f("TAX-CATEGORY", "BG-23", "cac:TaxCategory"),
+    f("TAX-CATEGORY", "BG-25", "cac:Item/cac:ClassifiedTaxCategory"),
+    f("TAX-CATEGORY", "BG-27", "cac:TaxCategory"),
+    f("TAX-CATEGORY", "BG-28", "cac:TaxCategory"),
+    f("CODE", "TAX-CATEGORY", "cbc:ID"),
+    f("RATE", "TAX-CATEGORY", "cbc:Percent"),
+    f("SCHEME", "TAX-CATEGORY", "cac:TaxScheme/cbc:ID"),
+    // Every TaxTotal with its own amount and its subtotal amounts, whatever the currency (BR-CO-14).
+    f("TAX-TOTAL", "ROOT", "cac:TaxTotal"),
+    f("AMOUNT", "TAX-TOTAL", "cbc:TaxAmount"),
+    f("TAX-SUBTOTAL", "TAX-TOTAL", "cac:TaxSubtotal"),
+    f("AMOUNT", "TAX-SUBTOTAL", "cbc:TaxAmount"),
   ];
 }
 

@@ -22,16 +22,20 @@ export interface Val {
   attrs: Record<string, string>;
 }
 
-/** A group of the model. Keys are such as "BT-131" and "BG-25". `line` is the 1-based number of the
- *  invoice line (BG-25) that holds the group, or the group itself; it is absent outside a line. */
+/** A group of the model. Keys are such as "BT-131" and "BG-25", plus the helper keys of the syntax: the group
+ *  "TAX-CATEGORY" (every tax category, of any scheme or type code, with the fields "CODE", "RATE" and "SCHEME") and, in
+ *  UBL, "TAX-TOTAL" (every TaxTotal, with "AMOUNT" and the groups "TAX-SUBTOTAL" with "AMOUNT"). `line` is the 1-based
+ *  number of the invoice line (BG-25) that holds the group, or the group itself; it is absent outside a line. */
 export interface Group {
   bt: Record<string, Val[]>;
   bg: Record<string, Group[]>;
   line?: number;
 }
 
-/** One row of a binding table. `group` is the id of the group that holds the row, or "ROOT".
- *  `path` is steps of canonical names relative to that group's element, joined by "/". A step may end in one
+/** One row of a binding table. `group` is the id of the group that holds the row, or "ROOT". A row whose id other
+ *  rows name as their group makes groups; every other row makes fields.
+ *  `path` is steps of canonical names relative to that group's element, joined by "/"; the step "." is that element
+ *  itself. A step may end in one
  *  predicate: `[child/path=a|b]`, `[child/path!=a]`, `[@attr=a]` or `[child/@attr=$BT-5]`, where `$BT-5` is the text
  *  of that field at the root. `attr` makes the row read that attribute of the element instead of its text. */
 export interface BindingRow {

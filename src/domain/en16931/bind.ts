@@ -4,7 +4,7 @@ import type { BindingRow, EInvoiceDocument, Group, Val, XmlNode } from "./model"
 
 const MAX_SAMPLES = 10;
 const SAFE_SEGMENT = /^[A-Za-z][A-Za-z0-9:._-]{0,80}$/;
-const STEP = /^([a-z]+:[A-Za-z]+)(?:\[([^\]=!~]+)(!?)(~?)=([^\]]+)\])?$/;
+const STEP = /^([a-z]+:[A-Za-z]+|\.)(?:\[([^\]=!~]+)(!?)(~?)=([^\]]+)\])?$/;
 
 interface Predicate {
   /** Child names to walk from the candidate; empty means the candidate itself. */
@@ -18,6 +18,7 @@ interface Predicate {
   ref?: string;
 }
 interface Step {
+  /** A canonical name, or "." for the element the walk stands on. */
   name: string;
   predicate?: Predicate;
 }
@@ -27,6 +28,8 @@ interface Compiled {
 }
 interface Table {
   byGroup: Map<string, Compiled[]>;
+  /** Ids that other rows name as their group: such a row makes groups, every other row makes fields. */
+  groups: Set<string>;
   refs: Map<string, Compiled[]>;
 }
 
@@ -73,7 +76,7 @@ function compile(rows: BindingRow[]): Table {
   for (const compiled of byGroup.get("ROOT") ?? []) {
     refs.set(compiled.row.id, [...(refs.get(compiled.row.id) ?? []), compiled]);
   }
-  const table = { byGroup, refs };
+  const table = { byGroup, refs, groups: new Set(byGroup.keys()) };
   tables.set(rows, table);
   return table;
 }
@@ -103,7 +106,7 @@ class Binding {
     const seen: XmlNode[] = [];
     for (const name of predicate.path) {
       targets = targets.flatMap((t) => t.children.filter((c) => c.name === name));
-      seen.push(...targets);
+      for (const target of targets) seen.push(target);
     }
     const wanted = predicate.ref === undefined ? undefined : this.reference(predicate.ref);
     const equal = targets.some((t) => {
@@ -115,25 +118,31 @@ class Binding {
     return { ok: equal !== predicate.negate, seen };
   }
 
-  /** The elements a path reaches from `from`. The elements on the way count as read only for a path that gets to its end. */
+  /** The elements a path reaches from `from`. The elements on the way count as read only for a path that gets to its end.
+   *  Each candidate and the elements its predicate looked at are marked once, when a path below it got to its end, so
+   *  the cost is linear in the elements walked. */
   resolve(from: XmlNode, steps: Step[]): XmlNode[] {
     const found: XmlNode[] = [];
-    const read: XmlNode[] = [];
-    const walk = (at: XmlNode, index: number, trail: XmlNode[]) => {
+    const walk = (at: XmlNode, index: number): boolean => {
       if (index === steps.length) {
         found.push(at);
-        read.push(...trail);
-        return;
+        return true;
       }
       const step = steps[index];
-      for (const child of at.children) {
-        if (child.name !== step.name) continue;
-        const verdict = step.predicate ? this.holds(child, step.predicate) : { ok: true, seen: [] };
-        if (verdict.ok) walk(child, index + 1, [...trail, child, ...verdict.seen]);
+      const candidates = step.name === "." ? [at] : at.children;
+      let reached = false;
+      for (const child of candidates) {
+        if (step.name !== "." && child.name !== step.name) continue;
+        const verdict = step.predicate ? this.holds(child, step.predicate) : undefined;
+        if (verdict && !verdict.ok) continue;
+        if (!walk(child, index + 1)) continue;
+        reached = true;
+        this.visited.add(child);
+        for (const node of verdict?.seen ?? []) this.visited.add(node);
       }
+      return reached;
     };
-    walk(from, 0, []);
-    for (const node of read) this.visited.add(node);
+    walk(from, 0);
     return found;
   }
 
@@ -142,7 +151,7 @@ class Binding {
     if (line !== undefined) group.line = line;
     for (const { row, steps } of this.table.byGroup.get(groupId) ?? []) {
       const matches = this.resolve(element, steps);
-      if (row.id.startsWith("BT-")) {
+      if (!this.table.groups.has(row.id)) {
         const values: Val[] = [];
         for (const match of matches) {
           if (row.attr === undefined) values.push({ text: match.text, attrs: { ...match.attrs } });

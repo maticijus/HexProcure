@@ -292,14 +292,15 @@ const EQUAL_BINDING_EXCEPTIONS = [
 
 describe("official error cases bind apart from the success cases of the same rule", () => {
   it("leaves only the listed exceptions", () => {
-    const by = new Map<string, { ok: Map<string, string[]>; err: { json: string; name: string }[] }>();
+    type Cases = { ok: Map<string, string[]>; err: { json: string; name: string }[] };
+    const by = new Map<string, Cases>();
     for (const c of loadOfficialCases()) {
       if (!c.ruleId.startsWith("BR-") || c.ruleId === "BR-CO-25") continue;
       const document = readEInvoiceXml(c.xml);
       const key = `${c.set === "cii" ? "CII" : "UBL"} ${c.ruleId}`;
       const json = document.root + JSON.stringify(bindEn16931(document).doc);
       const name = `${c.set}/${c.file}#${c.index} ${c.expect}`;
-      const entry = by.get(key) ?? { ok: new Map(), err: [] };
+      const entry: Cases = by.get(key) ?? { ok: new Map(), err: [] };
       if (c.expect === "success") entry.ok.set(json, [...(entry.ok.get(json) ?? []), name]);
       else entry.err.push({ json, name }); // error and warning expectations alike, as in the R1 probe
       by.set(key, entry);
