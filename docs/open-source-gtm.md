@@ -1,7 +1,7 @@
 # Open-source GTM and repository layout
 
 Written 2026-10-20. Companion to `pricing-tiers.md`. The question: the repo is
-already public (MIT until 2026-12-04, Apache-2.0 since), the free tier is the GTM engine, and the paid tiers
+already public (the core MIT until 2026-12-04 and Apache-2.0 since, `ee/` under its own licence), the free tier is the GTM engine, and the paid tiers
 need a paywall. Where does paid code live?
 
 ## 1. Recommendation: one public repo, open-core with an `ee/` directory
