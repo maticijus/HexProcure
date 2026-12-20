@@ -65,4 +65,23 @@ describe("POST /invoices/:id/resubmit", () => {
     expect(await ok.json()).toMatchObject({ id: inv.id, status: "MATCHED", number: "NP-2" });
     expect((await POST(apiRequest(fionaCookie, "POST", body("NP-3")), idParams(inv.id))).status).toBe(409);
   });
+
+  it("answers 400 with the field to a supplier, order, currency or number that is not a string and to an unknown kind", async () => {
+    const { inv, body, fionaCookie } = await rejectedInvoice();
+    const bad: [string, Record<string, unknown>][] = [
+      ["supplierId", { supplierId: 123 }],
+      ["supplierId", { supplierId: {} }],
+      ["purchaseOrderId", { purchaseOrderId: 7 }],
+      ["currency", { currency: 5 }],
+      ["number", { number: 5 }],
+      ["kind", { kind: "GARBAGE" }],
+    ];
+    for (const [field, patch] of bad) {
+      const response = await POST(apiRequest(fionaCookie, "POST", { ...body("NP-2"), ...patch }), idParams(inv.id));
+      expect({ field, status: response.status }).toEqual({ field, status: 400 });
+      expect((await response.json()).error).toMatchObject({ code: "VALIDATION", message: expect.stringContaining(field) });
+      const [row] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
+      expect(row.status).toBe("REJECTED");
+    }
+  });
 });

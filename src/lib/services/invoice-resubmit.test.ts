@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { and, asc, eq, sql } from "drizzle-orm";
+import pg from "pg";
 import { db, pool } from "@/lib/db";
 import { approvals, auditEvents, budgetReservations, integrationEvents, invoiceApprovals, invoiceLines, invoices, users } from "@/lib/db/schema";
 import { createRequisitionWithLine, seedOrg, truncateAll } from "@/lib/testing/seed";
@@ -14,6 +15,7 @@ import {
 } from "@/lib/services/p2p";
 import { rejectInvoice } from "@/lib/services/p2p/invoice-reject";
 import { resubmitInvoice } from "@/lib/services/p2p/invoice-resubmit";
+import { voidCreditNote } from "@/lib/services/p2p/credit-notes";
 
 beforeEach(truncateAll);
 afterAll(() => pool.end());
@@ -48,7 +50,8 @@ async function rejectedTwoStep() {
   return { s, inv, other };
 }
 
-async function rejectedOrderInvoice() {
+/** 10 received at 1999, entered by fiona and matched; `body` makes the create body of an invoice on that order. */
+async function matchedOrderInvoice() {
   const s = await seedOrg();
   const req = await createRequisitionWithLine(s.requester.id, s.supplier.id, s.cc.id, 10, 1999);
   await submitRequisition(req.id, s.requester.id);
@@ -66,8 +69,13 @@ async function rejectedOrderInvoice() {
   const inv = await createInvoice(body("INV-1"), s.finance.id);
   await matchInvoiceById(inv.id, s.finance.id);
   const admin = await user("ADMIN");
-  await rejectInvoice(inv.id, { reason: "wrong quantity" }, admin.id);
-  return { s, inv, body, admin };
+  return { s, inv, body, admin, poLineId: poLine.id };
+}
+
+async function rejectedOrderInvoice() {
+  const o = await matchedOrderInvoice();
+  await rejectInvoice(o.inv.id, { reason: "wrong quantity" }, o.admin.id);
+  return o;
 }
 
 describe("resubmit of a rejected invoice", () => {
@@ -212,4 +220,95 @@ describe("resubmit of a rejected invoice", () => {
     expect(lost.reason).toMatchObject({ code: "INVALID_STATE" });
     expect(await steps(inv.id)).toHaveLength(2);
   });
+});
+
+const waiting = async () =>
+  (
+    await db.execute(sql`
+      SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE NOT l.granted AND a.datname = current_database()`)
+  ).rows[0].n as number;
+
+/** "ok", a DomainError code, or the Postgres code (40P01 is a deadlock, a 500 on the route). */
+const outcome = (r: PromiseSettledResult<unknown>) => {
+  if (r.status === "fulfilled") return "ok";
+  const e = r.reason as { code?: string; cause?: { code?: string }; message?: string };
+  return e.code ?? e.cause?.code ?? String(e.message);
+};
+
+/** A third session holds the credited invoice. The credit note action takes the note and waits on the credited
+ *  invoice, the resubmit starts while it waits, then the holder lets go: the order the reviewers used for 40P01. */
+async function raceWithNoteAction(creditedId: string, noteAction: () => Promise<unknown>, resubmit: () => Promise<unknown>) {
+  const holder = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await holder.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM invoices WHERE id = $1 FOR UPDATE", [creditedId]);
+    let actionDone = false;
+    let resubmitDone = false;
+    const action = noteAction().finally(() => (actionDone = true));
+    while (!actionDone && (await waiting()) < 1);
+    const resubmitted = resubmit().finally(() => (resubmitDone = true));
+    const settled = Promise.allSettled([action, resubmitted]);
+    while (!resubmitDone && (await waiting()) < 2);
+    await holder.query("COMMIT");
+    return (await settled).map(outcome);
+  } finally {
+    await holder.end();
+  }
+}
+
+/** An approved order invoice (entered by fiona, approved by an admin) and a maker of one-unit credit notes on it. */
+async function approvedWithNotes() {
+  const o = await matchedOrderInvoice();
+  await approveInvoice(o.inv.id, o.admin.id);
+  expect((await stored(o.inv.id)).status).toBe("APPROVED");
+  const note = () =>
+    createInvoice(
+      {
+        kind: "CREDIT_NOTE",
+        creditedInvoiceId: o.inv.id,
+        supplierId: o.s.supplier.id,
+        number: `CN-${crypto.randomUUID()}`,
+        lines: [{ poLineId: o.poLineId, quantity: 1, unitPriceMinor: 1999 }],
+      },
+      o.s.finance.id,
+    );
+  return { ...o, note };
+}
+
+describe("resubmit beside a credit note action: lock order", () => {
+  it("a resubmit of an approved order invoice and the match of its credit note started together never deadlock, 20 times", async () => {
+    const { s, admin, inv, body, note } = await approvedWithNotes();
+    for (let round = 0; round < 20; round++) {
+      const n = await note();
+      const outcomes = await raceWithNoteAction(
+        inv.id,
+        () => matchInvoiceById(n.id, s.finance.id),
+        () => resubmitInvoice(inv.id, body(`INV-R${round}`), s.finance.id),
+      );
+      expect(outcomes).toEqual(["ok", "INVALID_STATE"]);
+      expect((await stored(n.id)).status).toBe("MATCHED");
+      // Frees the credited quantity for the next round.
+      await rejectInvoice(n.id, { reason: "next round" }, admin.id);
+    }
+    expect((await stored(inv.id)).status).toBe("APPROVED");
+  }, 120_000);
+
+  it("a resubmit of an approved order invoice and the void of its credit note started together never deadlock, 20 times", async () => {
+    const { s, admin, inv, body, note } = await approvedWithNotes();
+    for (let round = 0; round < 20; round++) {
+      const n = await note();
+      await matchInvoiceById(n.id, s.finance.id);
+      await approveInvoice(n.id, admin.id);
+      const outcomes = await raceWithNoteAction(
+        inv.id,
+        () => voidCreditNote(n.id, { reason: "entered twice" }, s.finance.id),
+        () => resubmitInvoice(inv.id, body(`INV-R${round}`), s.finance.id),
+      );
+      expect(outcomes).toEqual(["ok", "INVALID_STATE"]);
+      expect((await stored(n.id)).status).toBe("VOIDED");
+    }
+    expect((await stored(inv.id)).status).toBe("APPROVED");
+  }, 180_000);
 });
