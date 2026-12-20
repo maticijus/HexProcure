@@ -540,4 +540,15 @@ describe("credit note approval and payment files", () => {
     await db.update(invoices).set({ paymentStatus: "UNPAID" }).where(eq(invoices.id, invoice.id));
     expect((await approveInvoice(note.id, s.finance.id)).status).toBe("APPROVED");
   });
+
+  it("the approval refusal on a scheduled invoice names the release", async () => {
+    const { s, invoice, poLineId } = await orderInvoice();
+    await db.update(invoices).set({ paymentStatus: "SCHEDULED" }).where(eq(invoices.id, invoice.id));
+    const note = await credit(s, invoice.id, [goods(poLineId, 1)]);
+    await matchInvoiceById(note.id, s.finance.id);
+    await expect(approveInvoice(note.id, s.finance.id)).rejects.toMatchObject({
+      code: "INVALID_STATE",
+      message: "The credited invoice is in a payment file; cancel the file, release the invoice from a file marked as sent, or record the payment first",
+    });
+  });
 });

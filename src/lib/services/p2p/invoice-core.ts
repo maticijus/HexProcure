@@ -4,6 +4,7 @@ import {
   invoiceLines,
   invoices,
   poLines,
+  receiptLines,
   suppliers,
   users,
 } from "@/lib/db/schema";
@@ -254,4 +255,33 @@ export async function approvedTotals(tx: Tx, invoice: Invoice) {
     grossMinor: taxMinor === null ? null : totalMinor + taxMinor,
     purchaseOrderId: invoice.purchaseOrderId,
   };
+}
+
+export async function loadReceivedQtyByPoLine(tx: Tx, poLineRows: PoLineRow[]): Promise<QtyByPoLine> {
+  const received: QtyByPoLine = {};
+  if (poLineRows.length === 0) return received;
+  const recs = await tx
+    .select({ poLineId: receiptLines.poLineId, qty: receiptLines.quantityReceived })
+    .from(receiptLines)
+    .where(inArray(receiptLines.poLineId, poLineRows.map((p) => p.id)));
+  for (const r of recs) {
+    received[r.poLineId] = (received[r.poLineId] ?? 0) + r.qty;
+  }
+  return received;
+}
+
+// addReceipt records service acceptance as a receipt line, so any receipt accepts the whole line.
+export async function loadAcceptedServiceByPoLine(tx: Tx, poLineRows: PoLineRow[]): Promise<QtyByPoLine> {
+  const services = poLineRows.filter((p) => p.kind === "SERVICE");
+  if (services.length === 0) return {};
+  const accepted = await tx
+    .select({ poLineId: receiptLines.poLineId })
+    .from(receiptLines)
+    .where(inArray(receiptLines.poLineId, services.map((p) => p.id)));
+  const acceptedIds = new Set(accepted.map((r) => r.poLineId));
+  return Object.fromEntries(
+    services
+      .filter((p) => acceptedIds.has(p.id))
+      .map((p) => [p.id, p.quantityOrdered * p.unitPriceMinor]),
+  );
 }

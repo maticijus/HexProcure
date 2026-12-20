@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { budgetReservations, costCenters, integrationEvents, invoiceApprovals, invoiceLines, invoices, poLines, purchaseOrders, receiptLines, suppliers, users } from "@/lib/db/schema";
+import { budgetReservations, costCenters, integrationEvents, invoiceApprovals, invoiceLines, invoices, poLines, purchaseOrders, suppliers, users } from "@/lib/db/schema";
 import { matchInvoice } from "@/domain/matching";
 import { stepDecision } from "@/domain/invoice-approval";
 import { invoiceTaxSummary } from "@/domain/invoice-tax";
@@ -15,7 +15,7 @@ import { loadBudgetStateWithin } from "./purchase-orders";
 import { assertSession, audit, DomainError, loadNetByCostCenter, type Tx } from "./shared";
 import { createCreditNote, matchCreditNote, approveCreditNote } from "./credit-notes";
 import { assertNotBlocked } from "../invoice-rules-check";
-import { approvedTotals, claimMatched, insertInvoiceWithLines, loadPriorInvoicedByPoLine, matchRefusal, recordMatch, type CreateInvoiceInput, type Invoice, type InvoiceInputLine, type PoLineRow, type QtyByPoLine } from "./invoice-core";
+import { approvedTotals, claimMatched, insertInvoiceWithLines, loadAcceptedServiceByPoLine, loadPriorInvoicedByPoLine, loadReceivedQtyByPoLine, matchRefusal, recordMatch, type CreateInvoiceInput, type Invoice, type InvoiceInputLine, type PoLineRow } from "./invoice-core";
 
 export { COMMITTED_INVOICE_STATUSES } from "./invoice-core";
 export type { CreateInvoiceInput } from "./invoice-core";
@@ -268,35 +268,6 @@ async function loadPoLinesForInvoice(
     .select()
     .from(poLines)
     .where(and(inArray(poLines.id, referencedPoLineIds), eq(poLines.purchaseOrderId, purchaseOrderId)));
-}
-
-async function loadReceivedQtyByPoLine(tx: Tx, poLineRows: PoLineRow[]): Promise<QtyByPoLine> {
-  const received: QtyByPoLine = {};
-  if (poLineRows.length === 0) return received;
-  const recs = await tx
-    .select({ poLineId: receiptLines.poLineId, qty: receiptLines.quantityReceived })
-    .from(receiptLines)
-    .where(inArray(receiptLines.poLineId, poLineRows.map((p) => p.id)));
-  for (const r of recs) {
-    received[r.poLineId] = (received[r.poLineId] ?? 0) + r.qty;
-  }
-  return received;
-}
-
-// addReceipt records service acceptance as a receipt line, so any receipt accepts the whole line.
-async function loadAcceptedServiceByPoLine(tx: Tx, poLineRows: PoLineRow[]): Promise<QtyByPoLine> {
-  const services = poLineRows.filter((p) => p.kind === "SERVICE");
-  if (services.length === 0) return {};
-  const accepted = await tx
-    .select({ poLineId: receiptLines.poLineId })
-    .from(receiptLines)
-    .where(inArray(receiptLines.poLineId, services.map((p) => p.id)));
-  const acceptedIds = new Set(accepted.map((r) => r.poLineId));
-  return Object.fromEntries(
-    services
-      .filter((p) => acceptedIds.has(p.id))
-      .map((p) => [p.id, p.quantityOrdered * p.unitPriceMinor]),
-  );
 }
 
 export async function matchInvoiceById(invoiceId: string, actorUserId: string) {

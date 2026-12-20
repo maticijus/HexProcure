@@ -1,4 +1,7 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
 import {
@@ -34,6 +37,8 @@ import { loadOpenInvoices } from "@/lib/services/payables";
 import { createPaymentFile, setPaymentFileStoreForTesting } from "@/lib/services/payment-files";
 import { runWithToken } from "@/lib/services/actor-context";
 import { createCsvConnector, eventToCsvRows } from "@/lib/integrations/csv";
+import { clearConnectors, dispatchPendingEvents } from "@/lib/integrations/dispatch";
+import { registerConfiguredConnectors } from "@/lib/integrations/registry";
 import { todayIso } from "@/lib/timezone";
 import { addDaysIso } from "@/domain/dates";
 
@@ -405,15 +410,113 @@ describe("voiding a credit note", () => {
     expect((await row(note.id)).status).toBe("APPROVED");
   });
 
-  it("a void emits CREDIT_NOTE_VOIDED for the webhook and no CSV row", async () => {
+  it("a void emits CREDIT_NOTE_VOIDED with the fields of the approval event", async () => {
     const { s, invoice, poLineId } = await orderInvoice();
     const note = await approvedNote(s, invoice.id, [goods(poLineId, 4)]);
     await voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id);
     const [event] = await events("CREDIT_NOTE_VOIDED");
     expect(event.payload).toMatchObject({ creditNoteId: note.id, creditNoteNumber: note.number, creditedInvoiceId: invoice.id, currency: "EUR" });
     expect(typeof (event.payload as { totalMinor: unknown }).totalMinor).toBe("number");
-    expect(createCsvConnector({ dir: "." }).handles).not.toContain("CREDIT_NOTE_VOIDED");
-    expect(() => eventToCsvRows({ id: event.id, type: "CREDIT_NOTE_VOIDED", payload: event.payload as Record<string, unknown> })).toThrow();
+  });
+
+  it("a MANAGER cannot tell an unknown credit note from a known one on void", async () => {
+    const { s, invoice, poLineId } = await orderInvoice();
+    const note = await approvedNote(s, invoice.id, [goods(poLineId, 4)]);
+    const known = await voidCreditNote(note.id, { reason: REASON }, s.manager.id).catch((e) => e);
+    const unknown = await voidCreditNote(crypto.randomUUID(), { reason: REASON }, s.manager.id).catch((e) => e);
+    expect(known).toMatchObject({ code: "FORBIDDEN" });
+    expect(unknown).toMatchObject({ code: known.code, message: known.message });
+  });
+
+  it("the budget currency is read under the lock", async () => {
+    const { s, invoice } = await noOrderInvoice();
+    const note = await approvedNote(s, invoice.id, [centerLine(s, 10_000)]);
+    const voider = await person("ADMIN");
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM budgets WHERE cost_center_id = $1 FOR UPDATE", [s.cc.id]);
+      const pending = voidCreditNote(note.id, { reason: REASON }, voider.id).catch((e) => e);
+      for (let i = 0; i < 100; i++) {
+        const waiting = await holder.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+        if (waiting.rowCount) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await holder.query("UPDATE budgets SET currency = 'USD' WHERE cost_center_id = $1", [s.cc.id]);
+      await holder.query("COMMIT");
+      expect(await pending).toMatchObject({ code: "INVALID_STATE" });
+    } finally {
+      holder.release();
+    }
+    expect((await row(note.id)).status).toBe("APPROVED");
+  });
+});
+
+describe("the CSV reversal row", () => {
+  let dir: string;
+  const day = () => new Date("2026-12-20T10:00:00Z");
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "hx-void-csv-"));
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    clearConnectors();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function voidedNote() {
+    const { s, invoice, poLineId } = await orderInvoice();
+    const note = await approvedNote(s, invoice.id, [goods(poLineId, 4)]);
+    await voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id);
+    const [approved] = await events("CREDIT_NOTE_APPROVED");
+    const [voided] = await events("CREDIT_NOTE_VOIDED");
+    return { note, invoice, approved, voided };
+  }
+  const asEvent = (e: { id: string; eventType: string; payload: unknown }) => ({ id: e.id, type: e.eventType as "CREDIT_NOTE_VOIDED", payload: e.payload as Record<string, unknown> });
+
+  it("a void event becomes one CSV row with record type CREDIT_NOTE_VOID", async () => {
+    const { note, invoice, approved, voided } = await voidedNote();
+    const rows = eventToCsvRows(asEvent(voided));
+    expect(rows).toHaveLength(1);
+    const [approvedRow] = eventToCsvRows(asEvent(approved));
+    expect(rows[0]).toEqual({ ...approvedRow, event_id: voided.id, record_type: "CREDIT_NOTE_VOID" });
+    expect(rows[0]).toMatchObject({ reference: note.id, invoice_number: note.number, credited_invoice: invoice.number });
+    expect(Number(rows[0].total_minor)).toBeGreaterThan(0);
+  });
+
+  it("the CSV connector takes CREDIT_NOTE_VOIDED and writes its own file", async () => {
+    const { voided } = await voidedNote();
+    const connector = createCsvConnector({ dir, now: day });
+    expect(connector.handles).toContain("CREDIT_NOTE_VOIDED");
+    expect(await connector.deliver(asEvent(voided))).toMatchObject({ ok: true });
+    expect(await readdir(dir)).toEqual(["CREDIT_NOTE_VOIDED-2026-12-20.csv"]);
+    const lines = (await readFile(join(dir, "CREDIT_NOTE_VOIDED-2026-12-20.csv"), "utf8")).trim().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(`${voided.id},CREDIT_NOTE_VOID,`);
+  });
+
+  it("the credit note file of the same day is unchanged by a void", async () => {
+    const { approved, voided } = await voidedNote();
+    const connector = createCsvConnector({ dir, now: day });
+    await connector.deliver(asEvent(approved));
+    const file = join(dir, "CREDIT_NOTE_APPROVED-2026-12-20.csv");
+    const before = await readFile(file, "utf8");
+    expect(await connector.deliver(asEvent(voided))).toMatchObject({ ok: true });
+    expect(await readFile(file, "utf8")).toBe(before);
+    expect(before).not.toContain("CREDIT_NOTE_VOID");
+  });
+
+  it("the webhook and the CSV connector both handle the void event", async () => {
+    const fetchMock = vi.fn(async () => new Response("ok", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("INTEGRATION_WEBHOOK_URL", "https://example.test/hook");
+    vi.stubEnv("INTEGRATION_CSV_DIR", dir);
+    const { voided } = await voidedNote();
+    registerConfiguredConnectors();
+    await dispatchPendingEvents();
+    expect(fetchMock.mock.calls.some((c) => JSON.stringify(c).includes(voided.id))).toBe(true);
+    expect((await readdir(dir)).some((f) => f.startsWith("CREDIT_NOTE_VOIDED-"))).toBe(true);
   });
 });
 
