@@ -148,3 +148,39 @@ describe("invoiceActions with the new rules", () => {
     expect(invoiceActions(noOrder(), { id: "u-fi", role: "FINANCE" })).toEqual({ canMatch: false, canApprove: false, canReject: false, approveBlockedBy: null });
   });
 });
+
+describe("invoiceActions with the second person on an order invoice or a credit note", () => {
+  const shapes = [
+    { kind: "INVOICE", hasOrder: true },
+    { kind: "CREDIT_NOTE", hasOrder: true },
+    { kind: "CREDIT_NOTE", hasOrder: false },
+  ] as const;
+  const rows = shapes.flatMap((shape) =>
+    (["FINANCE", "ADMIN", "MANAGER"] as const).flatMap((role) =>
+      (["u-enter", "u-other"] as const).map((viewerId) => ({ shape, role, viewerId })),
+    ),
+  );
+
+  it.each(rows)("$shape.kind order=$shape.hasOrder $role viewer=$viewerId", ({ shape, role, viewerId }) => {
+    const facts: InvoiceFacts = { ...shape, status: "MATCHED", enteredById: "u-enter", approvedById: null, steps: [] };
+    const actions = invoiceActions(facts, { id: viewerId, role });
+    const finance = role === "FINANCE" || role === "ADMIN";
+    const entered = viewerId === "u-enter";
+    expect(actions.canApprove).toBe(finance && !entered);
+    expect(actions.approveBlockedBy).toBe(finance && entered ? "ENTERED_BY_ACTOR" : null);
+  });
+
+  it("invoiceActions blocks the person who entered an order invoice or a credit note", () => {
+    for (const shape of shapes) {
+      const facts: InvoiceFacts = { ...shape, status: "MATCHED", enteredById: "u-fi", approvedById: null, steps: [] };
+      expect(invoiceActions(facts, { id: "u-fi", role: "FINANCE" })).toEqual({ canMatch: false, canApprove: false, canReject: true, approveBlockedBy: "ENTERED_BY_ACTOR" });
+      expect(invoiceActions(facts, { id: "u-ad", role: "ADMIN" })).toMatchObject({ canApprove: true, approveBlockedBy: null });
+    }
+  });
+
+  it("an unknown creator does not block, and the block only shows while MATCHED", () => {
+    const facts: InvoiceFacts = { kind: "INVOICE", hasOrder: true, status: "MATCHED", enteredById: null, approvedById: null, steps: [] };
+    expect(invoiceActions(facts, { id: "u-fi", role: "FINANCE" })).toMatchObject({ canApprove: true, approveBlockedBy: null });
+    expect(invoiceActions({ ...facts, enteredById: "u-fi", status: "PENDING" }, { id: "u-fi", role: "FINANCE" })).toMatchObject({ canApprove: false, approveBlockedBy: null });
+  });
+});
