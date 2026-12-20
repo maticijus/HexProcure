@@ -14,17 +14,17 @@ export default async function ApprovalsPage() {
   if (!user) return null;
   const rows = (
     await db.execute(sql`
-      SELECT a.id, a.approver_role, r.id AS req_id, r.currency, s.name AS supplier,
+      SELECT a.id, a.approver_role, r.id AS req_id, r.requester_id, r.currency, s.name AS supplier,
              COALESCE(SUM(rl.quantity * rl.unit_price_minor),0) AS total_minor
       FROM approvals a
       JOIN requisitions r ON r.id = a.requisition_id
       LEFT JOIN suppliers s ON s.id = r.supplier_id
       LEFT JOIN requisition_lines rl ON rl.requisition_id = r.id
-      WHERE a.decision IS NULL AND a.superseded_at IS NULL
+      WHERE a.decision IS NULL AND a.superseded_at IS NULL AND r.status = 'SUBMITTED'
         AND (a.approver_role = ${user.role} OR ${user.role} = 'ADMIN')
-      GROUP BY a.id, r.id, s.name ORDER BY r.created_at
+      GROUP BY a.id, r.id, r.requester_id, s.name ORDER BY r.created_at
     `)
-  ).rows as { id: string; approver_role: string; req_id: string; currency: string; supplier: string; total_minor: string }[];
+  ).rows as { id: string; approver_role: string; req_id: string; requester_id: string; currency: string; supplier: string; total_minor: string }[];
 
   const ids = rows.map((r) => r.req_id);
   const [agentPrices, submitters, summaries] = await Promise.all([agentPriceLabels(ids), agentSubmitters(ids), requisitionSummaries(ids)]);
@@ -58,7 +58,7 @@ export default async function ApprovalsPage() {
                 </td>
                 <td className="px-5 py-3 font-medium">{r.supplier ?? "-"}</td>
                 <td className="px-5 py-3">{formatMoney(Number(r.total_minor), r.currency)}</td>
-                <td className="px-5 py-3"><ApprovalActions approvalId={r.id} /></td>
+                <td className="px-5 py-3"><ApprovalActions approvalId={r.id} canApprove={r.requester_id !== user.id} /></td>
               </tr>
             ))}
             {rows.length === 0 && (

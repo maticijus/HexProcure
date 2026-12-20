@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { approvals, users } from "@/lib/db/schema";
+import { approvals, requisitions, users } from "@/lib/db/schema";
 import { seedOrg, createRequisitionWithLine, truncateAll } from "@/lib/testing/seed";
 import { apiRequest, bearerRequest, idParams, sessionCookie } from "@/lib/testing/api";
 import { legacyToken } from "@/lib/testing/tokens";
@@ -17,6 +17,12 @@ beforeEach(async () => {
 afterAll(async () => {
   await pool.end();
 });
+
+async function cookieOf(userId: string) {
+  const { startSession } = await import("@/lib/services/sessions");
+  const { SESSION_COOKIE } = await import("@/lib/auth");
+  return `${SESSION_COOKIE}=${await startSession(userId)}`;
+}
 
 async function setup() {
   const s = await seedOrg();
@@ -76,16 +82,29 @@ describe("requisition lifecycle routes", () => {
     expect(all.every((a) => a.supersededAt !== null)).toBe(true);
   });
 
-  it("a replayed Idempotency-Key on submit returns the first answer and starts no new round", async () => {
+  it("a PATCH without clientReference keeps the stored reference", async () => {
+    const { s, r, body } = await setup();
+    const cookie = await cookieOf(s.manager.id);
+    expect((await PATCH(apiRequest(cookie, "PATCH", body({ clientReference: "PO-REF-1" })), idParams(r.id))).status).toBe(200);
+    expect((await PATCH(apiRequest(cookie, "PATCH", body()), idParams(r.id))).status).toBe(200);
+    const [row] = await db.select().from(requisitions).where(eq(requisitions.id, r.id));
+    expect(row.clientReference).toBe("PO-REF-1");
+  });
+
+  it("a replay after a withdraw starts no second round", async () => {
     const { s, r } = await setup();
     const { plaintext } = await createApiToken({ name: "bot", userId: s.manager.id, kind: "agent", agentLabel: "Bot", scopes: ["requisitions:write"] });
-    const send = () => submit(bearerRequest(plaintext, "POST", undefined, "http://x/api/v1/requisitions/x/submit", { "idempotency-key": "k-1" }), idParams(r.id));
+    const send = () => submit(bearerRequest(plaintext, "POST", undefined, "http://x/api/v1/requisitions/x/submit", { "idempotency-key": "k-2" }), idParams(r.id));
     const first = await send();
     expect(first.status).toBe(200);
+    const cookie = await cookieOf(s.manager.id);
+    expect((await withdraw(apiRequest(cookie, "POST", {}), idParams(r.id))).status).toBe(200);
     const second = await send();
     expect(second.status).toBe(200);
     expect(second.headers.get("idempotent-replay")).toBe("true");
     expect(await second.json()).toEqual(await first.json());
-    expect((await db.select().from(approvals).where(eq(approvals.requisitionId, r.id))).length).toBe(1);
+    const rounds = await db.select().from(approvals).where(eq(approvals.requisitionId, r.id));
+    expect(rounds.length).toBe(1);
+    expect(rounds.every((a) => a.supersededAt !== null)).toBe(true);
   });
 });

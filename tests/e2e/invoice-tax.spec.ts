@@ -24,7 +24,10 @@ test("fiona enters two tax rates and reads net, tax and gross on the invoice", a
   const requisitionId = (await create.json()).id as string;
   expect((await apiPost(max, `/api/v1/requisitions/${requisitionId}/submit`)).ok()).toBe(true);
   const approval = (await dbQuery<{ id: string }>("SELECT id FROM approvals WHERE requisition_id = $1", [requisitionId])).rows[0];
-  expect((await apiPost(max, `/api/v1/approvals/${approval.id}/decide`, { decision: "approve" })).ok()).toBe(true);
+  const admin = await browser.newPage();
+  await login(admin, "admin@hexprocure.dev");
+  expect((await apiPost(admin, `/api/v1/approvals/${approval.id}/decide`, { decision: "approve" })).ok()).toBe(true);
+  await admin.close();
   const order = await apiPost(max, `/api/v1/requisitions/${requisitionId}/order`);
   expect(order.ok()).toBe(true);
   const poId = (await order.json()).purchaseOrderId as string;

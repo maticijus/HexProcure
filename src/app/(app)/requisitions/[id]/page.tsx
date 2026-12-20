@@ -128,6 +128,7 @@ export default async function RequisitionDetailPage({ params }: { params: Promis
         canEdit={mayEdit(status, who)}
         canCancel={mayCancel(status, who, poId !== null)}
         pendingApprovalId={pending?.id ?? null}
+        ownRequest={user.id === header.requester_id}
         canOrder={header.status === "APPROVED" && ["MANAGER", "FINANCE", "ADMIN"].includes(user.role)}
         poId={poId}
       />

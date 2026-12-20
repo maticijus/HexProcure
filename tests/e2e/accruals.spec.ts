@@ -31,7 +31,10 @@ test("order 4, receive 3, invoice 1: received-not-invoiced and open commitment m
   const requisitionId = (await created.json()).id as string;
   expect((await apiPost(max, `/api/v1/requisitions/${requisitionId}/submit`)).ok()).toBeTruthy();
   const approval = (await dbQuery<{ id: string }>("SELECT id FROM approvals WHERE requisition_id = $1", [requisitionId])).rows[0];
-  expect((await apiPost(max, `/api/v1/approvals/${approval.id}/decide`, { decision: "approve" })).ok()).toBeTruthy();
+  const admin = await browser.newPage();
+  await login(admin, "admin@hexprocure.dev");
+  expect((await apiPost(admin, `/api/v1/approvals/${approval.id}/decide`, { decision: "approve" })).ok()).toBeTruthy();
+  await admin.close();
   const order = await apiPost(max, `/api/v1/requisitions/${requisitionId}/order`);
   expect(order.status()).toBe(201);
   const { purchaseOrderId } = await order.json();
