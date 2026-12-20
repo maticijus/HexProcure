@@ -6,7 +6,7 @@ import { createRequisitionWithLine, seedOrg, truncateAll } from "@/lib/testing/s
 import { addReceipt, approveInvoice, createInvoice, createPurchaseOrder, decideApproval, matchInvoiceById, submitRequisition } from "@/lib/services/p2p";
 import { getInvoice } from "@/lib/services/reads";
 import { applyRuleTemplate, editRule, getActiveRuleSet } from "./invoice-rule-sets";
-import { assertNotBlocked, ruleCheckFor } from "./invoice-rules-check";
+import { assertNotBlocked, ruleCheckFor, ruleCheckForInvoiceId } from "./invoice-rules-check";
 
 beforeEach(truncateAll);
 afterAll(() => pool.end());
@@ -39,7 +39,7 @@ async function orderInvoice() {
   return { s, invoice, poLineId: poLine.id };
 }
 
-async function noOrderInvoice() {
+async function noOrderInvoice(quantity = 3, extraLines: { description: string; taxRateBps: number | null }[] = []) {
   const s = await seedOrg();
   const invoice = await createInvoice(
     {
@@ -47,7 +47,10 @@ async function noOrderInvoice() {
       number: "NP-1",
       currency: "EUR",
       issueDate: `${s.yearMonth}-15`,
-      lines: [{ description: "Consulting", quantity: 3, unitPriceMinor: 10_000, costCenterId: s.cc.id, taxRateBps: 1900 }],
+      lines: [
+        { description: "Consulting", quantity, unitPriceMinor: 10_000, costCenterId: s.cc.id, taxRateBps: 1900 },
+        ...extraLines.map((l) => ({ ...l, quantity: 1, unitPriceMinor: 1, costCenterId: s.cc.id })),
+      ],
     },
     s.finance.id,
   );
@@ -96,7 +99,7 @@ describe("the rule check in the flow", () => {
     await setLevel(a.id, "uk.due_date", "BLOCK");
     expect(await code(approveInvoice(invoice.id, s.finance.id))).toBe("INVALID_STATE:true");
     expect((await db.select().from(invoices).where(eq(invoices.id, invoice.id)))[0].status).toBe("MATCHED");
-    await approveInvoice(invoice.id, s.finance.id).catch((e) => expect(e.details).toMatchObject({ rule: "INVOICE_RULE_BLOCK", ruleKeys: ["uk.due_date"] }));
+    await expect(approveInvoice(invoice.id, s.finance.id)).rejects.toMatchObject({ details: { rule: "INVOICE_RULE_BLOCK", ruleKeys: ["uk.due_date"] } });
   });
 
   it("the approval goes through after the due date is filled", async () => {
@@ -120,7 +123,7 @@ describe("the rule check in the flow", () => {
 
   it("a BLOCK rule stops the first and the last step of an invoice without an order", async () => {
     const a = await admin();
-    const { invoice } = await noOrderInvoice();
+    const { invoice } = await noOrderInvoice(5);
     await applyRuleTemplate("uk", { replace: false }, a.id);
     let steps = 0;
     for (let i = 0; i < 6; i++) {
@@ -131,8 +134,26 @@ describe("the rule check in the flow", () => {
       steps += 1;
       if ((await approveInvoice(invoice.id, who.id)).status === "APPROVED") break;
     }
-    expect(steps).toBeGreaterThanOrEqual(1);
+    expect(steps).toBe(2);
     expect((await db.select().from(invoices).where(eq(invoices.id, invoice.id)))[0].status).toBe("APPROVED");
+  });
+
+  it("with no active rule set the id helper runs one query and no more", async () => {
+    let selects = 0;
+    const fake = { select: () => { selects += 1; return { from: () => ({ where: async () => [] }) }; } };
+    expect(await ruleCheckForInvoiceId(fake as never, "x")).toBeNull();
+    expect(selects).toBe(1);
+  });
+
+  it("the line numbers of the id helper equal those of the invoice read", async () => {
+    const a = await admin();
+    const { invoice } = await noOrderInvoice(3, [{ description: "Aardvark", taxRateBps: null }]);
+    await applyRuleTemplate("uk", { replace: false }, a.id);
+    const page = (await getInvoice(invoice.id)).ruleCheck!;
+    const mine = (await ruleCheckForInvoiceId(db, invoice.id))!;
+    const lines = (rc: typeof page) => rc.results.find((r) => r.key === "uk.line_quantity_rate")?.lines;
+    expect(lines(page)).toEqual([1]);
+    expect(lines(mine)).toEqual(lines(page));
   });
 
   it("a credit note is not checked", async () => {

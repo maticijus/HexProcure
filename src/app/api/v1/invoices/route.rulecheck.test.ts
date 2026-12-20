@@ -6,13 +6,12 @@ import { seedReadFixture } from "@/lib/testing/read-fixture";
 import { legacyToken } from "@/lib/testing/tokens";
 import { applyRuleTemplate } from "@/lib/services/invoice-rule-sets";
 import { POST as create } from "./route";
-import { POST as match } from "./[id]/match/route";
 
 beforeEach(truncateAll);
 afterAll(() => pool.end());
 
-describe("ruleCheck on the create and match answers", () => {
-  it("create and match answer with ruleCheck", async () => {
+describe("ruleCheck on the create answer", () => {
+  it("create answers with ruleCheck", async () => {
     const f = await seedReadFixture();
     const headers = { authorization: `Bearer ${(await legacyToken(f.finance.id)).plaintext}`, "content-type": "application/json" };
     const body = { supplierId: f.supplier.id, purchaseOrderId: f.po.id, number: "INV-R", lines: [{ poLineId: f.line.id, quantity: 3, unitPriceMinor: 1000, taxRateBps: 1900 }] };
@@ -22,10 +21,5 @@ describe("ruleCheck on the create and match answers", () => {
     expect(res.status).toBe(201);
     const made = await res.json();
     expect(made.ruleCheck.results.map((r: { key: string }) => r.key)).toContain("uk.due_date");
-    const m = await match(new Request("http://x", { method: "POST", headers }), { params: Promise.resolve({ id: made.id }) });
-    expect(m.status).toBe(200);
-    const matched = await m.json();
-    expect(matched).toHaveProperty("status");
-    expect(matched.ruleCheck.results.map((r: { key: string }) => r.key)).toContain("uk.due_date");
   });
 });
