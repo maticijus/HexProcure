@@ -286,8 +286,16 @@ export const invoiceLines = pgTable(
     amountMinor: integer("amount_minor"),
     /** Tax rate in basis points (1900 is 19 percent). null: unknown, which is not 0. */
     taxRateBps: integer("tax_rate_bps"),
+    /** EN 16931 VAT category code of the line; null: not stated. */
+    taxCategory: text("tax_category"),
   },
-  (t) => [check("invoice_lines_tax_rate_bps_check", sql`${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000`)],
+  (t) => [
+    check("invoice_lines_tax_rate_bps_check", sql`${t.taxRateBps} >= 0 AND ${t.taxRateBps} <= 10000`),
+    check(
+      "invoice_lines_tax_category_check",
+      sql`${t.taxCategory} IS NULL OR ${t.taxCategory} IN ('S', 'Z', 'E', 'AE', 'K', 'G', 'O', 'L', 'M', 'B')`,
+    ),
+  ],
 );
 
 /** Approval steps of an invoice without a purchase order; an order invoice is approved in one step. */
@@ -444,6 +452,8 @@ export const attachments = pgTable("attachments", {
   sizeBytes: integer("size_bytes").notNull(),
   storageKey: text("storage_key").notNull(),
   uploadedByUserId: uuid("uploaded_by_user_id").references(() => users.id),
+  /** Result of the e-invoice rule check of this file; null: not checked. */
+  einvoiceCheck: jsonb("einvoice_check").$type<Record<string, unknown>>(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
