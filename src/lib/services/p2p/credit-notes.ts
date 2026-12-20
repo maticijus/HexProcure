@@ -6,6 +6,7 @@ import { voidCapacityProblems, voidRefusal, type VoidCapacityLine } from "@/doma
 import { guard as budgetGuard } from "@/domain/budget";
 import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
 import { type PaymentTerms } from "@/domain/dates";
+import { assertFinanceOrAdmin } from "./invoice-payment";
 import { assertSession, audit, DomainError, loadConsumed, loadNetLines, returnBudget, type Tx } from "./shared";
 import {
   approvedTotals,
@@ -133,7 +134,7 @@ export async function matchCreditNote(tx: Tx, creditNoteId: string, actorUserId:
 export async function approveCreditNote(tx: Tx, note: Invoice, actorUserId: string) {
   const [credited] = await tx.select().from(invoices).where(eq(invoices.id, note.creditedInvoiceId!)).for("update");
   if (credited.paymentStatus === "SCHEDULED") {
-    throw new DomainError("INVALID_STATE", "The credited invoice is in a payment file; cancel the file or record the payment first");
+    throw new DomainError("INVALID_STATE", "The credited invoice is in a payment file; cancel the file, release the invoice from a file marked as sent, or record the payment first");
   }
   await claimMatched(tx, note.id, actorUserId);
   if (!credited.purchaseOrderId) await returnBudget(tx, note, credited.id);
@@ -185,7 +186,6 @@ async function assertBudgetTakesBack(tx: Tx, note: Invoice, credited: Invoice) {
       amountMinor: budgetReservations.amountMinor,
       costCenterId: budgets.costCenterId,
       yearMonth: budgets.yearMonth,
-      currency: budgets.currency,
     })
     .from(budgetReservations)
     .innerJoin(budgets, eq(budgetReservations.budgetId, budgets.id))
@@ -193,16 +193,16 @@ async function assertBudgetTakesBack(tx: Tx, note: Invoice, credited: Invoice) {
     .orderBy(budgets.costCenterId);
   for (const r of own) {
     const [{ name }] = await tx.select({ name: costCenters.name }).from(costCenters).where(eq(costCenters.id, r.costCenterId));
-    if (r.currency !== credited.currency) {
-      throw new DomainError("INVALID_STATE", `The budget for ${name} is in ${r.currency}, the invoice is in ${credited.currency}`);
-    }
     await tx.execute(sql`SELECT id FROM budgets WHERE id = ${r.budgetId} FOR UPDATE`);
+    const [{ budgetedMinor, currency }] = await tx.select({ budgetedMinor: budgets.budgetedMinor, currency: budgets.currency }).from(budgets).where(eq(budgets.id, r.budgetId));
+    if (currency !== credited.currency) {
+      throw new DomainError("INVALID_STATE", `The budget for ${name} is in ${currency}, the invoice is in ${credited.currency}`);
+    }
     const reservations = await tx.select().from(budgetReservations).where(eq(budgetReservations.budgetId, r.budgetId));
-    const [{ budgetedMinor }] = await tx.select({ budgetedMinor: budgets.budgetedMinor }).from(budgets).where(eq(budgets.id, r.budgetId));
     const state = {
-      entries: new Map([[`${r.costCenterId}::${r.yearMonth}`, { budgetedMinor, currency: r.currency, reservations: new Map(reservations.map((x) => [x.id, x.amountMinor])) }]]),
+      entries: new Map([[`${r.costCenterId}::${r.yearMonth}`, { budgetedMinor, currency, reservations: new Map(reservations.map((x) => [x.id, x.amountMinor])) }]]),
     };
-    const result = budgetGuard(state, r.costCenterId, r.yearMonth, Money.of(-r.amountMinor, r.currency));
+    const result = budgetGuard(state, r.costCenterId, r.yearMonth, Money.of(-r.amountMinor, currency));
     if (result.status === "exceeded") {
       throw new DomainError("BUDGET_EXCEEDED", `Budget exceeded for ${name}: available ${result.availableMinor}`, {
         availableMinor: result.availableMinor,
@@ -218,6 +218,7 @@ export async function voidCreditNote(noteId: string, input: { reason?: unknown }
   assertSession(VOID_SESSION_ONLY);
   const reason = voidReason(input);
   return db.transaction(async (tx) => {
+    await assertFinanceOrAdmin(tx, actorUserId);
     const [note] = await tx.select().from(invoices).where(eq(invoices.id, noteId)).for("update");
     if (!note) throw new DomainError("NOT_FOUND", "Credit note not found");
     const [actor] = await tx.select({ role: users.role }).from(users).where(eq(users.id, actorUserId));

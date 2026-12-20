@@ -43,6 +43,8 @@ function rowsFor(event: IntegrationEvent): Row[] {
       return invoiceRows(event.payload);
     case "CREDIT_NOTE_APPROVED":
       return creditNoteRows(event.payload);
+    case "CREDIT_NOTE_VOIDED":
+      return [{ ...creditNoteRows(event.payload)[0], record_type: "CREDIT_NOTE_VOID" }];
     default:
       throw new Error(`Unsupported event type for CSV export: ${event.type}`);
   }
@@ -87,7 +89,7 @@ function invoiceRows(p: Record<string, unknown>): Row[] {
   ];
 }
 
-/** Amounts stay positive: the record type says it is a credit. */
+/** Amounts stay positive: the record type says it is a credit (and a void row says it is taken back). */
 function creditNoteRows(p: Record<string, unknown>): Row[] {
   const [row] = invoiceRows({ ...p, invoiceId: p.creditNoteId, invoiceNumber: p.creditNoteNumber });
   return [{ ...row, record_type: "CREDIT_NOTE_HEADER", credited_invoice: p.creditedInvoiceNumber as string }];
@@ -120,7 +122,7 @@ export interface CsvConnectorOptions {
 export function createCsvConnector({ dir, now = () => new Date() }: CsvConnectorOptions): Connector {
   return {
     name: "csv",
-    handles: ["PO_CREATED", "INVOICE_APPROVED", "CREDIT_NOTE_APPROVED"],
+    handles: ["PO_CREATED", "INVOICE_APPROVED", "CREDIT_NOTE_APPROVED", "CREDIT_NOTE_VOIDED"],
     async deliver(event) {
       try {
         const rows = eventToCsvRows(event);
