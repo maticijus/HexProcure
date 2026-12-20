@@ -1,5 +1,5 @@
 import { MAX_EINVOICE_BYTES } from "@/domain/einvoice";
-import { MAX_PDF_BYTES } from "@/domain/einvoice-pdf";
+import { MAX_PDF_BYTES, PDF_REFUSALS } from "@/domain/einvoice-pdf";
 import { t } from "@/lib/i18n";
 
 export const MAX_INVOICE_FILE_BYTES = 10 * 1024 * 1024;
@@ -43,11 +43,14 @@ export function einvoiceFileProblem(file: { size: number; type: string; name: st
   const xml = file.type === "application/xml" || file.type === "text/xml" || name.endsWith(".xml");
   if (!pdf && !xml) return { code: "INVALID_FILE_TYPE", message: "The file must be an XML or PDF e-invoice" };
   if (file.size > einvoiceMaxBytes(pdf ? "PDF" : "XML")) {
-    return { code: "FILE_TOO_LARGE", message: pdf ? "The PDF is larger than 10 MiB." : "The file is larger than 5 MiB." };
+    return { code: "FILE_TOO_LARGE", message: pdf ? PDF_REFUSALS.PDF_TOO_LARGE : "The file is larger than 5 MiB." };
   }
   return null;
 }
 
 export function einvoiceFileProblemText(problem: InvoiceFileProblem): string {
-  return t(problem.code === "INVALID_FILE_TYPE" ? "invoices.einvoice_file_type_any" : "invoices.einvoice_file_size_any");
+  if (problem.code === "INVALID_FILE_TYPE") return t("invoices.einvoice_file_type_any");
+  // A PDF over its cap gets the PDF sentence the route answers too.
+  if (problem.message === PDF_REFUSALS.PDF_TOO_LARGE) return t("invoices.einvoice_refusal_PDF_TOO_LARGE");
+  return t("invoices.einvoice_file_size_any");
 }
