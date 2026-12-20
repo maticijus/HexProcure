@@ -109,3 +109,53 @@ describe("whoami", () => {
     expect(out).toMatchObject({ kind: "agent", label: "Buyer Bot", autoApprove: { limitFormatted: "€100.00", remainingTodayFormatted: "€90.00" } });
   });
 });
+
+describe("status filters and hints", () => {
+  it("list_invoices sends status REJECTED to the API", async () => {
+    const { client, calls } = await connectTo({ "GET /invoices": { invoices: [] } });
+    const res = await client.callTool({ name: "list_invoices", arguments: { status: "REJECTED" } });
+    expect(res.isError).toBeFalsy();
+    expect(calls[0].query).toMatchObject({ status: "REJECTED" });
+    const voided = await client.callTool({ name: "list_invoices", arguments: { status: "VOIDED" } });
+    expect(voided.isError).toBeFalsy();
+    expect(calls[1].query).toMatchObject({ status: "VOIDED" });
+  });
+
+  it("list_requisitions sends status CANCELLED to the API", async () => {
+    const { client, calls } = await connectTo({ "GET /requisitions": { requisitions: [] } });
+    const res = await client.callTool({ name: "list_requisitions", arguments: { status: "CANCELLED" } });
+    expect(res.isError).toBeFalsy();
+    expect(calls[0].query).toMatchObject({ status: "CANCELLED" });
+  });
+
+  it("get_request_status answers CANCELLED with its hint", async () => {
+    const { client } = await connectTo({ [`GET /requisitions/${REQ}/status`]: { status: "CANCELLED", nextAction: "CANCELLED" } });
+    const out = parsed(await client.callTool({ name: "get_request_status", arguments: { requisition_id: REQ } }));
+    expect(out.next_action).toBe("CANCELLED");
+    expect(out.next_action_hint).toMatch(/cancelled.*final/i);
+    expect(out.next_action_hint).toMatch(/tell the human/i);
+  });
+
+  it("the REJECTED hint does not forbid a resubmit", async () => {
+    const { client } = await connectTo({ [`GET /requisitions/${REQ}/status`]: { status: "REJECTED", nextAction: "REJECTED" } });
+    const out = parsed(await client.callTool({ name: "get_request_status", arguments: { requisition_id: REQ } }));
+    const hint = String(out.next_action_hint);
+    expect(hint).not.toMatch(/do not resubmit/i);
+    expect(hint).toMatch(/signed-in session/i);
+    expect(hint).toMatch(/DRAFT/);
+    expect(hint).toMatch(/cannot edit/i);
+  });
+
+  it("describes the closed statuses and the approval rounds in the read tools", async () => {
+    const { client } = await connectTo({});
+    const d = new Map((await client.listTools()).tools.map((t) => [t.name, t.description ?? ""]));
+    expect(d.get("get_request_status")).toMatch(/CANCELLED/);
+    expect(d.get("list_invoices")).toMatch(/credit notes/i);
+    expect(d.get("list_invoices")).toMatch(/REJECTED/);
+    expect(d.get("list_invoices")).not.toMatch(/for good/);
+    expect(d.get("get_invoice")).toMatch(/enteredBy/);
+    expect(d.get("get_invoice")).toMatch(/closeReason/);
+    expect(d.get("get_requisition")).toMatch(/supersededAt/);
+    expect(d.get("list_requisitions")).toMatch(/CANCELLED/);
+  });
+});
