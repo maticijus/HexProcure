@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { validateEn16931 } from "@/domain/en16931/evaluate";
+import { evaluateRules, validateEn16931 } from "@/domain/en16931/evaluate";
 import { EN16931_RULES } from "@/domain/en16931/rules";
+import { VAT_RULES } from "@/domain/en16931/rules/vat";
 import { loadOfficialCases, loadOfficialDocuments } from "@/lib/einvoice/en16931-official.test-support";
 import { readEInvoiceXml } from "@/lib/einvoice/xml-tree";
 
@@ -89,5 +90,22 @@ describe("EN 16931 VAT category rules on a large document", () => {
     expect(ms).toBeLessThan(2000);
     // each breakdown matches its own line, so BR-S-08 holds for every rate; BR-S-09 reports the zero tax amounts
     expect(result.failed.map((f) => f.id)).not.toContain("BR-S-08");
+  });
+
+  it("checks one line with 2,000 tax categories of distinct code and rate in under 1 second", () => {
+    // S1 HIGH 1: the sums once grew as codes times rates of one item (1,400 categories exhausted a 512 MiB heap).
+    const codes = ["S", "Z", "E", "AE", "K", "G", "O", "L", "M"];
+    const cat = (i: number) =>
+      `<cac:ClassifiedTaxCategory><cbc:ID>${codes[i] ?? `X${i}`}</cbc:ID><cbc:Percent>${i + 1}.25</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory>`;
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?><ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">` +
+      `<cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:LineExtensionAmount currencyID="EUR">10.00</cbc:LineExtensionAmount><cac:Item>${Array.from({ length: 2000 }, (_, i) => cat(i)).join("")}</cac:Item></cac:InvoiceLine></ubl:Invoice>`;
+    const doc = readEInvoiceXml(new TextEncoder().encode(xml));
+    const heap = process.memoryUsage().heapUsed;
+    const start = performance.now();
+    evaluateRules(doc, VAT_RULES);
+    expect(performance.now() - start).toBeLessThan(1000);
+    // the sums stay cached with the document, so quadratic buckets show as about 1 GiB here; linear ones as a few MiB
+    expect(process.memoryUsage().heapUsed - heap).toBeLessThan(128 * 1024 * 1024);
   });
 });
