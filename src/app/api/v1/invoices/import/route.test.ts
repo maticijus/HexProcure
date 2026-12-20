@@ -80,6 +80,8 @@ describe("POST /api/v1/invoices/import", () => {
     const res = await POST(request);
     expect(res.status).toBe(413);
     expect(request.bodyUsed).toBe(false);
+    // Only a PDF may be that large, so the answer names the PDF cap, not the XML one.
+    expect(await res.json()).toMatchObject({ error: { message: PDF_REFUSALS.PDF_TOO_LARGE } });
   });
 
   it("a body over the cap of its container answers 413 with a true Content-Length", async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_EINVOICE_BYTES } from "@/domain/einvoice";
-import { MAX_PDF_BYTES } from "@/domain/einvoice-pdf";
-import { einvoiceContainer, einvoiceFileProblem, einvoiceMaxBytes } from "./invoice-upload";
+import { MAX_PDF_BYTES, PDF_REFUSALS } from "@/domain/einvoice-pdf";
+import { einvoiceContainer, einvoiceFileProblem, einvoiceFileProblemText, einvoiceMaxBytes } from "./invoice-upload";
 
 const file = (name: string, type: string, size = 100) => ({ name, type, size });
 
@@ -29,6 +29,11 @@ describe("einvoiceFileProblem", () => {
     expect(einvoiceFileProblem(file("a.pdf", "", MAX_PDF_BYTES))).toBeNull();
     expect(einvoiceFileProblem(file("a.pdf", "", MAX_PDF_BYTES + 1))?.code).toBe("FILE_TOO_LARGE");
     expect(einvoiceFileProblem(file("a.pdf", "", MAX_EINVOICE_BYTES + 1))).toBeNull();
+  });
+
+  it("shows the PDF sentence of the catalog for a PDF over its cap", () => {
+    const problem = einvoiceFileProblem(file("a.pdf", "", MAX_PDF_BYTES + 1));
+    expect(problem && einvoiceFileProblemText(problem)).toBe(PDF_REFUSALS.PDF_TOO_LARGE);
   });
 });
 
