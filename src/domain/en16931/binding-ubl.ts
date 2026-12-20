@@ -162,6 +162,8 @@ function ubl(root: "Invoice" | "CreditNote"): BindingRow[] {
     f("CODE", "TAX-CATEGORY", "cbc:ID"),
     f("RATE", "TAX-CATEGORY", "cbc:Percent"),
     f("SCHEME", "TAX-CATEGORY", "cac:TaxScheme/cbc:ID"),
+    f("EXEMPTION-REASON", "TAX-CATEGORY", "cbc:TaxExemptionReason"),
+    f("EXEMPTION-REASON-CODE", "TAX-CATEGORY", "cbc:TaxExemptionReasonCode"),
     // Every TaxTotal with its own amount and its subtotal amounts, whatever the currency (BR-CO-14).
     f("TAX-TOTAL", "ROOT", "cac:TaxTotal"),
     f("AMOUNT", "TAX-TOTAL", "cbc:TaxAmount"),

@@ -179,4 +179,6 @@ export const CII_TABLE: BindingRow[] = [
   f("CODE", "TAX-CATEGORY", "ram:CategoryCode"),
   f("RATE", "TAX-CATEGORY", "ram:RateApplicablePercent"),
   f("SCHEME", "TAX-CATEGORY", "ram:TypeCode"),
+  f("EXEMPTION-REASON", "TAX-CATEGORY", "ram:ExemptionReason"),
+  f("EXEMPTION-REASON-CODE", "TAX-CATEGORY", "ram:ExemptionReasonCode"),
 ];

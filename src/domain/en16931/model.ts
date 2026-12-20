@@ -23,7 +23,8 @@ export interface Val {
 }
 
 /** A group of the model. Keys are such as "BT-131" and "BG-25", plus the helper keys of the syntax: the group
- *  "TAX-CATEGORY" (every tax category, of any scheme or type code, with the fields "CODE", "RATE" and "SCHEME") and, in
+ *  "TAX-CATEGORY" (every tax category, of any scheme or type code, with the fields "CODE", "RATE", "SCHEME",
+ *  "EXEMPTION-REASON" and "EXEMPTION-REASON-CODE") and, in
  *  UBL, "TAX-TOTAL" (every TaxTotal, with "AMOUNT" and the groups "TAX-SUBTOTAL" with "AMOUNT"). `line` is the 1-based
  *  number of the invoice line (BG-25) that holds the group, or the group itself; it is absent outside a line. */
 export interface Group {
