@@ -1,12 +1,14 @@
 import { test, expect } from "@playwright/test";
 import { login, dbQuery } from "./helpers";
+import { MAX_PDF_BYTES } from "../../src/domain/einvoice-pdf";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const NUMBER = `EPDF-${Date.now()}`;
 
-/** A small PDF with one attached file and a classic cross-reference table. The content is ASCII, so a string offset is a byte offset. */
-function pdfWith(name: string, content: string): Buffer {
+/** A small PDF with one attached file and a classic cross-reference table. The content is ASCII, so a string offset is a byte offset.
+ * `pad` is a run of comment lines put after the header, used to reach an exact size. */
+function pdfWith(name: string, content: string, pad = ""): Buffer {
   const bodies: [number, string][] = [
     [1, "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> >>"],
     [2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"],
@@ -15,7 +17,7 @@ function pdfWith(name: string, content: string): Buffer {
     [10, `<< /Type /EmbeddedFile /Length ${content.length} >>\nstream\n${content}\nendstream`],
     [11, "<< /Type /Filespec /F (" + name + ") /UF (" + name + ") /EF << /F 10 0 R /UF 10 0 R >> >>"],
   ];
-  let out = "%PDF-1.7\n";
+  let out = "%PDF-1.7\n" + pad;
   const offsets = new Map<number, number>();
   for (const [num, body] of bodies) {
     offsets.set(num, out.length);
@@ -28,6 +30,51 @@ function pdfWith(name: string, content: string): Buffer {
   out += `trailer\n<< /Size 12 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, "latin1");
 }
+
+/** Comment lines of exactly `length` bytes. */
+function commentLines(length: number): string {
+  const line = "%" + "0".repeat(1022) + "\n";
+  const rest = length % line.length;
+  return line.repeat(Math.floor(length / line.length)) + (rest === 0 ? "" : rest === 1 ? "\n" : "%" + "0".repeat(rest - 2) + "\n");
+}
+
+/** A PDF of exactly `size` bytes with a real invoice attached. The padding changes the digits of startxref, so it settles in a few rounds. */
+function pdfOfSize(size: number): Buffer {
+  const xml = readFileSync(path.join(__dirname, "../../src/lib/einvoice/__fixtures__/cii-invoice.xml"), "ascii");
+  let pad = 0;
+  for (let round = 0; round < 5; round++) {
+    const pdf = pdfWith("factur-x.xml", xml, commentLines(pad));
+    if (pdf.length === size) return pdf;
+    pad += size - pdf.length;
+  }
+  throw new Error(`no PDF of ${size} bytes`);
+}
+
+async function importPdf(page: import("@playwright/test").Page, pdf: Buffer) {
+  const res = await page.request.post("/api/v1/invoices/import", {
+    headers: { origin: new URL(page.url()).origin },
+    multipart: { file: { name: "big.pdf", mimeType: "application/pdf", buffer: pdf } },
+  });
+  return { status: res.status(), body: await res.json() };
+}
+
+// The app runs a proxy on every route, and Next keeps only the first part of a body for it (proxyClientMaxBodySize).
+// A PDF at the cap must still reach the route whole.
+test("a PDF of exactly 10 MiB reaches the route: the draft or a PDF refusal, never a missing file field", async ({ page }) => {
+  await login(page, "fiona@hexprocure.dev");
+  const pdf = pdfOfSize(MAX_PDF_BYTES);
+  expect(pdf.length).toBe(10 * 1024 * 1024);
+  const { status, body } = await importPdf(page, pdf);
+  expect(body.error?.message).not.toBe("multipart field 'file' is required");
+  if (status === 200) expect(body.source).toEqual({ container: "PDF", attachmentName: "factur-x.xml" });
+  else expect({ status, rule: body.error?.details?.rule }).toEqual({ status: 400, rule: expect.stringMatching(/^PDF_/) });
+});
+
+test("a PDF of 10 MiB plus 1 byte answers 413 PDF_TOO_LARGE", async ({ page }) => {
+  await login(page, "fiona@hexprocure.dev");
+  const { status, body } = await importPdf(page, pdfOfSize(MAX_PDF_BYTES + 1));
+  expect({ status, message: body.error?.message }).toEqual({ status: 413, message: "The PDF is larger than 10 MiB." });
+});
 
 test("fiona imports a PDF with an XML invoice inside, sees the summary and the rule list, saves, and finds the PDF attached", async ({ page }) => {
   await login(page, "fiona@hexprocure.dev");
