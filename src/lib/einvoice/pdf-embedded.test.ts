@@ -30,6 +30,7 @@ import {
   writeObjects,
   XML_ATTACK_FILES,
   xmlFixture,
+  zlibStored,
   zlibZeros,
   type AttachSpec,
   type XrefEntry,
@@ -604,6 +605,50 @@ describe("hostile input", () => {
         if ("ok" in result) expect(result.ok.name).toBe("factur-x.xml");
       }
     }
+  });
+
+  describe("the time of a refusal cannot be stretched by a file that repeats work", () => {
+    const spec = one("factur-x.xml");
+    const base = () => {
+      const b = new PdfBuilder();
+      b.obj(1, catalogOf([spec], { af: false })).obj(2, PAGES).obj(3, PAGE);
+      return b;
+    };
+    const kids = (n: number) => Array.from({ length: n }, (_, i) => `${100 + i} 0 R`).join(" ");
+
+    it("255 name tree kids that are one object stream member with a 90,000 value array", () => {
+      const b = base();
+      b.obj(4, `<< /Kids [${kids(255)}] >>`);
+      const nums = Array.from({ length: 255 }, (_, i) => 100 + i);
+      const header = `${nums.map((n) => `${n} 0`).join(" ")} `;
+      const body = `<< /J [${"0 ".repeat(90_000)}] >>`;
+      b.obj(8, stream(`/Type /ObjStm /N 255 /First ${header.length} /Filter /FlateDecode`, zlibStored(latin1(header + body))));
+      const set: Record<number, XrefEntry> = { 8: { type: 1, f2: b.offsets.get(8)!, f3: 0 } };
+      for (const n of [1, 2, 3, 4]) set[n] = { type: 1, f2: b.offsets.get(n)!, f3: 0 };
+      nums.forEach((n, i) => (set[n] = { type: 2, f2: 8, f3: i }));
+      set[400] = { type: 1, f2: b.position, f3: 0 };
+      b.xrefStream(400, entries(401, set), "/Root 1 0 R");
+      expect(refusal(b.toBytes())).toBe("PDF_LIMIT");
+    });
+
+    it("a file near 10 MiB made of large name tree nodes", () => {
+      const b = base();
+      b.obj(4, `<< /Kids [${kids(255)}] >>`);
+      for (let i = 0; i < 255; i++) b.obj(100 + i, `<< /J [${"0 ".repeat(19_000)}] >>`);
+      b.classicXref([...b.offsets.keys()], "/Root 1 0 R", { free: [0] });
+      const bytes = b.toBytes();
+      expect(bytes.length).toBeGreaterThan(9 * MIB);
+      expect(bytes.length).toBeLessThan(MAX_PDF_BYTES);
+      expect(refusal(bytes)).toBe("PDF_LIMIT");
+    });
+
+    it("a classic table with a million empty subsections", () => {
+      const b = base();
+      b.obj(4, treeOf([spec]));
+      const at = b.position;
+      b.raw(`xref\n${"0 0\n".repeat(1_000_000)}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${at}\n%%EOF\n`);
+      expect(refusal(b.toBytes())).toBe("PDF_LIMIT");
+    });
   });
 
   it("reads the same bytes whatever the starting offset of a view", () => {
