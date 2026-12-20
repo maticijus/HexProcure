@@ -254,7 +254,8 @@ function checkTaxable(f: Family): Check {
       const sums = b ?? EMPTY;
       if (sums.line.bad || sums.charge.bad || sums.allow.bad) return true;
       const t = total(sums, syntax);
-      if ((syntax === "UBL") !== f.perRate) return cmp(basis, t) !== 0;
+      // CII BR-O-08 compares exactly (R1 MEDIUM-1); the other CII category sums keep their slack of 1.
+      if ((syntax === "UBL") !== f.perRate || (syntax === "CII" && f.id === "O")) return cmp(basis, t) !== 0;
       return !(cmp(sub(basis, ONE), t) < 0 && cmp(t, add(basis, ONE)) < 0);
     };
     return rows(x, f, syntax).filter(failing).map(() => ({}));
