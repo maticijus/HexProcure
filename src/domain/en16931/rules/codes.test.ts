@@ -47,10 +47,6 @@ const EXCEPTIONS = new Map<string, string>([
     "ubl-creditnote/BR-CL-18.xml#1 error",
     "cac:InvoiceLine under a CreditNote root (T2 ruling)",
   ],
-  [
-    "ubl-invoice/BR-CL-03.xml#0 success",
-    "the code XBB is an ISO 4217 code that the platform currency list (Intl) does not hold; no list of release 1.3.17 is used",
-  ],
 ]);
 
 describe("EN 16931 code rules, path B", () => {
@@ -129,8 +125,12 @@ describe("EN 16931 own cases, codes", () => {
 
   it("holds ten failing CII fragments with a passing twin each and nothing else", () => {
     expect(readdirSync(dir).sort()).toEqual(
-      pairs.flatMap(([n]) => [`${n}-fail.xml`, `${n}-pass.xml`]).sort(),
+      pairs.flatMap(([n]) => [`${n}-fail.xml`, `${n}-pass.xml`]).concat("BR-CL-03-xbb-pass.xml").sort(),
     );
+  });
+
+  it("BR-CL-03-xbb-pass: a currency ISO 4217 holds and Intl leaves out passes BR-CL-03", () => {
+    expect(run("BR-CL-03-xbb-pass.xml")).not.toContain("BR-CL-03");
   });
 
   for (const [name, rule] of pairs) {
