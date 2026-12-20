@@ -46,7 +46,7 @@ describe("invoiceActions", () => {
     for (const status of ["REJECTED", "VOIDED"] as const) {
       for (const role of ROLES) {
         const facts: InvoiceFacts = { kind: "INVOICE", status, hasOrder: false, enteredById: null, approvedById: null, steps: [{ role: "FINANCE", decidedById: null }] };
-        expect(invoiceActions(facts, { id: "u-9", role })).toMatchObject({ canMatch: false, canApprove: false, canReject: false });
+        expect(invoiceActions(facts, { id: "u-9", role })).toEqual({ canMatch: false, canApprove: false, canReject: false, approveBlockedBy: null });
       }
     }
   });
@@ -102,8 +102,31 @@ describe("mayReject", () => {
       expect(mayReject(noOrder({ status }), { id: "u-admin", role: "ADMIN" })).toEqual({ ok: false, reason: "NOT_REJECTABLE" });
     }
   });
-  it("an invoice with an order is never rejected", () => {
-    expect(mayReject(noOrder({ hasOrder: true }), { id: "u-admin", role: "ADMIN" })).toEqual({ ok: false, reason: "NOT_REJECTABLE" });
+  it("mayReject allows FINANCE on an order invoice in PENDING, MATCHED and EXCEPTION", () => {
+    for (const status of ["PENDING", "MATCHED", "EXCEPTION"] as const) {
+      for (const role of ["FINANCE", "ADMIN"]) {
+        expect(mayReject(noOrder({ hasOrder: true, status, steps: [] }), { id: "u-7", role })).toEqual({ ok: true, step: null });
+      }
+      for (const role of ["MANAGER", "REQUESTER"]) {
+        expect(mayReject(noOrder({ hasOrder: true, status, steps: [] }), { id: "u-7", role })).toEqual({ ok: false, reason: "WRONG_ROLE" });
+      }
+    }
+    for (const status of ["APPROVED", "REJECTED", "VOIDED"] as const) {
+      expect(mayReject(noOrder({ hasOrder: true, status, steps: [] }), { id: "u-fi", role: "FINANCE" })).toEqual({ ok: false, reason: "NOT_REJECTABLE" });
+    }
+  });
+  it("a wrong role is refused before the status is told", () => {
+    for (const status of ["PENDING", "MATCHED", "EXCEPTION", "APPROVED", "REJECTED", "VOIDED"] as const) {
+      for (const facts of [
+        noOrder({ hasOrder: true, status, steps: [] }),
+        note(status),
+        noOrder({ status, steps: steps("u-a", "u-b") }),
+        noOrder({ status }),
+      ]) {
+        expect(mayReject(facts, { id: "u-7", role: "REQUESTER" }), `${status} ${JSON.stringify(facts)}`).toEqual({ ok: false, reason: "WRONG_ROLE" });
+      }
+    }
+    expect(mayReject(noOrder({ status: "APPROVED", steps: steps("u-a", "u-b") }), { id: "u-admin", role: "ADMIN" })).toEqual({ ok: false, reason: "NOT_REJECTABLE" });
   });
   it("a credit note is rejected by FINANCE or ADMIN while it is not approved", () => {
     for (const status of ["PENDING", "MATCHED", "EXCEPTION"] as const) {
@@ -120,7 +143,7 @@ describe("mayReject", () => {
 describe("invoiceActions with the new rules", () => {
   it("carries canReject and the person rule that refuses an approve", () => {
     expect(invoiceActions(noOrder(), { id: "u-enter", role: "MANAGER" })).toEqual({ canMatch: false, canApprove: false, canReject: true, approveBlockedBy: "ENTERED_BY_ACTOR" });
-    expect(invoiceActions(noOrder({ steps: steps("u-admin", null) }), { id: "u-admin", role: "ADMIN" })).toMatchObject({ canApprove: false, approveBlockedBy: "DECIDED_EARLIER_STEP" });
+    expect(invoiceActions(noOrder({ steps: steps("u-admin", null) }), { id: "u-admin", role: "ADMIN" })).toEqual({ canMatch: false, canApprove: false, canReject: true, approveBlockedBy: "DECIDED_EARLIER_STEP" });
     expect(invoiceActions(noOrder(), { id: "u-max", role: "MANAGER" })).toEqual({ canMatch: false, canApprove: true, canReject: true, approveBlockedBy: null });
     expect(invoiceActions(noOrder(), { id: "u-fi", role: "FINANCE" })).toEqual({ canMatch: false, canApprove: false, canReject: false, approveBlockedBy: null });
   });
