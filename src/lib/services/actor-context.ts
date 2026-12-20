@@ -22,6 +22,13 @@ export function beginActorContext(): Holder {
   return holder;
 }
 
+/** Drops the holder of the current async chain (the counterpart of beginActorContext).
+ *  For the vitest setup (scripts/test-env.ts) only, never for a request path: it keeps a bearer
+ *  call of one test from colouring a later test of the same file. */
+export function clearActorContext(): void {
+  storage.enterWith({ token: null });
+}
+
 export function currentTokenAttribution(): TokenAttribution | null {
   return storage.getStore()?.token ?? null;
 }
