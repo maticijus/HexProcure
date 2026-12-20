@@ -1,0 +1,167 @@
+{
+  "ubl-invoice": {
+    "format": "UBL",
+    "kind": "INVOICE",
+    "number": "FX-2026-001",
+    "issueDate": "2026-11-02",
+    "dueDate": "2026-11-30",
+    "currency": "EUR",
+    "supplierName": "Lantern Works Ltd",
+    "supplierTaxId": "XX000000001",
+    "buyerName": "Quill Harbour Ltd",
+    "orderReference": "11111111-2222-4333-8444-555555555555",
+    "creditedInvoiceNumber": null,
+    "statedNetMinor": 24000,
+    "statedTaxMinor": 4560,
+    "statedGrossMinor": 28560,
+    "lines": [
+      {
+        "description": "Desk lamp",
+        "quantity": 4,
+        "unitPriceMinor": 1250,
+        "netMinor": 5000,
+        "taxRateBps": 1900
+      },
+      {
+        "description": "Fitting hours - On site (qty 2.5 HUR at 76.00)",
+        "name": "Fitting hours",
+        "quantity": 1,
+        "unitPriceMinor": 19000,
+        "netMinor": 19000,
+        "taxRateBps": 1900
+      }
+    ],
+    "warnings": [
+      {
+        "code": "LINE_COLLAPSED",
+        "line": 2
+      }
+    ]
+  },
+  "ubl-invoice-no-order": {
+    "format": "UBL",
+    "kind": "INVOICE",
+    "number": "FX-2026-002",
+    "issueDate": "2026-11-02",
+    "dueDate": "2026-11-30",
+    "currency": "EUR",
+    "supplierName": "Lantern Works Ltd",
+    "supplierTaxId": "XX000000001",
+    "buyerName": "Quill Harbour Ltd",
+    "orderReference": null,
+    "creditedInvoiceNumber": null,
+    "statedNetMinor": 24000,
+    "statedTaxMinor": 4560,
+    "statedGrossMinor": 28560,
+    "lines": [
+      {
+        "description": "Desk lamp",
+        "quantity": 4,
+        "unitPriceMinor": 1250,
+        "netMinor": 5000,
+        "taxRateBps": 1900
+      },
+      {
+        "description": "Fitting hours - On site (qty 2.5 HUR at 76.00)",
+        "name": "Fitting hours",
+        "quantity": 1,
+        "unitPriceMinor": 19000,
+        "netMinor": 19000,
+        "taxRateBps": 1900
+      }
+    ],
+    "warnings": [
+      {
+        "code": "LINE_COLLAPSED",
+        "line": 2
+      }
+    ]
+  },
+  "ubl-credit-note": {
+    "format": "UBL",
+    "kind": "CREDIT_NOTE",
+    "number": "FX-CN-007",
+    "issueDate": "2026-11-20",
+    "dueDate": null,
+    "currency": "EUR",
+    "supplierName": "Lantern Works Ltd",
+    "supplierTaxId": null,
+    "buyerName": null,
+    "orderReference": null,
+    "creditedInvoiceNumber": "FX-2026-001",
+    "statedNetMinor": 1250,
+    "statedTaxMinor": null,
+    "statedGrossMinor": null,
+    "lines": [
+      {
+        "description": "Desk lamp",
+        "quantity": 1,
+        "unitPriceMinor": 1250,
+        "netMinor": 1250,
+        "taxRateBps": null
+      }
+    ],
+    "warnings": [
+      {
+        "code": "DUE_DATE_MISSING"
+      },
+      {
+        "code": "TAX_CATEGORY_NOT_STANDARD",
+        "line": 1,
+        "value": "AE"
+      }
+    ]
+  },
+  "cii-invoice": {
+    "format": "CII",
+    "kind": "INVOICE",
+    "number": "CII-2026-010",
+    "issueDate": "2026-11-03",
+    "dueDate": "2026-12-03",
+    "currency": "EUR",
+    "supplierName": "Meridian Parts s.r.o.",
+    "supplierTaxId": "XX000000002",
+    "buyerName": "Quill Harbour Ltd",
+    "orderReference": "PO-77",
+    "creditedInvoiceNumber": null,
+    "statedNetMinor": 2400,
+    "statedTaxMinor": 180,
+    "statedGrossMinor": 2580,
+    "lines": [
+      {
+        "description": "Copper wire – 10 m",
+        "quantity": 3,
+        "unitPriceMinor": 800,
+        "netMinor": 2400,
+        "taxRateBps": 750
+      }
+    ],
+    "warnings": []
+  },
+  "cii-credit-note": {
+    "format": "CII",
+    "kind": "CREDIT_NOTE",
+    "number": "CII-CN-011",
+    "issueDate": "2026-11-03",
+    "dueDate": "2026-12-03",
+    "currency": "EUR",
+    "supplierName": "Meridian Parts s.r.o.",
+    "supplierTaxId": "XX000000002",
+    "buyerName": "Quill Harbour Ltd",
+    "orderReference": "PO-77",
+    "creditedInvoiceNumber": "CII-2026-010",
+    "statedNetMinor": 2400,
+    "statedTaxMinor": 180,
+    "statedGrossMinor": 2580,
+    "lines": [
+      {
+        "description": "Copper wire – 10 m",
+        "quantity": 3,
+        "unitPriceMinor": 800,
+        "netMinor": 2400,
+        "taxRateBps": 750
+      }
+    ],
+    "warnings": []
+  }
+}
