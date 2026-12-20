@@ -12,8 +12,11 @@ The lists here are small and written by hand, or read from the platform:
   These are written here from the ISO 4217 list, not taken from release 1.3.17.
   Known difference: CNH is not on the ISO 4217 list and is not added, so a file that uses CNH gets a BR-CL-03,
   BR-CL-04 or BR-CL-05 finding here.
-- `TAX_CATEGORY_CODES`: ten tax category codes, fixed by what BR-CL-17 and BR-CL-18 are about.
-- `VAT_DATE_CODES`: three codes per syntax, named by the rule record (Lev record `codes`).
-- `MIME_CODES`: six media types, fixed strings named by the rule record (four named, two spreadsheet types), not a list from the release.
+- `TAX_CATEGORY_CODES`: ten tax category codes. They follow the check constraint `invoice_lines_tax_category_check` of
+  migration 0032 (`src/lib/db/schema.ts`).
+- `VAT_DATE_CODES`: three codes per syntax. Source: release 1.2.3 of the EN 16931 validation artefacts (Apache License 2.0),
+  where the sets are identical to those of the rules here.
+- `MIME_CODES`: six media types, fixed strings. Source: release 1.2.3 of the EN 16931 validation artefacts (Apache License 2.0),
+  where the set is identical. Not a list from release 1.3.17.
 
 A list is a `Set` built once when the module loads. A lookup never scans.
