@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { createInvoice } from "@/lib/services/p2p";
 import { withIdempotency } from "@/lib/api/idempotency";
 import { errorToResponse, getActor, readJson } from "@/lib/api/helpers";
+import { db } from "@/lib/db";
+import { tokenAllows } from "@/domain/scopes";
+import { ruleCheckForInvoice } from "@/lib/services/invoice-rules-check";
 import { listInvoices, parseListQuery } from "@/lib/services/reads";
 
 interface CreateInvoiceBody {
@@ -68,7 +71,7 @@ export async function POST(request: Request) {
         actor.id,
       );
       return NextResponse.json(
-        { id: invoice.id, status: invoice.status, number: invoice.number },
+        { id: invoice.id, status: invoice.status, number: invoice.number, ruleCheck: !actor.token || tokenAllows(actor.token.scopes, "GET", `/invoices/${invoice.id}`) ? await ruleCheckForInvoice(db, invoice) : null },
         { status: 201 },
       );
     });

@@ -14,6 +14,7 @@ import { loadApprovalChain } from "./approval-chain";
 import { loadBudgetStateWithin } from "./purchase-orders";
 import { assertSession, audit, DomainError, loadNetByCostCenter, type Tx } from "./shared";
 import { createCreditNote, matchCreditNote, approveCreditNote } from "./credit-notes";
+import { assertNotBlocked } from "../invoice-rules-check";
 import { approvedTotals, claimMatched, insertInvoiceWithLines, loadPriorInvoicedByPoLine, matchRefusal, recordMatch, type CreateInvoiceInput, type Invoice, type InvoiceInputLine, type PoLineRow, type QtyByPoLine } from "./invoice-core";
 
 export { COMMITTED_INVOICE_STATUSES } from "./invoice-core";
@@ -355,6 +356,7 @@ export async function approveInvoice(invoiceId: string, actorUserId: string) {
     if (invoice.kind === "CREDIT_NOTE") return approveCreditNote(tx, invoice, actorUserId);
     if (!invoice.purchaseOrderId) return approveStep(tx, invoice, actorUserId);
 
+    if (invoice.status === "MATCHED") await assertNotBlocked(tx, invoice);
     await claimMatched(tx, invoiceId, actorUserId);
     await emitInvoiceApproved(tx, invoice);
     return { status: "APPROVED" as const };
@@ -418,6 +420,7 @@ async function approveStep(tx: Tx, invoice: Invoice, actorUserId: string) {
         (none ? `. No other active user holds the role ${step.approverRole} or ADMIN: add one to approve this invoice` : ""),
     );
   }
+  await assertNotBlocked(tx, invoice);
   const stamped = await tx
     .update(invoiceApprovals)
     .set({ decidedByUserId: actorUserId, decidedAt: new Date() })
