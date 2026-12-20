@@ -27,11 +27,12 @@ export function EInvoiceImport({ onImported }: { onImported: (imported: Imported
 
   async function onFile(file: File | undefined) {
     if (!file) return;
+    // A list from an earlier refusal does not belong under a new error.
+    setRefusedCheck(null);
     const problem = einvoiceFileProblem(file);
     if (problem) return setError(einvoiceFileProblemText(problem));
     setBusy(true);
     setError(null);
-    setRefusedCheck(null);
     const form = new FormData();
     form.set("file", file);
     const res = await fetch("/api/v1/invoices/import", { method: "POST", body: form }).catch(() => null);
