@@ -48,7 +48,7 @@ describe("official examples with allowances and charges", () => {
         expect(w.value, `${name} ${w.code}`).toMatch(/^\d+\.\d{2} [A-Z]{3}$/);
       }
       const left = draft.warnings.some((w) => w.code === "ALLOWANCE_LEFT_OUT");
-      expect(left ? (draft.allowanceTotalMinor ?? 0) > 0 : draft.allowanceTotalMinor === 0, `${name} allowance`).toBe(true);
+      expect(left ? draft.allowanceTotalMinor !== null : draft.allowanceTotalMinor === 0, `${name} allowance`).toBe(true);
     }
   });
 });

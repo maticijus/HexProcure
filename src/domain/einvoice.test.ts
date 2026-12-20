@@ -166,7 +166,7 @@ describe("mapEInvoice", () => {
       { code: "NEGATIVE_LINE_LEFT_OUT", line: 2 },
       { code: "ALLOWANCE_LEFT_OUT" },
       { code: "CHARGE_LEFT_OUT" },
-      { code: "LINES_DO_NOT_ADD_UP" },
+      { code: "LINES_DO_NOT_ADD_UP", value: "5.00 EUR" },
     ]);
   });
 
@@ -402,7 +402,10 @@ describe("tax category code, allowance and charge totals, and the values of thre
     );
     expect(draft.chargeTotalMinor).toBe(700);
     expect(draft.allowanceTotalMinor).toBe(300);
-    expect(draft.warnings.map((w) => w.value)).toEqual(["3.00 EUR", "7.00 EUR"]);
+    expect(draft.warnings.filter((w) => w.code.endsWith("LEFT_OUT"))).toEqual([
+      { code: "ALLOWANCE_LEFT_OUT", value: "3.00 EUR" },
+      { code: "CHARGE_LEFT_OUT", value: "7.00 EUR" },
+    ]);
   });
 
   it("states the difference between the stated net and the lines with the currency's decimals", () => {
