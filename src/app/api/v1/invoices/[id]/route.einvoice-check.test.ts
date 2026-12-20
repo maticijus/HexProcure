@@ -45,7 +45,7 @@ describe("GET /api/v1/invoices/:id einvoiceCheck", () => {
   it("is returned for a token with invoices:read", async () => {
     const f = await withStoredCheck();
     const { plaintext } = await createApiToken({ name: "r", userId: f.finance.id, scopes: ["invoices:read"] });
-    const res = await GET(new Request("http://x", { headers: { authorization: `Bearer ${plaintext}` } }), ctx(f.invoice.id));
+    const res = await GET(new Request(`http://x/api/v1/invoices/${f.invoice.id}`, { headers: { authorization: `Bearer ${plaintext}` } }), ctx(f.invoice.id));
     expect(res.status).toBe(200);
     expect((await res.json()).einvoiceCheck).toEqual(expected);
   });
