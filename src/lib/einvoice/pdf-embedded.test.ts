@@ -50,7 +50,7 @@ const MIB = 1024 * 1024;
 
 type Attempt =
   | { ok: { name: string; xml: Uint8Array }; ms: number }
-  | { rule: EInvoicePdfRule; message: string; ms: number };
+  | { rule: EInvoicePdfRule; message: string; cause: unknown; ms: number };
 function attempt(bytes: Uint8Array): Attempt {
   const started = performance.now();
   try {
@@ -60,6 +60,7 @@ function attempt(bytes: Uint8Array): Attempt {
     return {
       rule: error.rule as EInvoicePdfRule,
       message: error.message,
+      cause: error.cause,
       ms: performance.now() - started,
     };
   }
@@ -69,6 +70,8 @@ const refusal = (bytes: Uint8Array): EInvoicePdfRule => {
   if (!("rule" in result)) throw new Error("expected a refusal");
   expect(result.ms).toBeLessThan(2000);
   expect(result.message).toBe(PDF_REFUSALS[result.rule]);
+  // a refusal the reader raised on purpose has no cause; an unexpected error behind it fails the test here
+  expect(result.cause).toBeUndefined();
   return result.rule;
 };
 const read = (bytes: Uint8Array) => {
@@ -620,6 +623,7 @@ describe("hostile input", () => {
         const result = attempt(mutant);
         expect(result.ms).toBeLessThan(2000);
         if ("ok" in result) expect(KNOWN_EINVOICE_NAMES).toContain(result.ok.name);
+        else expect(result.cause, `${path} mutant ${i}`).toBeUndefined();
       }
     }
   });
@@ -672,5 +676,222 @@ describe("hostile input", () => {
     const whole = fixture("cii-classic.pdf");
     const view = new Uint8Array(concat(latin1("xx"), whole).buffer, 2);
     expect(read(view).name).toBe("factur-x.xml");
+  });
+});
+
+describe("an error the reader does not raise on purpose", () => {
+  it("is refused PDF_DAMAGED and carries that error as the cause, so a test can tell it from a refusal on purpose", () => {
+    class Boom extends Uint8Array {
+      override subarray(): never {
+        throw new TypeError("probe");
+      }
+    }
+    const result = attempt(new Boom(fixture("cii-classic.pdf")));
+    if (!("rule" in result)) throw new Error("expected a refusal");
+    expect(result.rule).toBe("PDF_DAMAGED");
+    expect(result.message).toBe(PDF_REFUSALS.PDF_DAMAGED);
+    expect(result.cause).toBeInstanceOf(TypeError);
+    expect((result.cause as Error).message).toBe("probe");
+  });
+});
+
+describe("a reference cycle through object streams is refused by the in-progress set, not by a stack overflow", () => {
+  const spec = one("factur-x.xml");
+  const filespec11 = `<< /Type /Filespec /F ${lit("factur-x.xml")} /UF ${lit("factur-x.xml")} /EF << /F 10 0 R >> >>`;
+  /** The members, header and First of an object stream. */
+  const packed = (members: Array<{ num: number; body: string }>) => {
+    let header = "";
+    let bodies = "";
+    for (const m of members) {
+      header += `${m.num} ${bodies.length} `;
+      bodies += `${m.body}\n`;
+    }
+    return { first: header.length, data: zlibStored(latin1(header + bodies)) };
+  };
+  const invoiceMembers = [
+    { num: 1, body: catalogOf([spec], {}) },
+    { num: 2, body: PAGES },
+    { num: 3, body: PAGE },
+    { num: 4, body: treeOf([spec]) },
+    { num: 11, body: filespec11 },
+  ];
+  /** Object stream 8 holds the invoice objects and member 12; `dict` gives its dictionary from the packed data. */
+  const oneStream = (member12: string, dict: (p: { first: number; data: Uint8Array }) => Uint8Array) => {
+    const b = new PdfBuilder();
+    b.obj(10, efStream(CII));
+    const p = packed([...invoiceMembers, { num: 12, body: member12 }]);
+    b.obj(8, dict(p));
+    const set: Record<number, XrefEntry> = {
+      8: { type: 1, f2: b.offsets.get(8)!, f3: 0 },
+      10: { type: 1, f2: b.offsets.get(10)!, f3: 0 },
+    };
+    [1, 2, 3, 4, 11, 12].forEach((num, i) => (set[num] = { type: 2, f2: 8, f3: i }));
+    set[9] = { type: 1, f2: b.position, f3: 0 };
+    b.xrefStream(9, entries(13, set), "/Root 1 0 R");
+    return b.toBytes();
+  };
+
+  it("an object stream whose /DecodeParms is a member of the same stream", () => {
+    const bytes = oneStream("<< >>", (p) =>
+      stream(`/Type /ObjStm /N 6 /First ${p.first} /Filter /FlateDecode /DecodeParms 12 0 R`, p.data),
+    );
+    expect(refusal(bytes)).toBe("PDF_DAMAGED");
+  });
+
+  it("an object stream whose /Filter is a member of the same stream", () => {
+    const bytes = oneStream("/FlateDecode", (p) => stream(`/Type /ObjStm /N 6 /First ${p.first} /Filter 12 0 R`, p.data));
+    expect(refusal(bytes)).toBe("PDF_DAMAGED");
+  });
+
+  it("an object stream whose /Length is a member of the same stream", () => {
+    const bytes = oneStream("0", (p) =>
+      stream(`/Type /ObjStm /N 6 /First ${p.first} /Filter /FlateDecode`, p.data, "12 0 R"),
+    );
+    expect(refusal(bytes)).toBe("PDF_DAMAGED");
+  });
+
+  it("two object streams whose /Length is each a member of the other", () => {
+    const b = new PdfBuilder();
+    b.obj(10, efStream(CII));
+    const p8 = packed([...invoiceMembers, { num: 13, body: "0" }]);
+    const p7 = packed([{ num: 12, body: "0" }]);
+    b.obj(8, stream(`/Type /ObjStm /N 6 /First ${p8.first} /Filter /FlateDecode`, p8.data, "12 0 R"));
+    b.obj(7, stream(`/Type /ObjStm /N 1 /First ${p7.first} /Filter /FlateDecode`, p7.data, "13 0 R"));
+    const set: Record<number, XrefEntry> = {
+      7: { type: 1, f2: b.offsets.get(7)!, f3: 0 },
+      8: { type: 1, f2: b.offsets.get(8)!, f3: 0 },
+      10: { type: 1, f2: b.offsets.get(10)!, f3: 0 },
+      12: { type: 2, f2: 7, f3: 0 },
+    };
+    [1, 2, 3, 4, 11, 13].forEach((num, i) => (set[num] = { type: 2, f2: 8, f3: i }));
+    set[9] = { type: 1, f2: b.position, f3: 0 };
+    b.xrefStream(9, entries(14, set), "/Root 1 0 R");
+    expect(refusal(b.toBytes())).toBe("PDF_DAMAGED");
+  });
+
+  it("a cross-reference stream whose /Filter is an indirect reference (values there must be direct)", () => {
+    const b = writeObjects([spec]);
+    b.obj(12, "/FlateDecode");
+    b.xrefStream(9, entries(13, Object.fromEntries([...b.offsets].map(([n, o]) => [n, { type: 1, f2: o, f3: 0 }]))), "/Root 1 0 R", {
+      filter: "12 0 R",
+    });
+    expect(refusal(b.toBytes())).toBe("PDF_DAMAGED");
+  });
+});
+
+describe("the memory of a refusal is bounded, not only its time", () => {
+  const xrefFor = (b: PdfBuilder, plain: number[], packedIn: Record<number, number>) => {
+    const set: Record<number, XrefEntry> = {};
+    for (const n of plain) set[n] = { type: 1, f2: b.offsets.get(n)!, f3: 0 };
+    for (const [n, stm] of Object.entries(packedIn)) set[Number(n)] = { type: 2, f2: stm, f3: 0 };
+    const top = Math.max(...plain, ...Object.keys(packedIn).map(Number)) + 1;
+    set[top] = { type: 1, f2: b.position, f3: 0 };
+    b.xrefStream(top, entries(top + 1, set), "/Root 1 0 R");
+    return b.toBytes();
+  };
+  /** The catalog as the one member of a deflated object stream, so a few kB of file inflate to megabytes. */
+  const catalogInObjStream = (catalog: string) => {
+    const b = new PdfBuilder();
+    const header = "1 0 ";
+    const data = deflateSync(Buffer.from(header + catalog, "latin1"), { level: 9 });
+    b.obj(8, stream(`/Type /ObjStm /N 1 /First ${header.length} /Filter /FlateDecode`, data));
+    return xrefFor(b, [8], { 1: 8 });
+  };
+  const heapGrowth = (bytes: Uint8Array) => {
+    const before = process.memoryUsage().heapUsed;
+    const result = attempt(bytes);
+    return { result, growth: process.memoryUsage().heapUsed - before };
+  };
+
+  it("380 names of 40 KiB in an object stream (a file of about 17 kB) grow the heap by less than 64 MiB", () => {
+    const bytes = catalogInObjStream(`<< /Type /Catalog /X [${` /${"B".repeat(40 * 1024)}`.repeat(380)}] >>`);
+    expect(bytes.length).toBeLessThan(20_000);
+    const { result, growth } = heapGrowth(bytes);
+    expect("rule" in result && result.rule).toBe("PDF_NO_EINVOICE");
+    expect("rule" in result && result.cause).toBeUndefined();
+    expect(growth).toBeLessThan(64 * MIB);
+  });
+
+  it("500,000 empty dictionaries in an object stream (a file of about 2.4 kB) are refused PDF_LIMIT with less than 32 MiB of heap", () => {
+    const bytes = catalogInObjStream(`<< /Type /Catalog /X [${"<<>>".repeat(500_000)}] >>`);
+    expect(bytes.length).toBeLessThan(5_000);
+    const { result, growth } = heapGrowth(bytes);
+    expect("rule" in result && result.rule).toBe("PDF_LIMIT");
+    expect(growth).toBeLessThan(32 * MIB);
+  });
+
+  it("64 unfiltered object streams with a PNG predictor, nested inside each other in a 10 MB file, are refused PDF_LIMIT in under 1 s with less than 64 MiB of buffers", () => {
+    const count = 64;
+    const S = (k: number) => 500 + k;
+    const X = (k: number) => 100 + k;
+    const b = new PdfBuilder();
+    b.obj(1, "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> >>").obj(2, PAGES).obj(3, PAGE);
+    b.obj(4, `<< /Kids [${Array.from({ length: count }, (_, k) => `${X(k)} 0 R`).join(" ")}] >>`);
+    // built from the inside out: stream k holds one member and, after it, the whole of stream k+1
+    const tail = latin1("\nendstream\nendobj\n");
+    const heads: Uint8Array[] = [];
+    const pads: number[] = [];
+    let inner = 10_000_000;
+    for (let k = count - 1; k >= 0; k--) {
+      const member = latin1(`${X(k)} 0 << >> `);
+      const used = 1 + member.length + inner;
+      const pad = (64 - ((used - 1) % 64)) % 64;
+      const length = used + pad;
+      const parms = `/Predictor 10 /Colors 32 /BitsPerComponent 16 /Columns ${(length - 1) / 64}`;
+      const open = latin1(
+        `${S(k)} 0 obj\n<< /Type /ObjStm /N 1 /First ${`${X(k)} 0 `.length} /Length ${length} /DecodeParms << ${parms} >> >>\nstream\n`,
+      );
+      heads[k] = concat(open, Uint8Array.of(0), member);
+      pads[k] = pad;
+      inner = open.length + length + tail.length;
+    }
+    const set: Record<number, XrefEntry> = {};
+    for (const n of [1, 2, 3, 4]) set[n] = { type: 1, f2: b.offsets.get(n)!, f3: 0 };
+    for (let k = 0; k < count; k++) {
+      set[S(k)] = { type: 1, f2: b.position, f3: 0 };
+      set[X(k)] = { type: 2, f2: S(k), f3: 0 };
+      b.raw(heads[k]);
+    }
+    b.raw(new Uint8Array(10_000_000).fill(0x20));
+    for (let k = count - 1; k >= 0; k--) b.raw(concat(new Uint8Array(pads[k]).fill(0x20), tail));
+    set[600] = { type: 1, f2: b.position, f3: 0 };
+    b.xrefStream(600, entries(601, set), "/Root 1 0 R");
+    const bytes = b.toBytes();
+    expect(bytes.length).toBeGreaterThan(10_000_000);
+    expect(bytes.length).toBeLessThanOrEqual(MAX_PDF_BYTES);
+    const before = process.memoryUsage().arrayBuffers;
+    const result = attempt(bytes);
+    const growth = process.memoryUsage().arrayBuffers - before;
+    expect(growth).toBeLessThan(64 * MIB);
+    expect(result.ms).toBeLessThan(1000);
+    expect("rule" in result && result.rule).toBe("PDF_LIMIT");
+  });
+});
+
+describe("two file specifications with different known names on the same stream", () => {
+  const build = (inTree: string, inAf: string) => {
+    const b = new PdfBuilder();
+    b.obj(1, "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> /AF [12 0 R] >>").obj(2, PAGES).obj(3, PAGE);
+    b.obj(4, `<< /Names [${lit(inTree)} 11 0 R] >>`);
+    b.obj(10, efStream(CII));
+    b.obj(11, `<< /Type /Filespec /F ${lit(inTree)} /UF ${lit(inTree)} /EF << /F 10 0 R >> >>`);
+    b.obj(12, `<< /Type /Filespec /F ${lit(inAf)} /UF ${lit(inAf)} /EF << /F 10 0 R >> >>`);
+    b.classicXref([1, 2, 3, 4, 10, 11, 12], "/Root 1 0 R", { free: [0] });
+    return b.toBytes();
+  };
+  it("take the name that comes first in the fixed order factur-x.xml, zugferd-invoice.xml, xrechnung.xml, whatever the order in the file", () => {
+    expect(read(build("factur-x.xml", "xrechnung.xml")).name).toBe("factur-x.xml");
+    expect(read(build("xrechnung.xml", "factur-x.xml")).name).toBe("factur-x.xml");
+    expect(read(build("xrechnung.xml", "zugferd-invoice.xml")).name).toBe("zugferd-invoice.xml");
+    expect(read(build("zugferd-invoice.xml", "xrechnung.xml")).name).toBe("zugferd-invoice.xml");
+  });
+});
+
+describe("a cross-reference stream with a predictor that is not a PNG predictor", () => {
+  it("/Predictor 2 (TIFF) is refused, PDF_UNSUPPORTED", () => {
+    const b = writeObjects([one("factur-x.xml")]);
+    const set = Object.fromEntries([...b.offsets].map(([n, o]) => [n, { type: 1, f2: o, f3: 0 } as XrefEntry]));
+    b.xrefStream(9, entries(12, set), "/Root 1 0 R", { extra: "/DecodeParms << /Predictor 2 /Columns 7 >>" });
+    expect(refusal(b.toBytes())).toBe("PDF_UNSUPPORTED");
   });
 });

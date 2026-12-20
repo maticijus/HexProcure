@@ -12,7 +12,11 @@ import {
   MAX_PDF_OBJECTS,
   MAX_PDF_OBJECT_STREAMS,
   MAX_PDF_REF_CHAIN,
+  MAX_PDF_SCAN_BYTES,
   MAX_PDF_SECTIONS,
+  MAX_PDF_SUBSECTIONS,
+  MAX_PDF_TOKEN_BYTES,
+  MAX_PDF_VALUES,
   MAX_PDF_XML_BYTES,
   PDF_EINVOICE_RULES,
   PDF_REFUSALS,
@@ -52,6 +56,15 @@ describe("PDF refusal rules", () => {
     expect(refusal.rule).toBe("PDF_LIMIT");
     expect(refusal.name).toBe("EInvoicePdfRefusal");
     expect(refusal.message).toBe(PDF_REFUSALS.PDF_LIMIT);
+    expect(refusal.cause).toBeUndefined();
+  });
+
+  it("carries the error the reader did not raise on purpose as its cause, with the fixed sentence", () => {
+    const original = new RangeError("Maximum call stack size exceeded");
+    const refusal = new EInvoicePdfRefusal("PDF_DAMAGED", { cause: original });
+    expect(refusal.rule).toBe("PDF_DAMAGED");
+    expect(refusal.message).toBe(PDF_REFUSALS.PDF_DAMAGED);
+    expect(refusal.cause).toBe(original);
   });
 
   it("names the three attachment files in the PDF_NO_EINVOICE sentence", () => {
@@ -81,6 +94,13 @@ describe("PDF limits and names", () => {
     expect(MAX_PDF_EMBEDDED_FILES).toBe(32);
     expect(MAX_PDF_OBJECT_STREAMS).toBe(64);
     expect(MAX_PDF_SECTIONS).toBe(32);
+  });
+
+  it("exports the own limits of the reader, the values per file low enough to bound the memory of empty containers", () => {
+    expect(MAX_PDF_TOKEN_BYTES).toBe(64 * 1024);
+    expect(MAX_PDF_VALUES).toBe(100_000);
+    expect(MAX_PDF_SUBSECTIONS).toBe(5_000);
+    expect(MAX_PDF_SCAN_BYTES).toBe(16 * 1024 * 1024);
   });
 
   it("knows exactly three attachment names", () => {
