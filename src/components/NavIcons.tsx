@@ -120,6 +120,13 @@ export const NAV_ICONS: Record<string, React.ReactNode> = {
       <circle cx="16" cy="12" r="1" fill="currentColor" />
     </svg>
   ),
+  "/admin/invoice-rules": (
+    <svg {...STROKE}>
+      <path d="M5 4h14v16H5z" />
+      <path d="M9 9l2 2 4-4" />
+      <line x1="9" y1="15" x2="15" y2="15" />
+    </svg>
+  ),
   "/admin/approval-rules": (
     <svg {...STROKE}>
       <line x1="4" y1="7" x2="20" y2="7" />
