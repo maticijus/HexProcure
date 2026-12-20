@@ -3,7 +3,7 @@ import { login } from "./helpers";
 
 const NUMBER = `CNV-${Date.now()}`;
 
-test("fiona approves a credit note, admin voids it with a reason and the invoice has its open amount back", async ({ page, browser }) => {
+test("fiona enters a credit note, admin approves it, fiona voids it with a reason and the invoice has its open amount back", async ({ page, browser }) => {
   await login(page, "fiona@hexprocure.dev");
   await page.goto("/invoices/new");
   await page.getByRole("button", { name: "Without purchase order" }).click();
@@ -34,19 +34,22 @@ test("fiona approves a credit note, admin voids it with a reason and the invoice
   await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/);
   await page.getByRole("button", { name: "Match" }).click();
   await expect(page.getByTestId("status")).toHaveText("MATCHED");
-  await page.getByRole("button", { name: "Approve invoice" }).click();
-  await expect(page.getByTestId("status")).toHaveText("APPROVED");
   const noteUrl = page.url();
-  await expect(page.getByRole("button", { name: "Void credit note" })).toHaveCount(0);
 
+  // Fiona entered the credit note, so Ada approves it, and the approver cannot void it.
   await adminPage.goto(noteUrl);
-  await adminPage.getByLabel("Reason for the void").fill("entered twice");
-  await adminPage.getByRole("button", { name: "Void credit note" }).click();
-  await expect(adminPage.getByTestId("status")).toHaveText("VOIDED");
-  await expect(adminPage.getByTestId("close-reason")).toHaveText("entered twice");
+  await adminPage.getByRole("button", { name: "Approve invoice" }).click();
+  await expect(adminPage.getByTestId("status")).toHaveText("APPROVED");
   await expect(adminPage.getByRole("button", { name: "Void credit note" })).toHaveCount(0);
 
-  await adminPage.goto(invoiceUrl);
-  await expect(adminPage.getByTestId("open-amount")).toContainText("600.00");
+  await page.reload();
+  await page.getByLabel("Reason for the void").fill("entered twice");
+  await page.getByRole("button", { name: "Void credit note" }).click();
+  await expect(page.getByTestId("status")).toHaveText("VOIDED");
+  await expect(page.getByTestId("close-reason")).toHaveText("entered twice");
+  await expect(page.getByRole("button", { name: "Void credit note" })).toHaveCount(0);
+
+  await page.goto(invoiceUrl);
+  await expect(page.getByTestId("open-amount")).toContainText("600.00");
   await other.close();
 });

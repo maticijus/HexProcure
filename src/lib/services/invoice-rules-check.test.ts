@@ -59,6 +59,16 @@ async function noOrderInvoice(quantity = 3, extraLines: { description: string; t
 
 const code = (p: Promise<unknown>) => p.then(() => "OK", (e: { code?: string; message?: string }) => `${e.code}:${e.message?.includes("INVOICE_RULE_BLOCK")}`);
 
+
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
+
 describe("the rule check in the flow", () => {
   it("with no active rule set the invoice read has ruleCheck null", async () => {
     const { invoice } = await orderInvoice();
@@ -104,11 +114,11 @@ describe("the rule check in the flow", () => {
 
   it("the approval goes through after the due date is filled", async () => {
     const a = await admin();
-    const { s, invoice } = await orderInvoice();
+    const { invoice } = await orderInvoice();
     await applyRuleTemplate("uk", { replace: false }, a.id);
     await setLevel(a.id, "uk.due_date", "BLOCK");
     await db.update(invoices).set({ dueDate: "2099-01-31" }).where(eq(invoices.id, invoice.id));
-    expect((await approveInvoice(invoice.id, s.finance.id)).status).toBe("APPROVED");
+    expect((await approveInvoice(invoice.id, (await financeTwo()).id)).status).toBe("APPROVED");
   });
 
   it("the approval goes through after an ADMIN lowers the rule", async () => {
@@ -118,7 +128,7 @@ describe("the rule check in the flow", () => {
     await setLevel(a.id, "uk.due_date", "BLOCK");
     expect(await code(approveInvoice(invoice.id, s.finance.id))).toBe("INVALID_STATE:true");
     await setLevel(a.id, "uk.due_date", "WARN");
-    expect((await approveInvoice(invoice.id, s.finance.id)).status).toBe("APPROVED");
+    expect((await approveInvoice(invoice.id, (await financeTwo()).id)).status).toBe("APPROVED");
   });
 
   it("a BLOCK rule stops the first and the last step of an invoice without an order", async () => {
@@ -160,19 +170,19 @@ describe("the rule check in the flow", () => {
     const a = await admin();
     const { s, invoice, poLineId } = await orderInvoice();
     await applyRuleTemplate("uk", { replace: false }, a.id);
-    await approveInvoice(invoice.id, s.finance.id);
+    await approveInvoice(invoice.id, (await financeTwo()).id);
     const note = await createInvoice({ kind: "CREDIT_NOTE", creditedInvoiceId: invoice.id, supplierId: s.supplier.id, number: "CN-1", lines: [{ poLineId, quantity: 2, unitPriceMinor: 1999, taxRateBps: 1900 }] }, s.finance.id);
     await setLevel(a.id, "uk.due_date", "BLOCK");
     expect((await getInvoice(note.id)).ruleCheck).toBeNull();
     await matchInvoiceById(note.id, s.finance.id);
-    expect((await approveInvoice(note.id, s.finance.id)).status).toBe("APPROVED");
+    expect((await approveInvoice(note.id, (await financeTwo()).id)).status).toBe("APPROVED");
   });
 
   it("an approved invoice has ruleCheck null", async () => {
     const a = await admin();
-    const { s, invoice } = await orderInvoice();
+    const { invoice } = await orderInvoice();
     await applyRuleTemplate("uk", { replace: false }, a.id);
-    await approveInvoice(invoice.id, s.finance.id);
+    await approveInvoice(invoice.id, (await financeTwo()).id);
     expect((await getInvoice(invoice.id)).ruleCheck).toBeNull();
   });
 

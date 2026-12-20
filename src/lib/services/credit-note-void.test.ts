@@ -101,7 +101,7 @@ async function orderInvoice(service = false) {
     s.finance.id,
   );
   await matchInvoiceById(invoice.id, s.finance.id);
-  await approveInvoice(invoice.id, s.finance.id);
+  await approveInvoice(invoice.id, (await person("FINANCE")).id);
   return { s, orderId: po.purchaseOrderId, poLineId: poLine.id, invoice };
 }
 
@@ -130,7 +130,7 @@ const centerLine = (s: Org, amount: number): Line => ({ description: "Returned",
 async function approvedNote(s: Org, creditedId: string, lines: Line[]) {
   const note = await credit(s, creditedId, lines);
   await matchInvoiceById(note.id, s.finance.id);
-  await approveInvoice(note.id, s.finance.id);
+  await approveInvoice(note.id, (await person("FINANCE")).id);
   return note;
 }
 
@@ -164,8 +164,11 @@ describe("voiding a credit note", () => {
 
   it("the approver of a credit note cannot void it", async () => {
     const { s, invoice, poLineId } = await orderInvoice();
-    const note = await approvedNote(s, invoice.id, [goods(poLineId, 4)]);
-    await expect(voidCreditNote(note.id, { reason: REASON }, s.finance.id)).rejects.toMatchObject({
+    const note = await credit(s, invoice.id, [goods(poLineId, 4)]);
+    await matchInvoiceById(note.id, s.finance.id);
+    const approver = await person("FINANCE");
+    await approveInvoice(note.id, approver.id);
+    await expect(voidCreditNote(note.id, { reason: REASON }, approver.id)).rejects.toMatchObject({
       code: "FORBIDDEN",
       message: "A credit note is voided by a second person, not by the one who approved it",
     });
@@ -316,7 +319,7 @@ describe("voiding a credit note", () => {
     const note = await approvedNote(s, invoice.id, [goods(poLineId, 4)]);
     const again = await createInvoice({ supplierId: s.supplier.id, purchaseOrderId: orderId, number: "INV-2", lines: [goods(poLineId, 4)] }, s.finance.id);
     expect((await matchInvoiceById(again.id, s.finance.id)).status).toBe("MATCHED");
-    await approveInvoice(again.id, s.finance.id);
+    await approveInvoice(again.id, (await person("FINANCE")).id);
     await expect(voidCreditNote(note.id, { reason: REASON }, (await person("ADMIN")).id)).rejects.toMatchObject({
       code: "INVALID_STATE",
       message: expect.stringContaining("The order quantity this credit note freed has been invoiced again"),

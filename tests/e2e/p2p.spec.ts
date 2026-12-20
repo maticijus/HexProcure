@@ -92,7 +92,10 @@ test("rita requests → max approves → order → receive → fiona matches & a
   expect(matchRes.ok()).toBeTruthy();
   expect((await matchRes.json()).status).toBe("MATCHED");
 
-  const approveRes = await apiPost(viewer, `/api/v1/invoices/${invoiceId}/approve`);
+  const ada = await browser.newPage();
+  await login(ada, "admin@hexprocure.dev");
+  const approveRes = await apiPost(ada, `/api/v1/invoices/${invoiceId}/approve`);
+  await ada.close();
   expect(approveRes.ok()).toBeTruthy();
 
   await viewer.goto("/invoices");

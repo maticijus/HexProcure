@@ -10,6 +10,7 @@ import {
 } from "@/lib/db/schema";
 import { type MatchException } from "@/domain/matching";
 import { type PaymentTerms } from "@/domain/dates";
+import { countEligibleApprovers } from "./eligible-approvers";
 import { audit, DomainError, invoiceTaxMinor, invoiceTotalMinor, loadNetLines, pgErrorCode, type Tx } from "./shared";
 
 export interface CreateInvoiceInput {
@@ -229,8 +230,22 @@ export async function recordMatch(
 
 export type Invoice = typeof invoices.$inferSelect;
 
-/** Conditional update is the lock: a concurrent approver matches zero rows. */
+/** The one place an invoice with an order and a credit note become APPROVED; the caller holds the row lock.
+ *  The person who entered the document cannot approve it, an ADMIN included. An unknown creator skips the rule. */
 export async function claimMatched(tx: Tx, invoiceId: string, actorUserId: string) {
+  const [row] = await tx
+    .select({ createdByUserId: invoices.createdByUserId, kind: invoices.kind, status: invoices.status })
+    .from(invoices)
+    .where(eq(invoices.id, invoiceId));
+  if (row?.status === "MATCHED" && row.createdByUserId && row.createdByUserId === actorUserId) {
+    const none = (await countEligibleApprovers(tx, "FINANCE", [actorUserId])) === 0;
+    throw new DomainError(
+      "FORBIDDEN",
+      `The person who entered ${row.kind === "CREDIT_NOTE" ? "a credit note" : "an invoice"} cannot approve it` +
+        (none ? ". No other active user holds the role FINANCE or ADMIN: add one to approve this invoice" : ""),
+    );
+  }
+  // Conditional update is the lock: a concurrent approver matches zero rows.
   const claimed = await tx
     .update(invoices)
     .set({ status: "APPROVED", approvedByUserId: actorUserId })
@@ -239,7 +254,7 @@ export async function claimMatched(tx: Tx, invoiceId: string, actorUserId: strin
   if (claimed.length === 0) {
     throw new DomainError("INVALID_STATE", "Only MATCHED invoices can be approved");
   }
-  await audit(tx, "invoice", invoiceId, "APPROVED", actorUserId);
+  await audit(tx, "invoice", invoiceId, "APPROVED", actorUserId, row && row.createdByUserId === null ? { enteredByUnknown: true } : undefined);
 }
 
 /** The supplier and money fields both approval events carry. Amounts are positive on both kinds. */

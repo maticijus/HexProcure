@@ -56,7 +56,7 @@ export interface InvoiceActions {
 }
 
 /** What the invoice page offers a viewer. An invoice with an order and a credit note are approved by
- *  FINANCE or ADMIN; an invoice without an order by the role of its next step (ADMIN covers every step),
+ *  FINANCE or ADMIN who did not enter them; an invoice without an order by the role of its next step (ADMIN covers every step),
  *  who is not the person who entered it nor a person who decided an earlier step.
  *  A rejected or voided document offers nothing. */
 export function invoiceActions(facts: InvoiceFacts, viewer: InvoiceViewer): InvoiceActions {
@@ -64,7 +64,14 @@ export function invoiceActions(facts: InvoiceFacts, viewer: InvoiceViewer): Invo
   const canMatch = facts.status === "PENDING" || facts.status === "EXCEPTION";
   const canReject = mayReject(facts, viewer).ok;
   if (facts.hasOrder || facts.kind === "CREDIT_NOTE") {
-    return { canMatch, canApprove: facts.status === "MATCHED" && finance, canReject, approveBlockedBy: null };
+    const matched = facts.status === "MATCHED";
+    const entered = finance && facts.enteredById !== null && facts.enteredById === viewer.id;
+    return {
+      canMatch,
+      canApprove: matched && finance && !entered,
+      canReject,
+      approveBlockedBy: matched && entered ? "ENTERED_BY_ACTOR" : null,
+    };
   }
   const decision = stepDecision(facts, viewer);
   const matched = facts.status === "MATCHED";

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { approvals, invoices } from "@/lib/db/schema";
+import { approvals, invoices, users } from "@/lib/db/schema";
 import { createRequisitionWithLine, seedOrg, truncateAll } from "@/lib/testing/seed";
 import {
   addReceipt,
@@ -59,6 +59,16 @@ async function constraintOf(run: () => Promise<unknown>): Promise<string | undef
   return undefined;
 }
 
+
+/** The person who enters a document cannot approve it, so the approver is a second FINANCE user. */
+async function financeTwo() {
+  const [row] = await db
+    .insert(users)
+    .values({ name: "Finn Finance", email: `finn-${crypto.randomUUID()}@hex.test`, role: "FINANCE" })
+    .returning();
+  return row;
+}
+
 describe("a closed document stays closed", () => {
   it("a match does not reopen a rejected invoice", async () => {
     const { s, invoice } = await pendingOrderInvoice();
@@ -70,7 +80,7 @@ describe("a closed document stays closed", () => {
   it("a match does not reopen a voided credit note", async () => {
     const { s, poLineId, invoice } = await pendingOrderInvoice();
     await matchInvoiceById(invoice.id, s.finance.id);
-    await approveInvoice(invoice.id, s.finance.id);
+    await approveInvoice(invoice.id, (await financeTwo()).id);
     const note = await createInvoice(
       { kind: "CREDIT_NOTE", creditedInvoiceId: invoice.id, supplierId: s.supplier.id, number: "CN-1", lines: [{ poLineId, quantity: 1, unitPriceMinor: 1999 }] },
       s.finance.id,

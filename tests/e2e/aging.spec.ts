@@ -62,7 +62,10 @@ test("an approved invoice 45 days past due ages under 31 to 60 days and an appro
   expect(credit.status()).toBe(201);
   const creditId = (await credit.json()).id as string;
   await apiPost(fiona, `/api/v1/invoices/${creditId}/match`);
-  expect((await apiPost(fiona, `/api/v1/invoices/${creditId}/approve`)).ok()).toBe(true);
+  const adaAgain = await browser.newPage();
+  await login(adaAgain, "admin@hexprocure.dev");
+  expect((await apiPost(adaAgain, `/api/v1/invoices/${creditId}/approve`)).ok()).toBe(true);
+  await adaAgain.close();
   const status = await dbQuery<{ status: string }>("SELECT status FROM invoices WHERE id = $1", [creditId]);
   expect(status.rows[0].status).toBe("APPROVED");
   expect((await acme31to60(fiona)) - before).toBe(45_000);
