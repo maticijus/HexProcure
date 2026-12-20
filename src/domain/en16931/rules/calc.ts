@@ -96,7 +96,6 @@ type Syntax = "UBL" | "CII";
 type Check = (doc: Group, syntax: Syntax) => En16931Hit[];
 
 const ZERO = parse("0") as Decimal;
-const HUNDRED = parse("100") as Decimal;
 const NOT_NUMBER = Symbol("not a number");
 type Num = Decimal | typeof NOT_NUMBER | undefined;
 
