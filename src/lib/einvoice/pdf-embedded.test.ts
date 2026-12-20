@@ -895,3 +895,13 @@ describe("a cross-reference stream with a predictor that is not a PNG predictor"
     expect(refusal(b.toBytes())).toBe("PDF_UNSUPPORTED");
   });
 });
+
+describe("a #xx escape in a name", () => {
+  it("is decoded in a key and in a value: an escaped /Encrypt key is refused, an escaped /FlateDecode is read", () => {
+    const b = writeObjects([one("factur-x.xml")]);
+    b.classicXref([...b.offsets.keys()], "/Root 1 0 R", { free: [0], extra: "/#45ncrypt << >>" });
+    expect(refusal(b.toBytes())).toBe("PDF_ENCRYPTED");
+    const escaped = pdfWithAttachments([one("factur-x.xml", { encoding: { filter: "/Flate#44ecode", bytes: zlibStored(CII) } })]);
+    expect(Buffer.from(read(escaped).xml).equals(Buffer.from(CII))).toBe(true);
+  });
+});
