@@ -10,4 +10,15 @@
         </cac:TaxCategory>
       </cac:TaxSubtotal>
   </cac:TaxTotal>
+  <cac:InvoiceLine>
+    <cac:AllowanceCharge>
+      <cbc:ChargeIndicator>false</cbc:ChargeIndicator>
+      <cac:TaxCategory>
+        <cbc:ID>S</cbc:ID>
+        <cac:TaxScheme>
+          <cbc:ID>VAT</cbc:ID>
+        </cac:TaxScheme>
+      </cac:TaxCategory>
+    </cac:AllowanceCharge>
+  </cac:InvoiceLine>
 </Invoice>
