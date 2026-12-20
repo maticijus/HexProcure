@@ -119,14 +119,14 @@ class Binding {
   resolve(from: XmlNode, steps: Step[]): XmlNode[] {
     const found: XmlNode[] = [];
     const read: XmlNode[] = [];
-    const walk = (node: XmlNode, index: number, trail: XmlNode[]) => {
+    const walk = (at: XmlNode, index: number, trail: XmlNode[]) => {
       if (index === steps.length) {
-        found.push(node);
+        found.push(at);
         read.push(...trail);
         return;
       }
       const step = steps[index];
-      for (const child of node.children) {
+      for (const child of at.children) {
         if (child.name !== step.name) continue;
         const verdict = step.predicate ? this.holds(child, step.predicate) : { ok: true, seen: [] };
         if (verdict.ok) walk(child, index + 1, [...trail, child, ...verdict.seen]);
