@@ -26,7 +26,7 @@ A **rule** has a key (for example `uk.due_date`), a check, a level, parameters, 
 
 **Parameters** (all optional, validated on every edit): `thresholdMinor` with `thresholdCurrency` (an invoice in that currency below the threshold gives `NOT_APPLICABLE`; an invoice in another currency is not converted and the rule runs), `allowedRatesBps` (at most 20 unique integers from 0 to 10000), `idFormat`, `currency`, `toleranceMinor` (0 to 1,000,000), `maxAgeDays` and `maxFutureDays` (0 to 3650). Money is in integer minor units. A parameter that the check kind does not read is refused.
 
-**A rule that needs a field.** A rule names the fields it reads. Some fields are not held by the app today: the supply date and the supplier tax id, legal name, address and country. A rule that needs one of them is shipped at level `OFF`, cannot be raised above `OFF`, and shows as `NOT_CHECKED` whatever its level. It starts to work only after a later version of the app holds the field.
+**A rule that needs a field.** A rule names the fields it reads. Some fields are not held by the app today: the supply date and the supplier tax id, legal name, address and country. A rule that needs one of them is shipped at level `OFF`, cannot be raised above `OFF`, and so gives no result. It starts to work only after a later version of the app holds the field.
 
 **Why BLOCK is limited to fields that can be corrected.** A block on approval only helps if the person can clear it. Today a saved invoice can change its issue date, due date and payment terms and nothing else (`PATCH /invoices/:id`); its number, currency, stated tax and lines cannot be changed. A rule that reads a field that cannot be corrected after saving has a highest level of `WARN`, and the server refuses `BLOCK` for it. A rule on the issue date or the due date can go up to `BLOCK`. The tax comparison cannot be raised to `BLOCK` for this reason. The column "Highest level" in the tables below shows the limit of each rule.
 
@@ -41,8 +41,8 @@ All of this is done by an ADMIN on the page `/admin/invoice-rules` (FINANCE can 
 - **Compare**: the page and `GET /invoice-rules/active` show, per rule, what differs from the shipped template.
 - **Reset**: reset one rule, or the whole set, to the shipped template. Reset all also takes the version and as-of date of the shipped template and adds or removes rules so that the set matches it.
 - **Turn off**: no set is active afterwards and no check runs; the row is kept.
-- Every change is audited as `invoice_rule_set`: `APPLIED`, `RULE_CHANGED`, `RULE_RESET`, `SET_RESET` (with `changed`, `added` and `removed`) and `TURNED_OFF`, with the old and the new value.
-- Every write takes the `version` of the set. Take it from the apply answer or from a read; a stale one is refused with 409. Set versions never repeat across sets, so a version from a replaced set is stale.
+- Every change is audited as `invoice_rule_set`: `APPLIED` (with `templateKey`, `templateVersion` and `replacedSetId`), `RULE_CHANGED` and `RULE_RESET` (with the old and the new value), `SET_RESET` (with `changed`, `added` and `removed`) and `TURNED_OFF` (with `templateKey`).
+- Every change to the active set (edit, reset one, reset all) takes the `version` of the set. Take it from the apply answer or from a read; a stale one is refused with 409. Set versions never repeat across sets, so a version from a replaced set is stale.
 
 ## What the check does in the invoice flow
 
@@ -56,11 +56,11 @@ All of this is done by an ADMIN on the page `/admin/invoice-rules` (FINANCE can 
 
 ## A new app version and an active set
 
-An active set is your copy. A new app version does not change it. If the shipped template has a higher version than your set, the page shows a notice that names the rules which can now be checked; nothing changes until an ADMIN resets a rule or the whole set, or applies the template again.
+An active set is your copy. A new app version does not change it. If the shipped template has a higher version than your set, the page shows a notice that names the rules the newer template adds or changes; nothing changes until an ADMIN resets a rule or the whole set, or applies the template again.
 
 ## What is not covered
 
-- The rules that each member state adds to the EU template, and the rules of any country that has no template.
+- The national rules of the member states, and the rules of any country that has no template.
 - E-invoicing mandates and the formats they use. The XML import reads fields and checks the shape of a file; it validates no schema.
 - Which tax applies to a supply, and at what rate. The rate list only says which rates may appear.
 - Credit notes.

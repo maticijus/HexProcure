@@ -471,8 +471,8 @@ flowchart LR
 - A credit note is not sent to QuickBooks. Book the vendor credit there by hand.
 - A goods credit line must carry a unit price that the credited invoice billed on that order line, so a price-only rebate on order goods cannot be entered.
 - Returns to supplier are not built.
-- Invoice rules: the lists are a starting point, not tax or legal advice. The EU template covers the VAT Directive only. The US template is business practice only and sets no invoice content.
-- Invoice rules: a rule that needs a field the app does not hold (supply date, supplier tax id, legal name, address, country) ships `OFF`, cannot be raised and shows `NOT_CHECKED`.
+- Invoice rules: the lists are a starting point, not tax or legal advice. The EU template takes its legal rules from the VAT Directive only and leaves out the national rules of the member states. The US template is business practice only.
+- Invoice rules: a rule that needs a field the app does not hold (supply date, supplier tax id, legal name, address, country) ships `OFF`, cannot be raised and gives no result.
 - Invoice rules: `BLOCK` is refused for a rule that reads a field that cannot be corrected after the invoice is saved (only the issue date, due date and payment terms can be changed); the tax comparison is at most `WARN`.
 - Invoice rules: credit notes are not checked. The check runs on invoices that are not yet `APPROVED`, `REJECTED` or `VOIDED`.
 - Invoice rules: the active rule set is read without a lock during approval, so a rule raised at the same moment may not apply to that approval.
