@@ -114,7 +114,7 @@ describe("the rule check in the flow", () => {
 
   it("the approval goes through after the due date is filled", async () => {
     const a = await admin();
-    const { s, invoice } = await orderInvoice();
+    const { invoice } = await orderInvoice();
     await applyRuleTemplate("uk", { replace: false }, a.id);
     await setLevel(a.id, "uk.due_date", "BLOCK");
     await db.update(invoices).set({ dueDate: "2099-01-31" }).where(eq(invoices.id, invoice.id));
@@ -180,7 +180,7 @@ describe("the rule check in the flow", () => {
 
   it("an approved invoice has ruleCheck null", async () => {
     const a = await admin();
-    const { s, invoice } = await orderInvoice();
+    const { invoice } = await orderInvoice();
     await applyRuleTemplate("uk", { replace: false }, a.id);
     await approveInvoice(invoice.id, (await financeTwo()).id);
     expect((await getInvoice(invoice.id)).ruleCheck).toBeNull();
