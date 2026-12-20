@@ -94,8 +94,8 @@ class Binding {
     return this.refText.get(id);
   }
 
-  private holds(node: XmlNode, predicate: Predicate): boolean {
-    let targets = [node];
+  private holds(element: XmlNode, predicate: Predicate): boolean {
+    let targets = [element];
     for (const name of predicate.path) {
       targets = targets.flatMap((t) => t.children.filter((c) => c.name === name));
       for (const t of targets) this.visited.add(t);
@@ -125,11 +125,11 @@ class Binding {
     return current;
   }
 
-  fill(node: XmlNode, groupId: string, line?: number): Group {
+  fill(element: XmlNode, groupId: string, line?: number): Group {
     const group: Group = { bt: {}, bg: {} };
     if (line !== undefined) group.line = line;
     for (const { row, steps } of this.table.byGroup.get(groupId) ?? []) {
-      const matches = this.resolve(node, steps);
+      const matches = this.resolve(element, steps);
       if (row.id.startsWith("BT-")) {
         const values: Val[] = [];
         for (const match of matches) {
@@ -154,8 +154,8 @@ function sample(path: string[]): string {
 function unreadElements(root: XmlNode, visited: Set<XmlNode>, sampleLimit: number): { count: number; samples: string[] } {
   let count = 0;
   const samples: string[] = [];
-  const walk = (node: XmlNode, path: string[]) => {
-    for (const child of node.children) {
+  const walk = (parent: XmlNode, path: string[]) => {
+    for (const child of parent.children) {
       const at = [...path, child.name];
       if (visited.has(child)) {
         walk(child, at);
@@ -171,13 +171,13 @@ function unreadElements(root: XmlNode, visited: Set<XmlNode>, sampleLimit: numbe
 }
 
 export function bindTable(
-  node: XmlNode,
+  root: XmlNode,
   rows: BindingRow[],
   sampleLimit = MAX_SAMPLES,
 ): { doc: Group; unread: { count: number; samples: string[] } } {
-  const binding = new Binding(node, compile(rows));
-  const doc = binding.fill(node, "ROOT");
-  return { doc, unread: unreadElements(node, binding.visited, sampleLimit) };
+  const binding = new Binding(root, compile(rows));
+  const doc = binding.fill(root, "ROOT");
+  return { doc, unread: unreadElements(root, binding.visited, sampleLimit) };
 }
 
 /** Reads the node tree of a document into the groups of the EN 16931 model. Reads nothing as a number. */
