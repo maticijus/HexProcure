@@ -7,6 +7,7 @@ import { isInvoiceOverdue } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
 import { loadOpenInvoices } from "./payables";
 import { ruleCheckFor } from "./invoice-rules-check";
+import { newestEInvoiceCheck } from "./einvoice-check-read";
 import { BILLING_NET, DomainError, CREDIT_SIGN } from "./p2p/shared";
 
 export const DEFAULT_LIMIT = 50;
@@ -466,6 +467,7 @@ export async function getInvoice(id: string, today: string = todayIso()) {
     ...paymentFields(h, today),
     exceptions: h.exceptions,
     ruleCheck,
+    einvoiceCheck: await newestEInvoiceCheck(id),
     lines: mapped,
     approvalSteps: approvalSteps.map((a) => ({
       sequence: num(a.sequence),

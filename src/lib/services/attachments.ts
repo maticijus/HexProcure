@@ -6,6 +6,7 @@ import { DomainError } from "./p2p";
 import { audit, type DbOrTx } from "./p2p/shared";
 import type { FileStore } from "@/lib/storage/file-store";
 import { createFileStoreFromEnv } from "@/lib/storage/create-file-store";
+import { summariseEInvoice } from "./einvoice-check";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
@@ -120,6 +121,8 @@ export async function uploadAttachment(
   if (!actor) throw new DomainError("NOT_FOUND", "Unknown user");
   if (input.entityType !== "contract") await assertEntityExists(input.entityType, input.entityId, db);
 
+  // Computed from the uploaded bytes only; nothing the browser sends can set it. Null when the file is no readable e-invoice.
+  const einvoiceCheck = input.entityType === "invoice" ? summariseEInvoice(input.content) : null;
   const storageKey = await store.put(input.content);
   try {
     return await db.transaction(async (tx) => {
@@ -134,6 +137,7 @@ export async function uploadAttachment(
           sizeBytes: input.content.length,
           storageKey,
           uploadedByUserId: input.actorUserId,
+          einvoiceCheck,
         })
         .returning();
       return row;
@@ -151,7 +155,22 @@ export async function listAttachments(actor: AttachmentActor) {
         sql`${attachments.entityType} <> 'contract'`,
         sql`${attachments.entityId} IN (SELECT id FROM contracts WHERE owner_user_id = ${actor.id})`,
       );
-  return db.select().from(attachments).where(visible).orderBy(desc(attachments.createdAt)).limit(100);
+  return db
+    .select({
+      id: attachments.id,
+      entityType: attachments.entityType,
+      entityId: attachments.entityId,
+      filename: attachments.filename,
+      mimeType: attachments.mimeType,
+      sizeBytes: attachments.sizeBytes,
+      storageKey: attachments.storageKey,
+      uploadedByUserId: attachments.uploadedByUserId,
+      createdAt: attachments.createdAt,
+    })
+    .from(attachments)
+    .where(visible)
+    .orderBy(desc(attachments.createdAt))
+    .limit(100);
 }
 
 async function assertContractFileAccess(row: { entityType: string; entityId: string }, actor: AttachmentActor) {
