@@ -5,8 +5,9 @@ before), and `ee/` carries its own licence.
 
 | Part | Licence | File |
 |---|---|---|
-| Everything outside `ee/` | Apache License, Version 2.0 (open source) | [`LICENSE`](../LICENSE), [`NOTICE`](../NOTICE) |
+| Everything outside `ee/` and `src/lib/einvoice/__fixtures__/en16931/` | Apache License, Version 2.0 (open source) | [`LICENSE`](../LICENSE), [`NOTICE`](../NOTICE) |
 | `ee/` | HexProcure Commercial Licence (source-available, not open source) | [`ee/LICENSE`](../ee/LICENSE) |
+| `src/lib/einvoice/__fixtures__/en16931/` | European Union Public Licence (EUPL) version 1.2: unmodified third-party test files | [`LICENSE.txt`](../src/lib/einvoice/__fixtures__/en16931/LICENSE.txt) |
 | `services/ocr/` | Our code: Apache-2.0. Depends on PyMuPDF: GNU AGPL 3.0 | see below |
 
 Third-party dependencies keep their own licences. One to know about: the OCR

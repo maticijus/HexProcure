@@ -53,8 +53,11 @@ Each release is cut only when its content is on `main` with green CI.
 
 ### 0.5.0: European e-invoices in depth
 
-- EN 16931 validation on import, with the failed rules shown on the invoice.
-- Reading the XML that is embedded in a PDF invoice.
+- 206 of the 223 EN 16931 business rules of release 1.3.17 run on an imported file and on
+  an attached XML or PDF, with the failed rules shown on the invoice; 17 code list rules,
+  the syntax binding rules and a schema check are not run (built on the run branch;
+  `main` once it merges; see [einvoice.md](einvoice.md)).
+- Reading the XML that is embedded in a PDF invoice (built on the run branch, same note).
 
 ### 0.6.0: proof
 
