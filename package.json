@@ -1,6 +1,6 @@
 {
   "name": "hexprocure",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Open-core procure-to-pay: the core is Apache-2.0, ee/ is under the HexProcure Commercial Licence, and nothing is gated yet.",
   "license": "(Apache-2.0 AND LicenseRef-HexProcure-Commercial)",
   "private": true,

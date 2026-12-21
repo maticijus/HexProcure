@@ -35,31 +35,27 @@ upgrade without surprises. Five conditions, all required:
 
 ## Releases on the way
 
-Each release is cut only when its content is on `main` with green CI.
+Each release is cut only when its content is on `main` with green CI. The work first
+planned as 0.4.0 and 0.5.0 shipped together as 0.4.0, so the later numbers moved up by one.
 
-### 0.4.0: close the loop
+### 0.4.0: close the loop, European e-invoices (released 2026-12-21)
 
 - Invoice rule templates for the EU, the UK and the US that an ADMIN applies and then
-  edits (on `main`).
+  edits.
 - Reject of an invoice without an order and of a credit note; void of a credit note;
   withdraw, edit, cancel and resubmit of a requisition; the payment file "sent" mark
-  and the release of one invoice from a sent file (on `main`).
+  and the release of one invoice from a sent file.
 - A rejected invoice goes back to the person who entered it, who edits and resubmits
   it; reject for an invoice that has a purchase order; a requester cannot approve
   their own requisition, and the person who entered an invoice or a credit note
   cannot approve it; a paid invoice shows zero open; the MCP server knows every
-  status the app has; the README says how the project uses AI coding agents (on
-  `main`).
-
-### 0.5.0: European e-invoices in depth
-
+  status the app has; the README says how the project uses AI coding agents.
 - 206 of the 223 EN 16931 business rules of release 1.3.17 run on an imported file and on
   an attached XML or PDF, with the failed rules shown on the invoice; 17 code list rules,
-  the syntax binding rules and a schema check are not run (built on the run branch;
-  `main` once it merges; see [einvoice.md](einvoice.md)).
-- Reading the XML that is embedded in a PDF invoice (built on the run branch, same note).
+  the syntax binding rules and a schema check are not run (see [einvoice.md](einvoice.md)).
+- Reading the XML that is embedded in a PDF invoice.
 
-### 0.6.0: proof
+### 0.5.0: proof
 
 - A public demo instance that resets every night.
 - An install from one command, checked on a clean machine.
@@ -67,20 +63,20 @@ Each release is cut only when its content is on `main` with green CI.
 - A signed container image and a software bill of materials with each release.
 - An accessibility check of the app against WCAG 2.1 AA, with the result published.
 
-### 0.7.0: agents under limits
+### 0.6.0: agents under limits
 
 - A page that shows what each agent token did and what the app refused.
 - A scripted example that anyone can replay: an agent raises requisitions, the daily
   cap stops it, a person approves.
 
-### 0.8.0: the rest of the loop
+### 0.7.0: the rest of the loop
 
 - Returns to a supplier.
 - A change to a purchase order after it was issued.
 - A credit for a price-only rebate on order goods.
 - Two-factor login.
 
-### 0.9.0: freeze
+### 0.8.0: freeze
 
 - The versioning and deprecation policy, and the API, MCP and schema contract frozen
   under it.
