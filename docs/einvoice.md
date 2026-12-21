@@ -67,7 +67,7 @@ The rules number of a count line is the rules with an official case for core, an
 | One PDF, parsed | 16 MiB of bytes scanned, 100,000 parsed values, 64 KiB per token, 5,000 cross-reference subsections, a chain of 16 references, a name tree of depth 8 with 256 nodes |
 | Line numbers per finding | 20 |
 
-A PDF over a limit of the two PDF rows answers `PDF_LIMIT`.
+A PDF over a limit of the rows "One PDF, decoded" and "One PDF, parsed", or with an XML inside over 5 MiB, answers `PDF_LIMIT`.
 
 - **A reverse proxy is the place to refuse early.** Every POST route reads the whole declared body before it answers, also for a 403. A limit in front of the app refuses a large body before it reaches the server.
 - A PDF over its cap answers 413 with the PDF sentence: "The PDF is larger than 10 MiB." An XML over its cap answers 413 "The file is larger than 5 MiB."
