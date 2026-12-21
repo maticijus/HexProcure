@@ -40,7 +40,6 @@ The official test files of release 1.3.17 are in `src/lib/einvoice/__fixtures__/
 - The 62 official whole documents (18 UBL examples, 15 CII examples, 29 UBL documents) pass with no failed rule of the four batches.
 - **Rules that rest on this repository's own cases only (28),** because the official files hold no case for them: BR-B-01, BR-B-02, BR-CO-05, BR-CO-06, BR-CO-07, BR-CO-08, BR-DEC-01, BR-DEC-02, BR-DEC-05, BR-DEC-06, BR-DEC-09 to BR-DEC-20, BR-DEC-23, BR-DEC-24, BR-DEC-25, BR-DEC-27, BR-DEC-28 and BR-IC-10. The own cases are in `src/lib/einvoice/__fixtures__/own-cases/` (154 files).
 - **The CII proof is thin.** The official unit files hold two CII files with 9 expectations, for BR-CO-15 and BR-CO-17. For every other rule the CII branch is shown by the own cases, and by the 15 official CII example documents, over which no rule fails.
-- The suite compares the sentence of each rule with the record kept for it, character for character.
 
 ## What is not checked
 
