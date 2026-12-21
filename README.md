@@ -224,11 +224,15 @@ With `ANTHROPIC_API_KEY` set, the OCR text of each uploaded invoice and the line
 
 ### XML e-invoice import
 
-The **Import e-invoice (XML)** field on the New invoice page sends one file to `POST /api/v1/invoices/import`. It parses UBL 2.1 Invoice and CreditNote and CII CrossIndustryInvoice XML into a draft. No OCR sidecar and no LLM is involved, and the import writes nothing.
+The **Import e-invoice (XML), or a PDF with an XML invoice attached** field on the New invoice page sends one file to `POST /api/v1/invoices/import`. It reads UBL 2.1 Invoice and CreditNote and CII CrossIndustryInvoice XML, bare or attached to a PDF as `factur-x.xml`, `zugferd-invoice.xml` or `xrechnung.xml`, into a draft. No OCR sidecar and no LLM is involved, and the import writes nothing.
 
 - The file fills the matching form: invoice with a purchase order, invoice without one, or credit note. Links are only proposed: a purchase order by its full id, a supplier by name, a credited invoice by supplier and number. Nothing is created from the file.
-- A person checks the values, completes the form and saves. The XML is then attached to the saved invoice; if that fails, the page says so and links to the invoice.
-- A file with a DOCTYPE or entity declaration, a processing instruction other than the XML declaration, text that is not UTF-8, more than 5 MiB, more than 500 lines, an unsupported root or type code, or a currency other than that of the purchase order or the credited invoice it names is refused with a fixed message.
+- A rule list runs over the file: 206 EN 16931 business rules from release 1.3.17 of the validation artefacts, shown as the rules that failed with a fixed sentence each. The list never stops the save and never blocks approval. The same check runs on an XML or PDF attached to an invoice, and the invoice page shows its result.
+- A person checks the values, completes the form and saves. The file is then attached to the saved invoice; if that fails, the page says so and links to the invoice.
+- A file with no lines, for example a hybrid PDF of a profile that carries totals only, is refused with the rule list and no draft.
+- A file with a DOCTYPE or entity declaration, a processing instruction other than the XML declaration, text that is not UTF-8, an XML over 5 MiB, a PDF over 10 MiB, more than 500 lines, an unsupported root or type code, or a currency other than that of the purchase order or the credited invoice it names is refused with a fixed message.
+
+What is read, which rules run, how they are proven and what is not checked: [docs/einvoice.md](docs/einvoice.md). Limits and edge cases: [docs/limits.md](docs/limits.md#e-invoice-checks).
 
 ## Auth
 
@@ -458,7 +462,6 @@ What is not built yet. How each finished feature behaves at its edges is in [doc
 - A rejected or voided credit note is final: no route reopens it, so it is entered again.
 - API tokens cannot decide an approval step, approve an invoice, or reject, void, withdraw, cancel or resubmit: a signed-in person does that. An agent token can only auto-approve requisitions inside its daily cap.
 - Invoice rules are a starting point, not tax or legal advice; credit notes are not checked.
-- XML e-invoice import: no schema validation, and XML embedded in a PDF is not read.
 - An install with one ADMIN and no second eligible user cannot approve what that user entered, confirm bank details or export a payment file.
 
 ## Editions
@@ -476,8 +479,10 @@ proposed prices:
 
 ## License
 
-Everything outside [`ee/`](ee/) is licensed under the Apache License,
-Version 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party
+Everything outside [`ee/`](ee/) and
+[`src/lib/einvoice/__fixtures__/en16931/`](src/lib/einvoice/__fixtures__/en16931/)
+is licensed under the Apache License, Version 2.0, see [LICENSE](LICENSE) and
+[NOTICE](NOTICE). Third-party
 dependencies keep their own licences. The OCR service in
 [`services/ocr/`](services/ocr/) is our code under Apache-2.0, but it depends
 on PyMuPDF, which is licensed under the GNU AGPL 3.0; see
@@ -505,3 +510,12 @@ licence. It carries the HexProcure Commercial Licence, see
 [ee/LICENSE](ee/LICENSE). Copies of the code outside `ee/` published before
 the switch remain licensed to their recipients under MIT. Details:
 [docs/licensing.md](docs/licensing.md).
+
+The folder
+[`src/lib/einvoice/__fixtures__/en16931/`](src/lib/einvoice/__fixtures__/en16931/)
+holds unmodified copies of test and example files of the EN 16931 validation
+artefacts, release 1.3.17, from
+https://github.com/ConnectingEurope/eInvoicing-EN16931. These files are
+licensed under the European Union Public Licence (EUPL) version 1.2, not under
+the Apache License. The licence text and a README are in that folder. The
+files are test data: no code of the app imports them.
