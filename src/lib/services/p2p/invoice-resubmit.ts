@@ -133,6 +133,7 @@ export async function resubmitInvoice(invoiceId: string, input: CreateInvoiceInp
         unitPriceMinor: l.unitPriceMinor!,
         amountMinor: l.amountMinor ?? null,
         taxRateBps: l.taxRateBps ?? null,
+        taxCategory: l.taxCategory ?? null,
       })),
     );
     await tx.delete(invoiceApprovals).where(eq(invoiceApprovals.invoiceId, invoiceId));

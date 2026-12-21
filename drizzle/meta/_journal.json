@@ -225,6 +225,13 @@
       "when": 1797713432067,
       "tag": "0031_invoice_rule_sets",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797787306366,
+      "tag": "0032_einvoice_columns",
+      "breakpoints": true
     }
   ]
 }

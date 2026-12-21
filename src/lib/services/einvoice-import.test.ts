@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { EINVOICE_RULES, EInvoiceRefusal, type EInvoiceDraft } from "@/domain/einvoice";
+import { EInvoicePdfRefusal, PDF_EINVOICE_RULES, PDF_REFUSALS } from "@/domain/einvoice-pdf";
 import { db, pool } from "@/lib/db";
 import { invoices, purchaseOrders, suppliers } from "@/lib/db/schema";
 import { en } from "@/lib/i18n/en";
@@ -26,6 +27,8 @@ const draft = (over: Partial<EInvoiceDraft> = {}): EInvoiceDraft => ({
   statedNetMinor: null,
   statedTaxMinor: null,
   statedGrossMinor: null,
+  allowanceTotalMinor: 0,
+  chargeTotalMinor: 0,
   lines: [],
   warnings: [],
   ...over,
@@ -37,6 +40,14 @@ describe("einvoice refusal sentences", () => {
   it("every refusal rule has a catalog sentence", () => {
     const missing = EINVOICE_RULES.filter((rule) => !(`invoices.einvoice_refusal_${rule}` in en));
     expect(missing).toEqual([]);
+  });
+
+  it("every PDF refusal rule has a catalog sentence equal to its fixed sentence", () => {
+    expect(PDF_EINVOICE_RULES).toHaveLength(8);
+    for (const rule of PDF_EINVOICE_RULES) {
+      expect(en[`invoices.einvoice_refusal_${rule}` as keyof typeof en]).toBe(PDF_REFUSALS[rule]);
+      expect(einvoiceRefusalText(new EInvoicePdfRefusal(rule))).toBe(PDF_REFUSALS[rule]);
+    }
   });
 
   it("the processing instruction sentence names a stylesheet line", () => {

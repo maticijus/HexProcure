@@ -18,8 +18,11 @@ const webServerEnv: Record<string, string> = {
   INTEGRATION_ENC_KEY: process.env.INTEGRATION_ENC_KEY ?? "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
   NODE_ENV: "production",
   // The suite signs in about 19 times within a minute from one address; the
-  // production default of 10 would block it. Override with RATE_LIMIT_AUTH_PER_MIN.
+  // production default of 10 would block it. The mutations also pass the
+  // production default of 60 per minute. Both limits are raised for the suite.
+  // Override with RATE_LIMIT_AUTH_PER_MIN and RATE_LIMIT_MUTATION_PER_MIN.
   RATE_LIMIT_AUTH_PER_MIN: process.env.RATE_LIMIT_AUTH_PER_MIN ?? "1000",
+  RATE_LIMIT_MUTATION_PER_MIN: process.env.RATE_LIMIT_MUTATION_PER_MIN ?? "1000",
   PAYMENT_DEBTOR_NAME: "Hex E2E Buyer",
   PAYMENT_DEBTOR_IBAN: testIban("DE", "000000000000000002"),
 };

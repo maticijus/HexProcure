@@ -6,8 +6,9 @@ All notable changes to HexProcure are documented here, grouped loosely per
 ## [Unreleased]
 
 Closes the invoice without an order, the credit note, the requisition and the
-payment file in the ways the Known gaps of the last release listed. Apply migrations `0029`,
-`0030` and `0031` with `scripts/migrate.mjs` (see `docs/deployment.md`).
+payment file in the ways the Known gaps of the last release listed, and reads and checks
+e-invoices in more depth. Apply migrations `0029`,
+`0030`, `0031` and `0032` with `scripts/migrate.mjs` (see `docs/deployment.md`).
 
 ### Added
 
@@ -29,6 +30,12 @@ payment file in the ways the Known gaps of the last release listed. Apply migrat
 - Migrations `0029_invoice_close` and `0030_requisition_lifecycle`.
 - Webhook event `CREDIT_NOTE_VOIDED`.
 - The payments page reads the items of all listed payment files in one query (`listPaymentFileItems`); no route, role or status code changes.
+- **EN 16931 rule check of an e-invoice**: 206 of the 223 business rules of release 1.3.17 of the validation artefacts run over a UBL or CII file, with the failed rules, their level (`fatal` or `warning`), their count and up to 20 line numbers, and nothing from the file. `POST /api/v1/invoices/import` answers `validation` and `source` beside `draft` and `proposals`, and a refused file carries `details.validation` when the XML could be read. The list never blocks the save or an approval. 17 code list rules, the syntax binding rules and an XML schema check are not run; see `docs/einvoice.md`.
+- **XML inside a PDF**: the import field takes a PDF of up to 10 MiB with an attached `factur-x.xml`, `zugferd-invoice.xml` or `xrechnung.xml`, read by a reader in this repository with no new dependency. Six PDF refusals (`PDF_ENCRYPTED`, `PDF_DAMAGED`, `PDF_UNSUPPORTED`, `PDF_LIMIT`, `PDF_NO_EINVOICE`, `PDF_SEVERAL_EINVOICES`) answer 400 with `details.rule`.
+- **Stored file check**: an XML or PDF attached to an invoice is checked on upload from its bytes and the result is stored on the attachment (`attachments.einvoice_check`). `GET /api/v1/invoices/:id` returns `einvoiceCheck` with a `source` (`filename`, `uploadedBy`, `uploadedAt`), and the invoice page shows a card that names the file. It never blocks approval.
+- **Tax category on invoice lines**: `invoice_lines.tax_category` (null or one of `S`, `Z`, `E`, `AE`, `K`, `G`, `O`, `L`, `M`, `B`), `taxCategory` on the lines of `GET /api/v1/invoices/:id`, on the body of `POST /api/v1/invoices` and of a resubmit, and on the import draft. The import draft also carries `allowanceTotalMinor` and `chargeTotalMinor`, and three warnings name the summed allowance, the summed charge and the difference of the lines to the stated net. No rule check reads the category.
+- Migration `0032_einvoice_columns` (two nullable columns, no default).
+- `docs/einvoice.md`, and a section "E-invoice checks" in `docs/limits.md`.
 
 ### Changed
 
@@ -47,6 +54,10 @@ For integrators:
 - A file marked as sent can no longer be cancelled (409 `PAYMENT_FILE_SENT`).
 - Invoice detail labels: "Open (net)" on the invoice page and "Open amount (gross)" on the payments page.
 - The confirm text of a payment file cancel tells the user to mark the file as sent instead if it was already sent.
+- The reader of e-invoice XML keeps six attributes (`currencyID`, `unitCode`, `format`, `schemeID`, `listID`, `mimeCode`; `xmlns` declarations are read to check namespaces and not kept). A prefixed `currencyID` that is not the UBL attribute no longer reaches the mapper, and an element in a foreign namespace is no longer read: a file that puts invoice elements into a wrong namespace was read before and is now refused or read without them. No size, depth or count limit of the reader changed.
+- `POST /api/v1/invoices` and `POST /api/v1/invoices/:id/resubmit` answer 400 `VALIDATION`, not 500, for a body that is not an object and for a field of the wrong type (see `docs/api-contract.md`). A create body has no cap on its number of lines.
+- The proxy body buffer is 10 MiB plus 64 KiB for every route (`experimental.proxyClientMaxBodySize` in `next.config.ts`), so that a 10 MiB PDF import reaches its route whole. Next reads the whole declared body of a POST before any route answers, also for a 403.
+- The import answers 413 for an XML over 5 MiB, a PDF over 10 MiB and a `Content-Length` over 10 MiB plus 64 KiB; the last two carry the PDF sentence. The import field of the New invoice page is named "Import e-invoice (XML), or a PDF with an XML invoice attached".
 
 ### Fixed
 

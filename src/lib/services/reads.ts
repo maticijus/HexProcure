@@ -7,6 +7,7 @@ import { isInvoiceOverdue } from "@/domain/dates";
 import { todayIso } from "@/lib/timezone";
 import { loadOpenInvoices } from "./payables";
 import { ruleCheckFor } from "./invoice-rules-check";
+import { newestEInvoiceCheck } from "./einvoice-check-read";
 import { BILLING_NET, DomainError, CREDIT_SIGN } from "./p2p/shared";
 
 export const DEFAULT_LIMIT = 50;
@@ -389,7 +390,8 @@ export async function getInvoice(id: string, today: string = todayIso()) {
   const lines = (
     await db.execute(sql`
       SELECT il.id, il.po_line_id, COALESCE(il.description, pl.description) AS description, pl.kind,
-             il.cost_center_id, cc.name AS cost_center, il.quantity, il.unit_price_minor, il.amount_minor, il.tax_rate_bps
+             il.cost_center_id, cc.name AS cost_center, il.quantity, il.unit_price_minor, il.amount_minor, il.tax_rate_bps,
+             il.tax_category
       FROM invoice_lines il
       LEFT JOIN po_lines pl ON pl.id = il.po_line_id
       LEFT JOIN cost_centers cc ON cc.id = il.cost_center_id
@@ -417,6 +419,7 @@ export async function getInvoice(id: string, today: string = todayIso()) {
       amountMinor: l.amount_minor === null ? null : num(l.amount_minor),
       lineTotalMinor: billedMinor,
       taxRateBps: taxRateBps ?? null,
+      taxCategory: (l.tax_category as string | null) ?? null,
       lineTaxMinor: tax.lineTaxMinor[i],
     };
   });
@@ -466,6 +469,7 @@ export async function getInvoice(id: string, today: string = todayIso()) {
     ...paymentFields(h, today),
     exceptions: h.exceptions,
     ruleCheck,
+    einvoiceCheck: await newestEInvoiceCheck(id),
     lines: mapped,
     approvalSteps: approvalSteps.map((a) => ({
       sequence: num(a.sequence),

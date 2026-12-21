@@ -124,7 +124,7 @@ describe("mapEInvoice", () => {
 
   it("collapses a line that states no quantity and no price", () => {
     const draft = mapEInvoice(ubl({ InvoiceLine: { LineExtensionAmount: "5", Item: { Name: "Fee" } } }));
-    expect(draft.lines[0]).toEqual({ description: "Fee", quantity: 1, unitPriceMinor: 500, netMinor: 500, taxRateBps: null });
+    expect(draft.lines[0]).toEqual({ description: "Fee", quantity: 1, unitPriceMinor: 500, netMinor: 500, taxRateBps: null, taxCategory: null });
   });
 
   it("maps tax category S, L and M with a percent to the rate and every other category to null with a warning", () => {
@@ -166,7 +166,7 @@ describe("mapEInvoice", () => {
       { code: "NEGATIVE_LINE_LEFT_OUT", line: 2 },
       { code: "ALLOWANCE_LEFT_OUT" },
       { code: "CHARGE_LEFT_OUT" },
-      { code: "LINES_DO_NOT_ADD_UP" },
+      { code: "LINES_DO_NOT_ADD_UP", value: "5.00 EUR" },
     ]);
   });
 
@@ -331,5 +331,94 @@ describe("the item name beside the description", () => {
   it("sets no name where it equals the description", () => {
     expect(described("Desk lamp")).not.toHaveProperty("name");
     expect(described("Desk lamp", "Desk lamp")).not.toHaveProperty("name");
+  });
+});
+
+describe("tax category code, allowance and charge totals, and the values of three warnings", () => {
+  const allowance = (value: string, flag: string, currency = "EUR") => ({ ChargeIndicator: flag, Amount: amount(value, currency) });
+
+  it("keeps the code of one of the ten categories on the line and null for any other", () => {
+    const codes10 = ["S", "Z", "E", "AE", "K", "G", "O", "L", "M", "B"];
+    const other = ["X", "s", "bad value", ""];
+    const draft = mapEInvoice(
+      ubl({ InvoiceLine: [...codes10, ...other].map((ID) => line({ category: [{ ID, Percent: "19" }] })) }),
+    );
+    expect(draft.lines.map((l) => l.taxCategory)).toEqual([...codes10, null, null, null, null]);
+  });
+
+  it("gives null for a line with no category, in both syntaxes", () => {
+    expect(mapEInvoice(ubl({ InvoiceLine: [line({ category: undefined })] })).lines[0].taxCategory).toBeNull();
+    const reverse = ciiLine();
+    (reverse.SpecifiedLineTradeSettlement as Tree).ApplicableTradeTax = [{ CategoryCode: "AE", RateApplicablePercent: "0" }];
+    expect(mapEInvoice(cii("380", {}, [reverse])).lines[0].taxCategory).toBe("AE");
+  });
+
+  it("keeps the warning TAX_CATEGORY_NOT_STANDARD as it was", () => {
+    const draft = mapEInvoice(ubl({ InvoiceLine: [line({ category: [{ ID: "AE", Percent: "19" }] })] }));
+    expect(draft.warnings).toEqual([{ code: "TAX_CATEGORY_NOT_STANDARD", line: 1, value: "AE" }]);
+    expect(draft.lines[0].taxRateBps).toBeNull();
+  });
+
+  it("sums document level allowances and charges and names the amount left out", () => {
+    const draft = mapEInvoice(
+      ubl({
+        AllowanceCharge: [allowance("100.00", "false"), allowance("5.50", "false"), allowance("12.25", "true")],
+        LegalMonetaryTotal: { LineExtensionAmount: "20.00" },
+      }),
+    );
+    expect(draft.allowanceTotalMinor).toBe(10550);
+    expect(draft.chargeTotalMinor).toBe(1225);
+    expect(draft.warnings).toEqual([
+      { code: "ALLOWANCE_LEFT_OUT", value: "105.50 EUR" },
+      { code: "CHARGE_LEFT_OUT", value: "12.25 EUR" },
+    ]);
+  });
+
+  it("gives 0 for both totals when the document has none", () => {
+    const draft = mapEInvoice(ubl());
+    expect(draft.allowanceTotalMinor).toBe(0);
+    expect(draft.chargeTotalMinor).toBe(0);
+  });
+
+  it("gives null for a total with an amount that cannot be read and leaves the value off its warning", () => {
+    const draft = mapEInvoice(
+      ubl({
+        AllowanceCharge: [allowance("1.00", "false"), { ChargeIndicator: "false" }, allowance("x", "true"), allowance("2.00", "true", "USD")],
+      }),
+    );
+    expect(draft.allowanceTotalMinor).toBeNull();
+    expect(draft.chargeTotalMinor).toBeNull();
+    expect(draft.warnings).toEqual([{ code: "ALLOWANCE_LEFT_OUT" }, { code: "CHARGE_LEFT_OUT" }]);
+  });
+
+  it("reads CII allowance and charge amounts", () => {
+    const draft = mapEInvoice(
+      cii("380", {
+        SpecifiedTradeAllowanceCharge: [
+          { ChargeIndicator: { Indicator: "true" }, ActualAmount: "7.00" },
+          { ChargeIndicator: { Indicator: "false" }, ActualAmount: "3.00" },
+        ],
+      }),
+    );
+    expect(draft.chargeTotalMinor).toBe(700);
+    expect(draft.allowanceTotalMinor).toBe(300);
+    expect(draft.warnings.filter((w) => w.code.endsWith("LEFT_OUT"))).toEqual([
+      { code: "ALLOWANCE_LEFT_OUT", value: "3.00 EUR" },
+      { code: "CHARGE_LEFT_OUT", value: "7.00 EUR" },
+    ]);
+  });
+
+  it("states the difference between the stated net and the lines with the currency's decimals", () => {
+    const draft = mapEInvoice(ubl({ LegalMonetaryTotal: { LineExtensionAmount: "35.50" } }));
+    expect(draft.warnings).toEqual([{ code: "LINES_DO_NOT_ADD_UP", value: "15.50 EUR" }]);
+    const yenLine = {
+      ...line(),
+      LineExtensionAmount: amount("100", "JPY"),
+      Price: { PriceAmount: amount("50", "JPY") },
+    };
+    const yen = mapEInvoice(
+      ubl({ DocumentCurrencyCode: "JPY", InvoiceLine: [yenLine], LegalMonetaryTotal: { LineExtensionAmount: "40" } }),
+    );
+    expect(yen.warnings.find((w) => w.code === "LINES_DO_NOT_ADD_UP")?.value).toBe("60 JPY");
   });
 });

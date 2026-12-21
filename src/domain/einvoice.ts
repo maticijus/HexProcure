@@ -78,6 +78,8 @@ export interface EInvoiceLine {
   unitPriceMinor: number;
   netMinor: number;
   taxRateBps: number | null;
+  /** The code of the file when it is one of the ten the invoice line column holds, else null. */
+  taxCategory: string | null;
 }
 
 export interface EInvoiceDraft {
@@ -95,9 +97,14 @@ export interface EInvoiceDraft {
   statedNetMinor: number | null;
   statedTaxMinor: number | null;
   statedGrossMinor: number | null;
+  /** Sum of the document level allowances and charges; null when one amount cannot be read. */
+  allowanceTotalMinor: number | null;
+  chargeTotalMinor: number | null;
   lines: EInvoiceLine[];
   warnings: EInvoiceWarning[];
 }
+
+export const TAX_CATEGORY_CODES = ["S", "Z", "E", "AE", "K", "G", "O", "L", "M", "B"] as const;
 
 const all = (node: unknown): unknown[] => (node === undefined ? [] : Array.isArray(node) ? node : [node]);
 
@@ -150,6 +157,26 @@ function toMinor(text: string, currency: string): number | null {
   return parsed.ok ? parsed.minor : null;
 }
 
+/** Major unit text with the currency, from integer minor units: "100.00 NOK". */
+function describeMinor(minor: number, currency: string): string {
+  const digits = currencyDigits(currency);
+  const text = String(Math.abs(minor)).padStart(digits + 1, "0");
+  const whole = digits === 0 ? text : text.slice(0, -digits);
+  return `${minor < 0 ? "-" : ""}${digits === 0 ? whole : `${whole}.${text.slice(-digits)}`} ${currency}`;
+}
+
+/** Sum of the amounts of one kind; null when one cannot be read or is in another currency. */
+function sumCharges(amounts: unknown[], currency: string): number | null {
+  let sum = 0;
+  for (const node of amounts) {
+    const stated = attr(node, "currencyID");
+    const minor = stated !== "" && stated.toUpperCase() !== currency ? null : toMinor(raw(node), currency);
+    if (minor === null || !Number.isSafeInteger(sum + minor)) return null;
+    sum += minor;
+  }
+  return sum;
+}
+
 function headerAmount(node: unknown, currency: string, field: EInvoiceField): number | null {
   if (node === undefined) return null;
   assertCurrency(node, currency);
@@ -185,6 +212,8 @@ interface Header {
   tax: unknown[];
   gross: unknown;
   chargeFlags: string[];
+  /** The amount node of each document allowance or charge, in the order of chargeFlags. */
+  chargeAmounts: unknown[];
   lines: SourceLine[];
 }
 
@@ -226,6 +255,7 @@ function ublHeader(source: EInvoiceSource): Header {
     tax: each(tree, "TaxTotal").flatMap((t) => each(t, "TaxAmount")),
     gross: at(totals, "TaxInclusiveAmount"),
     chargeFlags: each(tree, "AllowanceCharge").map((c) => raw(at(c, "ChargeIndicator"))),
+    chargeAmounts: each(tree, "AllowanceCharge").map((c) => at(c, "Amount")),
     lines: each(tree, lineName).map((l) => ({
       name: raw(at(l, "Item", "Name")),
       text: [...new Set([raw(at(l, "Item", "Name")), raw(at(l, "Item", "Description"))].filter(Boolean))].join(" - "),
@@ -270,6 +300,7 @@ function ciiHeader({ tree }: EInvoiceSource): Header {
     tax: each(totals, "TaxTotalAmount"),
     gross: at(totals, "GrandTotalAmount"),
     chargeFlags: each(settlement, "SpecifiedTradeAllowanceCharge").map((c) => raw(at(c, "ChargeIndicator", "Indicator"))),
+    chargeAmounts: each(settlement, "SpecifiedTradeAllowanceCharge").map((c) => at(c, "ActualAmount")),
     lines: each(transaction, "IncludedSupplyChainTradeLineItem").map((l) => {
       const lineSettlement = at(l, "SpecifiedLineTradeSettlement");
       return {
@@ -333,6 +364,7 @@ function mapLine(line: SourceLine, position: number, currency: string, warnings:
     unitPriceMinor: exact ? unitPrice : netMinor,
     netMinor,
     taxRateBps: taxRate(line, position, warnings),
+    taxCategory: (TAX_CATEGORY_CODES as readonly string[]).includes(line.category) ? line.category : null,
   };
 }
 
@@ -374,17 +406,33 @@ export function mapEInvoice(source: EInvoiceSource): EInvoiceDraft {
   const charges = header.chargeFlags.map((flag) => flag === "true" || flag === "1");
   if (charges.includes(false)) warnings.push({ code: "ALLOWANCE_LEFT_OUT" });
   if (charges.includes(true)) warnings.push({ code: "CHARGE_LEFT_OUT" });
+  const allowanceTotalMinor = sumCharges(header.chargeAmounts.filter((_, i) => !charges[i]), currency);
+  const chargeTotalMinor = sumCharges(header.chargeAmounts.filter((_, i) => charges[i]), currency);
 
   const statedNetMinor = headerAmount(header.net, currency, "statedNet");
   const ownTax = header.tax.find((t) => ["", currency].includes(attr(t, "currencyID").toUpperCase()));
   const statedTaxMinor = headerAmount(ownTax, currency, "statedTax");
   const statedGrossMinor = headerAmount(header.gross, currency, "statedGross");
-  if (statedNetMinor !== null && lines.reduce((sum, l) => sum + l.netMinor, 0) !== statedNetMinor) {
+  const linesMinor = lines.reduce((sum, l) => sum + l.netMinor, 0);
+  if (statedNetMinor !== null && linesMinor !== statedNetMinor) {
     warnings.push({ code: "LINES_DO_NOT_ADD_UP" });
   }
-
   const credited = header.kind === "CREDIT_NOTE" ? header.credited.filter(Boolean) : [];
   if (credited.length > 1) warnings.push({ code: "MULTIPLE_CREDITED_INVOICES" });
+
+  const valueOf = (code: EInvoiceWarningCode): number | null =>
+    code === "ALLOWANCE_LEFT_OUT"
+      ? allowanceTotalMinor
+      : code === "CHARGE_LEFT_OUT"
+        ? chargeTotalMinor
+        : code === "LINES_DO_NOT_ADD_UP" && statedNetMinor !== null
+          ? Math.abs(statedNetMinor - linesMinor)
+          : null;
+  /** The three warnings that name an amount get it as major unit text with the currency. */
+  const named = warnings.map((w) => {
+    const minor = valueOf(w.code);
+    return minor === null ? w : { ...w, value: describeMinor(minor, currency) };
+  });
 
   return {
     format: source.format,
@@ -401,7 +449,9 @@ export function mapEInvoice(source: EInvoiceSource): EInvoiceDraft {
     statedNetMinor,
     statedTaxMinor,
     statedGrossMinor,
+    allowanceTotalMinor,
+    chargeTotalMinor,
     lines,
-    warnings,
+    warnings: named,
   };
 }

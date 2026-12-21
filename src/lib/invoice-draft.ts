@@ -20,6 +20,8 @@ export interface DraftLine {
   unitPrice: string;
   /** Tax rate as typed, in percent ("19", "7.5"). Blank or missing: unknown. */
   taxRate?: string;
+  /** The tax category code of an imported file, carried to the create body; the user does not edit it. */
+  taxCategory?: string | null;
 }
 
 export interface InvoicePayloadLine {
@@ -28,6 +30,7 @@ export interface InvoicePayloadLine {
   unitPriceMinor: number;
   amountMinor?: number;
   taxRateBps?: number;
+  taxCategory?: string;
 }
 
 function fractionDigits(currency: string): number {
@@ -91,6 +94,7 @@ export function toInvoicePayload(lines: DraftLine[], currency: string): InvoiceP
       unitPriceMinor: price.minor,
       ...(l.kind === "SERVICE" ? { amountMinor: price.minor } : {}),
       ...(rate.ok ? { taxRateBps: rate.bps } : {}),
+      ...(l.taxCategory ? { taxCategory: l.taxCategory } : {}),
     });
   }
   return payload;
@@ -119,6 +123,8 @@ export interface NoOrderDraftLine {
   unitPrice: string;
   taxRate: string;
   costCenterId: string;
+  /** As in DraftLine: from an imported file, not typed. */
+  taxCategory?: string | null;
 }
 
 /** Request lines of an invoice without a purchase order, or null when an entry cannot be read. */
@@ -134,6 +140,7 @@ export function toNoOrderPayload(lines: NoOrderDraftLine[], currency: string) {
       quantity: Number(l.quantity),
       unitPriceMinor: price.minor,
       ...(rate.ok ? { taxRateBps: rate.bps } : {}),
+      ...(l.taxCategory ? { taxCategory: l.taxCategory } : {}),
       costCenterId: l.costCenterId,
     });
   }
@@ -188,7 +195,8 @@ export function toCreditPayload(lines: CreditDraftLine[], currency: string) {
   return toNoOrderPayload(credited.map((l) => ({ ...l, costCenterId: l.costCenterId! })), currency);
 }
 
-export type ImportedLine = EInvoiceLine;
+/** A line of the import answer; a hand-built initial line (a resubmit) may leave the category out. */
+export type ImportedLine = Omit<EInvoiceLine, "taxCategory"> & { taxCategory?: string | null };
 
 const percent = (bps: number | null) => (bps === null ? "" : String(bps / 100));
 const matchKey = (text: string) => text.trim().toLowerCase();
@@ -200,6 +208,7 @@ export function importedNoOrderLines(draftLines: ImportedLine[], currency: strin
     unitPrice: toMajor(l.unitPriceMinor, currency),
     taxRate: percent(l.taxRateBps),
     costCenterId: "",
+    ...(l.taxCategory ? { taxCategory: l.taxCategory } : {}),
   }));
 }
 
@@ -225,9 +234,10 @@ export function applyImportedLines(lines: DraftLine[], draftLines: ImportedLine[
     const hit = hits.get(i);
     if (!hit) return unmatchedLine(line, currency);
     const taxRate = percent(hit.taxRateBps);
+    const taxCategory = hit.taxCategory ? { taxCategory: hit.taxCategory } : {};
     return line.kind === "SERVICE"
-      ? { ...line, quantity: "1", unitPrice: toMajor(hit.netMinor, currency), taxRate }
-      : { ...line, quantity: String(hit.quantity), unitPrice: toMajor(hit.unitPriceMinor, currency), taxRate };
+      ? { ...line, quantity: "1", unitPrice: toMajor(hit.netMinor, currency), taxRate, ...taxCategory }
+      : { ...line, quantity: String(hit.quantity), unitPrice: toMajor(hit.unitPriceMinor, currency), taxRate, ...taxCategory };
   });
   return { lines: applied, unmatched };
 }
@@ -245,4 +255,37 @@ export function applyImportedCreditLines(lines: CreditDraftLine[], draftLines: I
     return { ...line, quantity: String(hit.quantity), taxRate };
   });
   return { lines: applied, unmatched, priceDiffers };
+}
+
+interface StoredLine {
+  poLineId: string | null;
+  description: string | null;
+  costCenterId: string | null;
+  quantity: number;
+  unitPriceMinor: number;
+  lineTotalMinor: number;
+  taxRateBps: number | null;
+  taxCategory: string | null;
+}
+
+/** The lines a resubmit form on an order starts with: the stored values and the stored category. */
+export function resubmitOrderLines(stored: StoredLine[], orderLines: { id: string; description: string }[]): ImportedLine[] {
+  return stored.flatMap((l) => {
+    const described = orderLines.find((p) => p.id === l.poLineId)?.description;
+    return described === undefined
+      ? []
+      : [{ description: described, quantity: l.quantity, unitPriceMinor: l.unitPriceMinor, netMinor: l.lineTotalMinor, taxRateBps: l.taxRateBps, taxCategory: l.taxCategory }];
+  });
+}
+
+/** The lines a resubmit form without an order starts with. */
+export function resubmitNoOrderLines(stored: StoredLine[], currency: string): NoOrderDraftLine[] {
+  return stored.map((l) => ({
+    description: l.description ?? "",
+    quantity: String(l.quantity),
+    unitPrice: toMajor(l.unitPriceMinor, currency),
+    taxRate: percent(l.taxRateBps),
+    costCenterId: l.costCenterId ?? "",
+    ...(l.taxCategory ? { taxCategory: l.taxCategory } : {}),
+  }));
 }

@@ -26,8 +26,10 @@ describe("bytes to draft", () => {
       statedNetMinor: 24000,
       statedTaxMinor: 4560,
       statedGrossMinor: 28560,
+      allowanceTotalMinor: 0,
+      chargeTotalMinor: 0,
       lines: [
-        { description: "Desk lamp", quantity: 4, unitPriceMinor: 1250, netMinor: 5000, taxRateBps: 1900 },
+        { description: "Desk lamp", quantity: 4, unitPriceMinor: 1250, netMinor: 5000, taxRateBps: 1900, taxCategory: "S" },
         {
           description: "Fitting hours - On site (qty 2.5 HUR at 76.00)",
           name: "Fitting hours",
@@ -35,6 +37,7 @@ describe("bytes to draft", () => {
           unitPriceMinor: 19000,
           netMinor: 19000,
           taxRateBps: 1900,
+          taxCategory: "S",
         },
       ],
       warnings: [{ code: "LINE_COLLAPSED", line: 2 }],
@@ -50,7 +53,7 @@ describe("bytes to draft", () => {
     expect([draft.format, draft.kind, draft.number]).toEqual(["UBL", "CREDIT_NOTE", "FX-CN-007"]);
     expect(draft.creditedInvoiceNumber).toBe("FX-2026-001");
     expect(draft.lines).toEqual([
-      { description: "Desk lamp", quantity: 1, unitPriceMinor: 1250, netMinor: 1250, taxRateBps: null },
+      { description: "Desk lamp", quantity: 1, unitPriceMinor: 1250, netMinor: 1250, taxRateBps: null, taxCategory: "AE" },
     ]);
     expect(draft.warnings).toContainEqual({ code: "TAX_CATEGORY_NOT_STANDARD", line: 1, value: "AE" });
   });
@@ -71,7 +74,9 @@ describe("bytes to draft", () => {
       statedNetMinor: 2400,
       statedTaxMinor: 180,
       statedGrossMinor: 2580,
-      lines: [{ description: "Copper wire \u2013 10 m", quantity: 3, unitPriceMinor: 800, netMinor: 2400, taxRateBps: 750 }],
+      allowanceTotalMinor: 0,
+      chargeTotalMinor: 0,
+      lines: [{ description: "Copper wire \u2013 10 m", quantity: 3, unitPriceMinor: 800, netMinor: 2400, taxRateBps: 750, taxCategory: "S" }],
       warnings: [],
     });
   });

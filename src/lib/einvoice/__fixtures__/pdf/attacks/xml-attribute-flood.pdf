@@ -1,0 +1,42 @@
+%PDF-1.7
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> /AF [11 0 R]  >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+endobj
+4 0 obj
+<< /Names [(factur-x.xml) 11 0 R] >>
+endobj
+10 0 obj
+<< /Type /EmbeddedFile /Subtype /text#2Fxml /Filter /FlateDecode /Length 438 >>
+stream
+x«Tþ<?xml version="1.0"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2">
+<ID a0="1" a1="1" a2="1" a3="1" a4="1" a5="1" a6="1" a7="1" a8="1" a9="1" a10="1" a11="1" a12="1" a13="1" a14="1" a15="1" a16="1" a17="1" a18="1" a19="1" a20="1" a21="1" a22="1" a23="1" a24="1" a25="1" a26="1" a27="1" a28="1" a29="1" a30="1" a31="1" a32="1" a33="1" a34="1" a35="1" a36="1" a37="1" a38="1" a39="1">1</ID>
+</Invoice>
+ÿe\
+endstream
+endobj
+11 0 obj
+<< /Type /Filespec /F (factur-x.xml) /UF (factur-x.xml) /EF << /F 10 0 R /UF 10 0 R >> /AFRelationship /Data >>
+endobj
+xref
+0 5
+0000000000 65535 f 
+0000000015 00000 n 
+0000000112 00000 n 
+0000000169 00000 n 
+0000000240 00000 n 
+10 2
+0000000292 00000 n 
+0000000844 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R  >>
+startxref
+972
+%%EOF

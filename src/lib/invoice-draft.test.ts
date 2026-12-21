@@ -317,3 +317,51 @@ describe("unmatched service lines", () => {
     expect(toInvoicePayload(next.map((l) => (l.kind === "SERVICE" ? { ...l, unitPrice: "" } : l)), "EUR")).toEqual([{ poLineId: "g1", quantity: 1, unitPriceMinor: 9_900 }]);
   });
 });
+
+describe("the tax category of an imported line", () => {
+  const reverse = { description: "Desk lamp", quantity: 2, unitPriceMinor: 1000, netMinor: 2000, taxRateBps: null, taxCategory: "AE" };
+
+  it("rides from an order line match to the create body, without a typed rate", () => {
+    const lines = applyImportedLines(prefillLines([{ ...goods, description: "Desk lamp" }], "EUR"), [reverse], "EUR").lines;
+    expect(lines[0].taxCategory).toBe("AE");
+    expect(toInvoicePayload(lines, "EUR")).toEqual([{ poLineId: "g1", quantity: 2, unitPriceMinor: 1000, taxCategory: "AE" }]);
+  });
+
+  it("rides through the lines of an invoice without an order", () => {
+    const lines = importedNoOrderLines([reverse, { ...reverse, taxCategory: null }], "EUR").map((l) => ({ ...l, costCenterId: "c1" }));
+    expect(toNoOrderPayload(lines, "EUR")).toEqual([
+      { description: "Desk lamp", quantity: 2, unitPriceMinor: 1000, taxCategory: "AE", costCenterId: "c1" },
+      { description: "Desk lamp", quantity: 2, unitPriceMinor: 1000, costCenterId: "c1" },
+    ]);
+  });
+
+  it("sends none from a credit note, whose lines come from the credited invoice", () => {
+    const credited = prefillCreditLines(
+      [{ poLineId: null, costCenterId: "c1", costCenter: "Ops", description: "Desk lamp", kind: "GOODS", quantity: 2, unitPriceMinor: 1000, lineTotalMinor: 2000, taxRateBps: 1900 }],
+      "EUR",
+    );
+    const applied = applyImportedCreditLines(credited, [reverse], "EUR").lines;
+    expect(toCreditPayload(applied, "EUR")?.every((l) => !("taxCategory" in l))).toBe(true);
+  });
+});
+
+describe("resubmit lines keep the tax category of the stored line", () => {
+  const stored = [
+    { poLineId: "g1", description: "Desk lamp", costCenterId: "c1", quantity: 2, unitPriceMinor: 1000, lineTotalMinor: 2000, taxRateBps: null, taxCategory: "AE" },
+    { poLineId: "g2", description: "Chair", costCenterId: null, quantity: 1, unitPriceMinor: 500, lineTotalMinor: 500, taxRateBps: 1900, taxCategory: null },
+  ];
+
+  it("an order invoice form starts with the code and sends it again", async () => {
+    const { resubmitOrderLines } = await import("./invoice-draft");
+    const initial = resubmitOrderLines(stored, [{ id: "g1", description: "Desk lamp" }, { id: "g2", description: "Chair" }]);
+    expect(initial.map((l) => l.taxCategory ?? null)).toEqual(["AE", null]);
+    const applied = applyImportedLines(prefillLines([{ ...goods, id: "g1", description: "Desk lamp" }], "EUR"), initial, "EUR").lines;
+    expect(toInvoicePayload(applied, "EUR")?.[0].taxCategory).toBe("AE");
+  });
+
+  it("an invoice without an order sends the code again", async () => {
+    const { resubmitNoOrderLines } = await import("./invoice-draft");
+    const lines = resubmitNoOrderLines(stored, "EUR");
+    expect(toNoOrderPayload(lines.map((l) => ({ ...l, costCenterId: "c1" })), "EUR")?.map((l) => l.taxCategory ?? null)).toEqual(["AE", null]);
+  });
+});

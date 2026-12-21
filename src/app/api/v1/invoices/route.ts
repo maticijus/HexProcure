@@ -26,6 +26,7 @@ interface CreateInvoiceBody {
     unitPriceMinor?: number;
     amountMinor?: number;
     taxRateBps?: number | null;
+    taxCategory?: string | null;
   }[];
 }
 
@@ -34,7 +35,10 @@ export async function POST(request: Request) {
     const actor = await getActor(request);
     return await withIdempotency(request, actor, async () => {
       const body = await readJson<CreateInvoiceBody>(request);
-      if (!body.supplierId || !body.number?.trim()) {
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return NextResponse.json({ error: { code: "VALIDATION", message: "the body must be a JSON object" } }, { status: 400 });
+      }
+      if (!body.supplierId || typeof body.number !== "string" || !body.number.trim()) {
         return NextResponse.json(
           { error: { code: "VALIDATION", message: "supplierId and number are required" } },
           { status: 400 },
@@ -66,6 +70,7 @@ export async function POST(request: Request) {
             unitPriceMinor: l?.unitPriceMinor,
             amountMinor: l?.amountMinor,
             taxRateBps: l?.taxRateBps,
+            taxCategory: l?.taxCategory,
           })),
         },
         actor.id,

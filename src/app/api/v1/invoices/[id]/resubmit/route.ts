@@ -40,6 +40,7 @@ export async function POST(
           unitPriceMinor: l?.unitPriceMinor,
           amountMinor: l?.amountMinor,
           taxRateBps: l?.taxRateBps,
+          taxCategory: l?.taxCategory,
         })),
       },
       actor.id,

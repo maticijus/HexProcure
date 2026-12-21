@@ -16,6 +16,7 @@ import { exceptionSentence } from "@/lib/exception-text";
 import { isUuid } from "@/lib/ids";
 import { getCurrentUser } from "@/lib/session";
 import { getInvoice } from "@/lib/services/reads";
+import { ruleFieldsByKey } from "@/lib/services/einvoice-check-read";
 import { DomainError } from "@/lib/services/p2p";
 import { todayIso } from "@/lib/timezone";
 import { enumLabel, t } from "@/lib/i18n";
@@ -47,6 +48,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   if (!data) notFound();
   const { invoice, exceptions, poCreatedAt, poLineNames } = data;
   const { lines } = invoice;
+  const ruleFields = invoice.ruleCheck ? await ruleFieldsByKey(invoice.ruleCheck.ruleSet.id) : {};
   const money = (n: number) => formatMoney(n, invoice.currency);
   const finance = user.role === "FINANCE" || user.role === "ADMIN";
   const paid = invoice.paymentStatus === "PAID";
@@ -191,7 +193,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           </table>
         </Card>
       )}
-      <InvoiceRuleCheck ruleCheck={invoice.ruleCheck} />
+      <InvoiceRuleCheck ruleCheck={invoice.ruleCheck} einvoiceCheck={invoice.einvoiceCheck} ruleFields={ruleFields} />
       {exceptions.length > 0 && (
         <Card title={t("invoices.match_exceptions")}>
           <table className="w-full text-[13px]">
