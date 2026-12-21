@@ -229,7 +229,7 @@ The **Import e-invoice (XML), or a PDF with an XML invoice attached** field on t
 - The file fills the matching form: invoice with a purchase order, invoice without one, or credit note. Links are only proposed: a purchase order by its full id, a supplier by name, a credited invoice by supplier and number. Nothing is created from the file.
 - A rule list runs over the file: 206 EN 16931 business rules from release 1.3.17 of the validation artefacts, shown as the rules that failed with a fixed sentence each. The list never stops the save and never blocks approval. The same check runs on an XML or PDF attached to an invoice, and the invoice page shows its result.
 - A person checks the values, completes the form and saves. The file is then attached to the saved invoice; if that fails, the page says so and links to the invoice.
-- A file with no lines, for example a hybrid PDF of a profile that carries totals only, is refused with the rule list and no draft.
+- A file with no lines, for example a PDF whose attached XML has no invoice lines, is refused with the rule list and no draft.
 - A file with a DOCTYPE or entity declaration, a processing instruction other than the XML declaration, text that is not UTF-8, an XML over 5 MiB, a PDF over 10 MiB, more than 500 lines, an unsupported root or type code, or a currency other than that of the purchase order or the credited invoice it names is refused with a fixed message.
 
 What is read, which rules run, how they are proven and what is not checked: [docs/einvoice.md](docs/einvoice.md). Limits and edge cases: [docs/limits.md](docs/limits.md#e-invoice-checks).

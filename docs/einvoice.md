@@ -17,7 +17,7 @@ The import route reads the file and writes nothing. A person checks the draft an
 
 Rule ids and levels follow the EN 16931 validation artefacts, release 1.3.17 (https://github.com/ConnectingEurope/eInvoicing-EN16931). The checks and their sentences are written in this repository.
 
-- **206 rules run.** 205 are `fatal` and 1 is `warning`. The release holds 223 rules.
+- **206 rules run.** 205 are `fatal` and 1 is `warning`. The release holds 223 business rules (ids that start with BR); its syntax binding rules do not run here.
 - **Level words:** `fatal` or `warning`, one per syntax. BR-51 is `warning` in UBL and `fatal` in CII; every other rule is `fatal` in both.
 - **By batch:** core 60 rules, calculation 43, VAT 96, code lists 7.
 - **A finding holds** the rule id, the level, a count and up to 20 file line numbers. It never holds a value from the file. The sentence of a rule is English data written in this repository; it is not a catalog key, so a language pack does not change it.
@@ -40,13 +40,13 @@ The rules number of a count line is the rules with an official case for core, an
 
 - That is 1,069 of 1,070 expectations of the rules that run. The one that is not passed is `unit-ubl-creditnote/BR-CL-18.xml`, second case (an accepted exception: the binding of a credit note reads `CreditNoteLine` only).
 - The official files hold 1,142 expectations in 1,140 cases. The other 72 belong to rules not run here: 34 to the code list rules listed above, and 38 to other ids of the files (UBL-DT, UBL-SR and BR-CO-25). The engine reads all 1,140 cases.
-- The 62 official whole documents (18 UBL examples, 15 CII examples, 29 UBL documents) pass with no failed rule of the four batches.
+- The 62 official whole documents copied here (18 of the 19 UBL examples, 15 CII examples, 29 UBL documents) pass with no failed rule of the four batches.
 - **Rules that rest on this repository's own cases only (28),** because the official files hold no case for them: BR-B-01, BR-B-02, BR-CO-05, BR-CO-06, BR-CO-07, BR-CO-08, BR-DEC-01, BR-DEC-02, BR-DEC-05, BR-DEC-06, BR-DEC-09 to BR-DEC-20, BR-DEC-23, BR-DEC-24, BR-DEC-25, BR-DEC-27, BR-DEC-28 and BR-IC-10. The own cases are in `src/lib/einvoice/__fixtures__/own-cases/` (154 files).
 - **The CII proof is thin.** The official unit files hold two CII files with 9 expectations, for BR-CO-15 and BR-CO-17. Own CII cases (a failing file and a passing file) exist for 40 rules: core 12, calculation 10, VAT 11, code lists 7. So 42 of the 206 rules have a failing CII case. For the other 164 rules, the only CII evidence is that the 15 official CII example documents pass with no failed rule.
 
 ## What is not checked
 
-- The syntax binding rules (cardinality, the elements a syntax allows, attribute rules).
+- The syntax binding rules (the rule ids that start with UBL- or CII-).
 - An XML schema. A file that a schema would refuse can still be read when the elements the importer needs are there. The result counts elements that are in a foreign namespace and elements that no binding reads.
 - National rule sets and extensions.
 - Signatures and seals.
@@ -107,7 +107,7 @@ A refused file answers 400 `VALIDATION` with one of these sentences. `details.ru
 | PDF_NO_EINVOICE | The PDF has no attached invoice file named factur-x.xml, zugferd-invoice.xml or xrechnung.xml. A PDF without one can go through the invoice file field of the same page (the OCR intake). |
 | PDF_SEVERAL_EINVOICES | The PDF has more than one attached invoice file with a known name, so none is picked. |
 
-- A refusal from UNSUPPORTED_TYPE_CODE down to CURRENCY_MISMATCH_CREDITED_INVOICE answers with the rule list too, because the file could be read: `details.validation`. A file with no lines gets the refusal and the list, and no draft. This includes a hybrid PDF of a profile that carries totals only.
+- A refusal from UNSUPPORTED_TYPE_CODE down to CURRENCY_MISMATCH_CREDITED_INVOICE answers with the rule list too, because the file could be read: `details.validation`. A file with no lines gets the refusal and the list, and no draft. This includes a PDF whose attached XML has no invoice lines.
 - The type code must be 380 for an invoice or 381 for a credit note (a UBL file may omit it).
 
 ## Stored result
