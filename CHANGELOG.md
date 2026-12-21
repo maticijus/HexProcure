@@ -15,10 +15,12 @@ the EU, the UK and the US. Imported e-invoices are checked against 206 of the 22
 EN 16931 business rules, and the XML attached to a PDF invoice is read.
 
 Upgrading from 0.3.0: run `scripts/migrate.mjs` for migrations `0029` to `0032`, and
-run `0029` in a quiet window on a large `invoices` table (see `docs/deployment.md`).
+run `0029` and `0032` in a quiet window on a large `invoices` or `invoice_lines` table
+(see `docs/deployment.md`).
 The person who entered an invoice or a credit note, or requested a requisition, can
 no longer approve it: an install where one user approved their own documents needs a
-second user with the role. Clients with a closed list of statuses must add
+second user with the role. Approving or rejecting through
+`POST /api/v1/approvals/:id/decide` needs a user session: every API token is refused. Clients with a closed list of statuses must add
 `REJECTED`, `VOIDED` and `CANCELLED` (see Changed).
 
 ### Added
