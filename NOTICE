@@ -9,5 +9,5 @@ src/lib/einvoice/__fixtures__/en16931/
 Unmodified copies of test and example files of the EN 16931 validation artefacts, release 1.3.17, from https://github.com/ConnectingEurope/eInvoicing-EN16931. Licensed under the European Union Public Licence (EUPL) version 1.2, not under the Apache License. See src/lib/einvoice/__fixtures__/en16931/README.md.
 
 src/domain/en16931/rules/
-src/domain/en16931/codelists/
+src/domain/en16931/codelists/lists.ts (VAT_DATE_CODES and MIME_CODES)
 The rule checks and their sentences are written in this repository. Their rule ids, levels and rule statements follow the EN 16931 validation artefacts (https://github.com/ConnectingEurope/eInvoicing-EN16931). Release 1.2.3 of those artefacts: Copyright (C) 2016-2019 Oriol Bausà, Andreas Pelekies, Philip Helger and contributors, licensed under the Apache License, Version 2.0.
