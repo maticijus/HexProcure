@@ -8,7 +8,7 @@ Open-core procure-to-pay for small and mid-sized businesses: RFQ quote compariso
 
 **Demo:** [3:25 walkthrough on YouTube](https://youtu.be/84E99d2E-c0) ([download](https://github.com/maticijus/hexprocure/releases/tag/demo-2026-12-08)). Also in [Pirate English](https://youtu.be/w3DTe2ZTqLc), the same app in another locale pack.
 
-**Status:** v0.3.0, an early release. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
+**Status:** v0.4.0, an early release. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
 
 ## Why
 
@@ -319,7 +319,7 @@ Delivered in v0.1.0: machine API tokens, CSRF + rate limiting, spend analytics,
 UI for the procure-to-pay loop, Playwright E2E suite, Docker Compose deployment (§7–§12 of
 [docs/mvp3-spec.md](docs/mvp3-spec.md)). QBO live OAuth sync is built
 ([docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12); next candidates:
-S3 attachment storage. Redis-backed rate limiting (`REDIS_URL`), the QBO live runbook, user administration and the accruals report shipped in December 2026. The procurement gaps that remain are listed in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes).
+S3 attachment storage. Redis-backed rate limiting (`REDIS_URL`), the QBO live runbook, user administration and the accruals report shipped in December 2026. The procurement gaps that remain are listed in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes). What 1.0 means and the releases planned before it are in [docs/roadmap.md](docs/roadmap.md).
 
 ## Deployment
 
@@ -470,7 +470,7 @@ The core in this repository is Apache-2.0 and free to self-host with no seat cap
 [`ee/`](ee/) carries the source-available [HexProcure Commercial Licence](ee/LICENSE)
 (version 1.0) and `ee/features.ts`, the map from planned paid features (AI lanes,
 connector packs, SSO and more) to the tier that will unlock them. No feature is
-gated yet: everything in v0.3.0 works without a key. A licence key in
+gated yet: everything in v0.4.0 works without a key. A licence key in
 `HEXPROCURE_LICENSE`, verified offline against the Licensor's public key pinned
 in `src/lib/license.ts`, sets the tier and status returned by
 `GET /api/v1/license`; without a valid key the app runs as Community. Tiers and
