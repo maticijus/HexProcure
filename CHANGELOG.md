@@ -6,7 +6,7 @@ All notable changes to HexProcure are documented here, grouped loosely per
 ## [Unreleased]
 
 Upgrading from 0.4.0: there is no new migration. OCR no longer starts with Compose by default: an install that uses it adds `COMPOSE_PROFILES=ocr` and `INTEGRATION_OCR_URL=http://ocr:8100` to `.env`, or removes the old container (`docs/deployment.md` 9.2). Compose recreates the `db` container once because of its new health check; the data volume stays.
-Claude Opus 5.6, the new default model, requires 30-day data retention. An organization with standard retention has nothing to do. With zero data retention and no clearance for this model, extraction fails with `LLM request failed with status 400`: turn on 30-day retention for one workspace in the Claude Console (it then covers all requests of that workspace), or set `INTEGRATION_LLM_MODEL=claude-opus-5-5`.
+Claude Opus 5.6, the new default model, requires 30-day data retention. An organization with standard retention has nothing to do. With zero data retention and no clearance for this model, no lines are proposed and the draft carries the note `LLM unavailable: LLM request failed with status 400` (the request itself does not fail): turn on 30-day retention for one workspace in the Claude Console (it then covers all requests of that workspace), or set `INTEGRATION_LLM_MODEL=claude-opus-5-5`.
 
 ### Added
 
@@ -14,7 +14,7 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 - **Language switch**: each browser chooses its language in the sidebar or on the login page, stored in a cookie. `POST /api/v1/locale`. Money and dates follow the language of the page.
 - **Czech and German** language packs, machine translated.
 - **Demo profile**: `compose.demo.yaml`, the switch `HEXPROCURE_DEMO=1` and `sh scripts/demo-reset.sh`, which also serves as the nightly reset. The repository has the profile; no public demo runs.
-- **Release workflow**: a `v*` tag builds a signed app image for ghcr.io (linux/amd64) with two SPDX SBOM files, one of the image and one of the production npm packages.
+- **Release workflow**: for a `vX.Y.Z` tag (an optional suffix is allowed) it builds a signed app image for ghcr.io (linux/amd64) with two SPDX SBOM files, one of the image and one of the production npm packages. The publishing step has not run yet.
 - **Automated page check**: a Playwright spec and `docs/accessibility-check.md`, the dated result. New devDependency `@axe-core/playwright`.
 
 ### Changed
@@ -26,18 +26,18 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 - A damaged stored invoice rule set answers 409 (`details.rule` `INVOICE_RULES_MALFORMED`) on approve, on `GET /api/v1/invoice-rules/active` and on rule edits; the admin page offers to turn the set off or apply a template again. For maintainers: a release that makes the reading of rules stricter must migrate stored rule sets, and a downgrade has the same effect.
 - The currency list of BR-CL-03 to BR-CL-05 is written in the repository (177 ISO 4217 codes) and no longer follows the Node version. ANG, BGN, CUC, HRK, SLL and ZWL are no longer in it. Stored e-invoice check results are not computed again: a file attached before the upgrade keeps its old result.
 - `drizzle-orm` and `pg` are runtime dependencies in `package.json`.
-- Table headers, the CSV file input and the category row actions got names and size.
+- Empty table headers and the CSV file input got names for screen readers; the Archive button on admin pages and the row links on the categories page are larger.
 
 ### Fixed
 
 - The PDF invoice reader now limits compressed input and nested objects.
 - BR-CO-19 in UBL looks at each header invoicing period on its own.
-- An answer of the language model that did not finish normally (refusal, cut-off, schema failure) is discarded, and the user gets the usual "not available" error.
+- An answer of the language model that did not finish normally (refusal, cut-off, schema failure) is discarded: no lines are proposed, and the draft carries the note `LLM unavailable: ...`. The request does not fail.
 - Invoice create, approve and reject run once more after a database deadlock instead of answering 500.
 - Resubmitting an invoice whose order has two lines with the same description no longer swaps their quantities and prices.
 - A credit note says "credit note" when the person who entered it cannot approve it, and its button says "Approve credit note".
 - `openGrossMinor` of a `PAID` invoice with unknown tax is 0, not null.
-- MCP server: an unknown requisition status is printed as `unknown`; the texts on resubmit, next action and token owner changed. No tool was added or removed.
+- MCP server: an unknown requisition status is printed as `unknown`; the texts on resubmit and token owner changed. No tool was added or removed.
 - The test setup and the Playwright suite refuse a database that is not named as a test database.
 
 ## [0.4.0] - 2026-12-21

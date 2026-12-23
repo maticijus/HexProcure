@@ -117,7 +117,7 @@ This page is the exact reference for how each feature behaves at its edges. The 
 - The language switch is per browser, not per account. PDFs, API messages and other route output use the instance default (`HEXPROCURE_LOCALE`), not the cookie.
 - Another open tab keeps its language and typed text until its next navigation to another address. A click on the menu entry of the page that is already open does not reload it, and that page can then show both languages.
 - Invoice rule texts are shown in English in every language, and so is the message for a stored rule set that cannot be read.
-- Amounts and tax rates are typed with a decimal point in every language; `12,50` is refused with a message.
+- On an invoice without an order, on a credit note, in the stated tax and tax rate fields of every invoice form and in the agent token limits, amounts and rates are typed with a decimal point in every language; `12,50` is refused with a message. Number fields (for example the requisition price, or the invoice price with an order) follow the browser.
 
 ## Notes for contributors
 

@@ -14,7 +14,9 @@ This page records what one automated scan ran and what it reported. It says noth
 
 44 page loads, 0 violations, 0 results marked "incomplete".
 
-Open automated findings: none.
+Open automated findings in this scan: none.
+
+Open point outside the 44 page results, found on 2026-12-23 and not fixed: at 375 px the rule `scrollable-region-focusable` reports `/dashboard` (a scroll area that the keyboard does not reach).
 
 ## Pages and roles
 
