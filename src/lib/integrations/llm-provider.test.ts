@@ -5,6 +5,7 @@ import {
   NoopLlmProvider,
   createAnthropicClient,
   getLlmProvider,
+  DEFAULT_LLM_MODEL,
   type LlmExtractInput,
 } from "./llm-provider";
 import { DomainError } from "@/lib/services/p2p";
@@ -36,13 +37,13 @@ function fakeClient(result: unknown | Error) {
 }
 
 const okResponse = (body: unknown) => ({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   content: [{ type: "text", text: JSON.stringify(body) }],
   usage: { input_tokens: 11, output_tokens: 7 },
 });
 
 function provider(client: ReturnType<typeof fakeClient>) {
-  return new AnthropicLlmProvider({ apiKey: "test-key", model: "claude-opus-5-5", clientFactory: client.factory });
+  return new AnthropicLlmProvider({ apiKey: "test-key", model: "claude-opus-5-6", clientFactory: client.factory });
 }
 
 describe("AnthropicLlmProvider", () => {
@@ -112,7 +113,7 @@ describe("AnthropicLlmProvider", () => {
   it("parses a valid response and reports usage", async () => {
     const result = await provider(fakeClient(okResponse(validLines))).extractInvoiceLines(input);
     expect(result.lines).toEqual(validLines.lines);
-    expect(result.usage).toEqual({ inputTokens: 11, outputTokens: 7, model: "claude-opus-5-5" });
+    expect(result.usage).toEqual({ inputTokens: 11, outputTokens: 7, model: "claude-opus-5-6" });
   });
 
   it("rejects JSON without a lines array", async () => {
@@ -167,6 +168,10 @@ describe("NoopLlmProvider", () => {
 });
 
 describe("getLlmProvider", () => {
+  it("defaults to Claude Opus 5.6", () => {
+    expect(DEFAULT_LLM_MODEL).toBe("claude-opus-5-6");
+  });
+
   it("is Noop without ANTHROPIC_API_KEY", () => {
     expect(getLlmProvider({})).toBeInstanceOf(NoopLlmProvider);
   });
