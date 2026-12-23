@@ -600,9 +600,10 @@ it over after two hours, or you remove the folder.
 The script refuses when containers of the project `hexprocure-demo` were made
 from another Compose file. That happens when a normal install sits in a folder
 named `hexprocure-demo`: rename that folder or give the install its own project
-name. Do that also for an install that is down: its volumes keep the names
-`hexprocure-demo_pgdata` and `hexprocure-demo_uploads`, the script does not see
-them, and the demo would start on them.
+name. A new name does not move the data: the volumes stay `hexprocure-demo_pgdata`
+and `hexprocure-demo_uploads`, also when that install is down, the script does not
+see them, and the demo would start on them, so back up, restore under the new name
+and remove the old volumes first.
 
 Nightly reset from cron. Keep the log outside the checkout: a file that changes
 in there makes Docker build the app again on every run.
