@@ -1,4 +1,4 @@
-# Automated check of 42 page loads on 2026-12-23
+# Automated check of 44 page loads on 2026-12-23
 
 This page records what one automated scan ran and what it reported. It says nothing beyond that.
 
@@ -12,15 +12,15 @@ This page records what one automated scan ran and what it reported. It says noth
 
 ## Result
 
-42 page loads, 0 violations, 0 results marked "incomplete".
+44 page loads, 0 violations, 0 results marked "incomplete".
 
 Open automated findings: none.
 
 ## Pages and roles
 
-The 42 loads are 37 page files. Five of them were loaded a second time under another role.
+The 44 loads are 39 page files. Five of them were loaded a second time under another role.
 
-Signed out: `/login`, `/forgot-password`.
+Signed out: `/login`, `/forgot-password`, `/reset-password#token=...`, `/accept-invite#token=...`. The last two show the password form for any token value; the run used a made-up one, so no token was sent.
 
 ADMIN: `/dashboard`, `/requisitions`, `/requisitions/new`, `/requisitions/:id`, `/requisitions/:id/edit`, `/approvals`, `/purchase-orders`, `/purchase-orders/:id`, `/invoices`, `/invoices/new`, `/invoices/:id`, `/invoices/payments`, `/suppliers`, `/suppliers/:id`, `/contracts`, `/contracts/new`, `/contracts/:id`, `/contracts/:id/edit`, `/sourcing`, `/sourcing/new`, `/sourcing/:id`, `/recurring`, `/analytics`, `/analytics/aging`, `/attachments`, `/categories/:id`, `/admin/users`, `/admin/suppliers`, `/admin/cost-centers`, `/admin/budgets`, `/admin/approval-rules`, `/admin/categories`, `/admin/invoice-rules`, `/admin/agent-tokens`, `/admin/audit-log`.
 
@@ -30,7 +30,9 @@ MANAGER: `/approvals`.
 
 FINANCE: `/invoices`, `/invoices/payments`.
 
-Not covered: `reset-password` and `accept-invite` (both need a token from a mail). The root path `/` only redirects and was not loaded.
+`/requisitions/:id` opened a demo requisition with a decided approval; `/requisitions/:id/edit` opened the draft.
+
+Not covered: the root path `/` only redirects and was not loaded.
 
 ## Scanned without rows
 
@@ -38,9 +40,10 @@ The demo data leaves some lists empty, so the rows of these pages were not check
 
 - `/approvals` (ADMIN and MANAGER): no pending approval.
 - `/recurring`: no template.
-- `/attachments`: no recent attachment.
 - `/invoices/payments` (ADMIN and FINANCE): no payment file in the files table.
 - `/admin/invoice-rules`: no rule table.
+- `/suppliers/:id`: no open purchase order and no RFQ invitation.
+- `/categories/:id`: no contract and no open RFQ.
 
 ## Rules that ran and passed
 
@@ -59,7 +62,7 @@ A rule is listed when it passed on at least one page. Rules that found nothing t
 
 ## How to rerun it
 
-The spec `tests/e2e/a11y.spec.ts` is part of the Playwright suite. It needs `.env.e2e` pointing at a throwaway database: it empties that database, loads the demo data and afterwards restores the plain e2e seed.
+The spec `tests/e2e/a11y.spec.ts` is part of the Playwright suite. It needs `.env.e2e` pointing at a throwaway database whose name starts with `hexprocure_e2e` (the suite refuses any other name): it empties that database, loads the demo data and afterwards restores the plain e2e seed.
 
 ```sh
 npm run build
