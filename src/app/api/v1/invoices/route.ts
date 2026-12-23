@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createInvoice } from "@/lib/services/p2p";
+import { retryDeadlock } from "@/lib/db/retry";
 import { withIdempotency } from "@/lib/api/idempotency";
 import { errorToResponse, getActor, readJson } from "@/lib/api/helpers";
 import { db } from "@/lib/db";
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-      const invoice = await createInvoice(
+      const invoice = await retryDeadlock(() => createInvoice(
         {
           kind: body.kind,
           creditedInvoiceId: body.creditedInvoiceId,
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
           })),
         },
         actor.id,
-      );
+      ));
       return NextResponse.json(
         { id: invoice.id, status: invoice.status, number: invoice.number, ruleCheck: !actor.token || tokenAllows(actor.token.scopes, "GET", `/invoices/${invoice.id}`) ? await ruleCheckForInvoice(db, invoice) : null },
         { status: 201 },
