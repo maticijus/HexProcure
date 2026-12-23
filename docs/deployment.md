@@ -570,6 +570,46 @@ they are missing.
 - [ ] Unattended-upgrades enabled; SSH key-only auth
 - [ ] Backup restore rehearsed once (a backup you haven't restored is a rumor)
 
+## Demo instance
+
+A throwaway copy with the demo data and four public logins, apart from a normal
+install on the same host: its own Compose file (`compose.demo.yaml`), project
+(`hexprocure-demo`), database and volumes. It reads no `.env` and creates no
+first ADMIN. Never put real data in it: every reset truncates every table.
+
+Start it, and later reset it, with the same command:
+
+```bash
+sh scripts/demo-reset.sh
+```
+
+The first run writes `.env.demo` (mode 600) with a generated `AUTH_SECRET`. Each
+run stops the app, empties the uploads volume, reseeds the database and starts
+the app. If the seed fails, the app stays stopped. The app answers on
+`127.0.0.1:3100`; set `HEXPROCURE_DEMO_PORT` in `.env.demo` for another port.
+Behind a reverse proxy (§6) also set `TRUST_PROXY=true` in `.env.demo`, or all
+visitors share one rate limit.
+
+Nightly reset from cron:
+
+```cron
+15 3 * * * cd /path/to/hexprocure && sh scripts/demo-reset.sh >> demo-reset.log 2>&1
+```
+
+What `HEXPROCURE_DEMO=1` does:
+
+- shows a banner on every page and the four logins on the login page;
+- answers 403 `DEMO_MODE` to: attachment upload, API token creation and
+  revocation, self-registration, password reset, invitations, user changes,
+  session revocation, OCR extraction, sending a purchase order, QuickBooks
+  connect and disconnect, and the integration dispatch route;
+- turns mail, the webhook, CSV and QuickBooks connectors, OCR, LLM extraction and
+  S3 off, whatever `.env.demo` holds;
+- limits the e-invoice import to 10 a minute.
+
+Everything else stays on, including approval rules and budgets: a visitor can
+change them until the next reset.
+
 ## Verify a release image
 
 A release built by the release workflow (`.github/workflows/release.yml`) has
