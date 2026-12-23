@@ -1,5 +1,7 @@
 // The language of a request comes from its locale cookie. Runs against the real server, so nothing about
 // the request-scoped cell is mocked.
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { test, expect, type Browser } from "@playwright/test";
 import { en } from "../../src/lib/i18n/en";
 import { pirate } from "../../src/lib/i18n/locales/pirate";
@@ -99,4 +101,29 @@ test("the rule template page says rule texts are in English, only for another lo
     await expect(page.getByTestId("rule-texts-english")).toHaveCount(locale === "en" ? 0 : 1);
     await context.close();
   }
+});
+
+test("an invoice with a file check says rule texts are in English, only for another locale", async ({ browser }) => {
+  const number = `LOC-${Date.now()}`;
+  const xml = readFileSync(path.join(__dirname, "../../src/lib/einvoice/__fixtures__/ubl-invoice-no-order.xml"), "utf8")
+    .replace("FX-2026-002", number)
+    .replace("Lantern Works Ltd", "Acme Office GmbH");
+  const context = await contextWith(browser, null, "fiona@hexprocure.dev");
+  const page = await context.newPage();
+  await page.goto("/invoices/new");
+  await page.getByLabel("Import e-invoice (XML)").setInputFiles({ name: `${number}.xml`, mimeType: "text/xml", buffer: Buffer.from(xml) });
+  await expect(page.getByTestId("einvoice-summary")).toBeVisible();
+  for (const name of ["Line 1", "Line 2"]) {
+    await page.getByRole("group", { name }).getByLabel("Cost center").selectOption({ label: "IT" });
+  }
+  await page.getByRole("button", { name: "Save invoice" }).click();
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId("einvoice-check")).toBeVisible();
+  await expect(page.getByTestId("rule-texts-english")).toHaveCount(0);
+
+  await context.addCookies([{ name: COOKIE, value: "pirate", url: baseURL }]);
+  await page.reload();
+  await expect(page.getByTestId("einvoice-check")).toBeVisible();
+  await expect(page.getByTestId("rule-texts-english")).toHaveCount(1);
+  await context.close();
 });
