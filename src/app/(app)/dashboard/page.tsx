@@ -73,7 +73,7 @@ export default async function DashboardPage() {
           {t("common.new_requisition")}
         </Link>
       </PageHeader>
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6" data-testid="dashboard">
 
       <div className="grid grid-cols-1 min-[960px]:grid-cols-2 min-[1180px]:grid-cols-4 gap-5 max-[960px]:gap-4">
         {cards.map((c, i) => (
