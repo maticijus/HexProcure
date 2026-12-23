@@ -1,0 +1,26 @@
+import type { Messages } from "../../index";
+
+export const agentTokens: Messages = {
+  "agent_tokens.page_title": "Agenten-Token",
+  "agent_tokens.title": "Agenten-Token",
+  "agent_tokens.create_title": "Agenten-Token erstellen",
+  "agent_tokens.name": "Name des Tokens",
+  "agent_tokens.label": "Name des Agenten im Audit-Protokoll",
+  "agent_tokens.scopes": "Berechtigungen (der Agent kann nie mehr tun, als die Rolle seines Inhabers erlaubt)",
+  "agent_tokens.limits": "Limits für die automatische Genehmigung (leer lassen, damit jede Bestellung die normale Genehmigung durchläuft)",
+  "agent_tokens.per_order": "Pro Bestellung",
+  "agent_tokens.per_day": "Pro 24 Stunden, alle Bestellungen zusammen",
+  "agent_tokens.currency": "Währung",
+  "agent_tokens.submit": "Token erstellen",
+  "agent_tokens.shown_once": "Kopieren Sie dieses Token jetzt. Es wird nur einmal angezeigt.",
+  "agent_tokens.col_agent": "Agent",
+  "agent_tokens.col_scopes": "Berechtigungen",
+  "agent_tokens.col_auto_approve": "Auto-Genehmigung",
+  "agent_tokens.off": "Aus",
+  "agent_tokens.limits_line": "{perOrder} pro Bestellung, {perDay} pro Tag",
+  "agent_tokens.revoked": "Widerrufen",
+  "agent_tokens.active": "Aktiv",
+  "agent_tokens.err_amount": "Geben Sie einen Betrag wie 500.00 ein: größer als null, höchstens {digits} Nachkommastellen, ohne Tausendertrennzeichen",
+  "agent_tokens.err_both": "Legen Sie beide Limits fest oder lassen Sie beide leer",
+  "agent_tokens.err_order": "Das 24-Stunden-Limit darf nicht unter dem Limit pro Bestellung liegen",
+};

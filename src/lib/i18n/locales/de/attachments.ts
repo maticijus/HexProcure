@@ -1,0 +1,26 @@
+import type { Messages } from "../../index";
+
+export const attachments: Messages = {
+  "attachments.no_attachments_yet": "Noch keine Anhänge",
+  "attachments.delete": "Löschen",
+  "attachments.recent_attachments": "Neueste Anhänge",
+  "attachments.file_pdf_png_jpeg_webp": "Datei (pdf/png/jpeg/webp/txt/zip · max. 10 MB)",
+  "attachments.attach_to": "Anhängen an",
+  "attachments.document_type": "Belegart",
+  "attachments.attachments": "Anhänge",
+  "attachments.type_requisition": "Bestellanforderung",
+  "attachments.type_purchase_order": "Bestellung",
+  "attachments.type_invoice": "Rechnung",
+  "attachments.type_contract": "Vertrag",
+  "attachments.entity_contract": "Vertrag {number}: {title}",
+  "attachments.uploaded": "Hochgeladen ✓",
+  "attachments.upload_failed": "Hochladen fehlgeschlagen",
+  "attachments.confirm_delete": "Diesen Anhang löschen?",
+  "attachments.delete_failed": "Löschen fehlgeschlagen",
+  "attachments.uploading": "Wird hochgeladen…",
+  "attachments.upload": "Hochladen",
+  "attachments.entity_requisition": "Bestellanforderung {id} ({status})",
+  "attachments.entity_po": "Bestellung {id} ({status})",
+  "attachments.entity_invoice": "Rechnung {number}",
+  "attachments.meta_line": "{type} · {size} KB",
+};
