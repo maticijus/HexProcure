@@ -481,7 +481,7 @@ Replace `0.5.0` with your version, in both places:
 
 ```bash
 IMAGE=ghcr.io/maticijus/hexprocure:0.5.0
-SIGNER='^https://github\.com/maticijus/HexProcure/\.github/workflows/release\.yml@refs/(tags/v0\.5\.0|heads/main)$'
+SIGNER='(?i)^https://github\.com/maticijus/HexProcure/\.github/workflows/release\.yml@refs/tags/v0\.5\.0$'
 
 # 1. the signature
 cosign verify "$IMAGE" \
@@ -495,12 +495,12 @@ gh attestation verify "oci://$IMAGE" \
   --cert-identity-regex "$SIGNER"
 ```
 
-`heads/main` is in the pattern because a release whose tag run failed is
-published again by a manual run from `main`.
+The pattern accepts only a signature made by a run of the tag of that version,
+so an image of another version or of a branch does not pass.
 
 A pass exits 0. `cosign` prints `Verification for <image> --`, the list of
 checks it did (the claims, the transparency log, the certificate) and a JSON
-record. That record holds `docker-manifest-digest`: deploy
+record. That record holds `critical.image.docker-manifest-digest`: deploy
 `ghcr.io/maticijus/hexprocure@<that digest>`, not the tag, to run exactly what
 you verified. `gh` prints `✓ Verification succeeded!` and the matching
 attestation. A failure exits non-zero.
