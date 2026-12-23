@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
 import { resetRateLimits } from "@/lib/api/request-guards";
+import { DEMO_DENY } from "@/lib/demo/mode";
 
 const call = (method: string, path: string, ip = "1.1.1.1") =>
   proxy(
@@ -91,5 +92,36 @@ describe("bearer tokens", () => {
     expect((await bare("/api/v1/requisitions")).status).toBe(403);
     expect((await bare("/api/v1/requisitions", "Bearer other")).status).toBe(200); // getActor answers 401, never the cookie
     expect((await bare("/dashboard", "Bearer hxp_abc")).status).toBe(307);
+  });
+});
+
+describe("demo mode", () => {
+  const pairs = DEMO_DENY.map(([method, path]) => [method, path.replaceAll("*", "6b0e8c3e-1d5a-4a57-9a8a-3f5f1d2b7c11")] as const);
+
+  it("answers 403 DEMO_MODE for every denied pair with the switch, and passes it without", async () => {
+    expect(pairs.length).toBeGreaterThan(10);
+    for (const [i, [method, path]] of pairs.entries()) {
+      const ip = `10.0.0.${i}`;
+      vi.stubEnv("HEXPROCURE_DEMO", "");
+      expect((await call(method, path, ip)).status, `${method} ${path} without`).toBe(200);
+      vi.stubEnv("HEXPROCURE_DEMO", "1");
+      const res = await call(method, path, ip);
+      expect(res.status, `${method} ${path} with`).toBe(403);
+      expect(await res.json()).toEqual({ error: { code: "DEMO_MODE", message: "This action is turned off in the demo." } });
+    }
+  });
+
+  it("still passes a route that is not on the list", async () => {
+    vi.stubEnv("HEXPROCURE_DEMO", "1");
+    expect((await call("POST", "/api/v1/requisitions")).status).toBe(200);
+  });
+
+  it("limits the e-invoice import to 10 a minute, only with the switch", async () => {
+    vi.stubEnv("HEXPROCURE_DEMO", "1");
+    expect((await burst("POST", "/api/v1/invoices/import", 10)).status).toBe(200);
+    expect((await call("POST", "/api/v1/invoices/import")).status).toBe(429);
+    vi.stubEnv("HEXPROCURE_DEMO", "");
+    resetRateLimits();
+    expect((await burst("POST", "/api/v1/invoices/import", 11)).status).toBe(200);
   });
 });
