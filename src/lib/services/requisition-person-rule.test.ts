@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
+import pg from "pg";
 import { db, pool } from "@/lib/db";
 import { approvals, auditEvents, requisitions, users } from "@/lib/db/schema";
 import { seedOrg, createRequisitionWithLine, truncateAll } from "@/lib/testing/seed";
@@ -84,5 +85,24 @@ describe("requisition person rule", () => {
     const { s, approval } = await managerRequest();
     const err = await refusal(decideApproval(approval.id, s.finance.id, "approve"));
     expect(err).toMatchObject({ code: "FORBIDDEN", message: "Requires MANAGER role" });
+  });
+});
+
+describe("a wrong role and the requisition row lock", () => {
+  it("is refused while another session holds the requisition row", async () => {
+    const { s, req, approval } = await managerRequest();
+    const holder = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM requisitions WHERE id = $1 FOR UPDATE", [req.id]);
+      const decided = refusal(decideApproval(approval.id, s.finance.id, "approve"));
+      const first = await Promise.race([decided, new Promise((done) => setTimeout(() => done("still waiting"), 2_000))]);
+      await holder.query("ROLLBACK");
+      await decided;
+      expect(first).toMatchObject({ code: "FORBIDDEN", message: "Requires MANAGER role" });
+    } finally {
+      await holder.end();
+    }
   });
 });

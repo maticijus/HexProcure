@@ -32,16 +32,16 @@ describe("mayCancel and mayMarkSent", () => {
 
 describe("mayRelease", () => {
   it.each([
-    ["FINANCE", sent, item, scheduled, true],
-    ["ADMIN", sent, item, scheduled, true],
-    ["FINANCE", live, item, scheduled, false],
-    ["FINANCE", cancelled, item, scheduled, false],
-    ["FINANCE", sent, { releasedAt: t }, scheduled, false],
-    ["FINANCE", sent, item, { paymentStatus: "PAID" }, false],
-    ["FINANCE", sent, item, { paymentStatus: "UNPAID" }, false],
-    ["MANAGER", sent, item, scheduled, false],
-    ["REQUESTER", sent, item, scheduled, false],
-  ] as const)("%s, %j file, %j item, %j invoice: %s", (role, file, it_, inv, ok) => {
-    expect(mayRelease(file, it_, inv, role)).toBe(ok);
+    ["FINANCE", sent, item, scheduled, null],
+    ["ADMIN", sent, item, scheduled, null],
+    ["FINANCE", live, item, scheduled, "NOT_SENT"],
+    ["FINANCE", cancelled, { releasedAt: t }, { paymentStatus: "PAID" }, "CANCELLED"],
+    ["FINANCE", sent, { releasedAt: t }, { paymentStatus: "PAID" }, "RELEASED"],
+    ["FINANCE", sent, item, { paymentStatus: "PAID" }, "PAID"],
+    ["FINANCE", sent, item, { paymentStatus: "UNPAID" }, "NOT_SCHEDULED"],
+    ["MANAGER", cancelled, item, scheduled, "WRONG_ROLE"],
+    ["REQUESTER", sent, item, scheduled, "WRONG_ROLE"],
+  ] as const)("%s, %j file, %j item, %j invoice: %s", (role, file, it_, inv, reason) => {
+    expect(mayRelease(file, it_, inv, role)).toEqual(reason ? { ok: false, reason } : { ok: true });
   });
 });

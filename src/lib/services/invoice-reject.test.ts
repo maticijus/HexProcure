@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterAll } from "vitest";
+import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
 import { approvals, auditEvents, budgetReservations, integrationEvents, invoiceApprovals, invoices, users } from "@/lib/db/schema";
@@ -303,5 +303,30 @@ describe("approve against reject", () => {
         expect(await reservations(inv.id)).toHaveLength(0);
       }
     }
+  });
+});
+
+describe("a reject that Postgres aborts with 40P01", () => {
+  it("runs the transaction once more: one result, one audit row", async () => {
+    const s = await seedOrg();
+    const admin = await user("ADMIN");
+    const inv = await createInvoice(noOrder(s, ONE_STEP), s.finance.id);
+    const real = db.transaction.bind(db);
+    // The first attempt does all its writes, then Postgres raises a deadlock inside the same transaction.
+    const spy = vi.spyOn(db, "transaction").mockImplementationOnce((run, config) =>
+      real(async (tx) => {
+        const result = await run(tx);
+        await tx.execute(sql`DO $$ BEGIN RAISE EXCEPTION 'deadlock' USING ERRCODE = '40P01'; END $$`);
+        return result;
+      }, config),
+    );
+    try {
+      await expect(rejectInvoice(inv.id, { reason: "duplicate" }, admin.id)).resolves.toEqual({ status: "REJECTED" });
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await stored(inv.id)).status).toBe("REJECTED");
+    expect(await audits(inv.id, "REJECTED")).toHaveLength(1);
   });
 });
