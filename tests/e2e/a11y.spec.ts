@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Browser, type BrowserContext } from "@playwright/test";
 import { PASSWORD, apiPost, dbQuery } from "./helpers";
@@ -20,6 +21,9 @@ const ids: Record<string, string> = {};
 const PAGES: Target[] = [
   ["signed out", "/login"],
   ["signed out", "/forgot-password"],
+  // The form shows for any token value; this one is a made-up word.
+  ["signed out", "/reset-password#token=pineapple"],
+  ["signed out", "/accept-invite#token=pineapple"],
   ...[
     "/dashboard", "/requisitions", "/requisitions/new", "/requisitions/:id", "/requisitions/:id/edit", "/approvals",
     "/purchase-orders", "/purchase-orders/:id", "/invoices", "/invoices/new", "/invoices/:id", "/invoices/payments",
@@ -34,6 +38,9 @@ const PAGES: Target[] = [
   ["fiona", "/invoices"],
   ["fiona", "/invoices/payments"],
 ];
+
+// Routes with no scan of their own: "/" only redirects.
+const NOT_SCANNED = ["/"];
 
 const contexts = new Map<Role, BrowserContext>();
 
@@ -54,6 +61,7 @@ async function contextFor(browser: Browser, role: Role, baseURL: string) {
 
 test.beforeAll(async () => {
   // The demo rows give every table and detail page something to show.
+  // runDemoSeed wipes the database; global setup has already checked its name (assertE2eDatabase) and emptied it.
   await runDemoSeed({ password: PASSWORD });
 });
 
@@ -77,7 +85,9 @@ test("every listed page passes the automated check", async ({ browser, baseURL }
   });
   expect(draft.status()).toBe(201);
   ids["/requisitions/:id/edit"] = (await draft.json()).id;
-  ids["/requisitions/:id"] = ids["/requisitions/:id/edit"];
+  ids["/requisitions/:id"] = await first(
+    "SELECT r.id FROM requisitions r JOIN approvals a ON a.requisition_id = r.id WHERE a.decision IS NOT NULL ORDER BY a.decided_at DESC, r.id LIMIT 1",
+  );
   ids["/purchase-orders/:id"] = await first("SELECT id FROM purchase_orders WHERE status <> 'CLOSED' LIMIT 1");
   ids["/invoices/:id"] = await first("SELECT id FROM invoices WHERE status = 'EXCEPTION' LIMIT 1");
   ids["/suppliers/:id"] = await first("SELECT id FROM suppliers ORDER BY name LIMIT 1");
@@ -95,7 +105,8 @@ test("every listed page passes the automated check", async ({ browser, baseURL }
     const page = await (await contextFor(browser, role, baseURL!)).newPage();
     const response = await page.goto(path, { waitUntil: "networkidle" });
     expect(response?.status(), `${role} ${route}`).toBe(200);
-    expect(new URL(page.url()).pathname, `${role} ${route}`).toBe(path);
+    expect(new URL(page.url()).pathname, `${role} ${route}`).toBe(path.split("#")[0]);
+    if (path.includes("#token=")) await expect(page.locator('input[type="password"]'), route).toBeVisible();
     const scan = await new AxeBuilder({ page }).options(AXE_OPTIONS).analyze();
     engine = `axe-core ${scan.testEngine.version}`;
     scan.passes.forEach((rule) => passed.add(rule.id));
@@ -110,4 +121,11 @@ test("every listed page passes the automated check", async ({ browser, baseURL }
   console.log(`page results: ${results}`);
   console.log(`rules passed (${passed.size}): ${[...passed].sort().join(", ")}`);
   console.log(`rules incomplete (${incomplete.size}): ${[...incomplete].sort().join(", ") || "none"}`);
+});
+
+test("every page file is in the list of scanned pages", () => {
+  const files = readdirSync("src/app", { recursive: true, encoding: "utf8" }).filter((f) => /(^|\/)page\.tsx$/.test(f));
+  const routes = files.map((f) => `/${f}`.replace(/\/page\.tsx$/, "").replace(/\/\([^)]+\)/g, "").replace(/\[(\w+)\]/g, ":$1") || "/");
+  const listed = new Set([...PAGES.map(([, route]) => route.split("#")[0]), ...NOT_SCANNED]);
+  expect(routes.filter((route) => !listed.has(route))).toEqual([]);
 });
