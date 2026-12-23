@@ -57,6 +57,13 @@ jobs:
           ref: ${{ (github.event_name == 'push' || inputs.publish == true) && format('refs/tags/{0}', env.TAG) || inputs.ref }}
           persist-credentials: false
 
+      # A rerun keeps the commit of its event, and the signing certificate names that commit.
+      - name: Check that the tag still points to the commit of this run
+        if: github.event_name == 'push' || inputs.publish == true
+        run: |
+          head=$(git rev-parse HEAD)
+          [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::checked out $head, but this run is for $GITHUB_SHA"; exit 1; }
+
       - name: Build the app image
         id: build
         run: |
