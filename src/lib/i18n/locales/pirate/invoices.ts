@@ -1,6 +1,7 @@
 import type { Messages } from "../../index";
 
 export const invoices: Messages = {
+  "invoices.rule_texts_english": "Th' rule texts be shown in English.",
   "invoices.page_title": "Debts Owed (Invoices)",
   "invoices.expected_vs_actual": "Expected vs actual",
   "invoices.po_line": "Order line",

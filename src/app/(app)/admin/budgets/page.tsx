@@ -6,6 +6,7 @@ import { SUPPORTED_CURRENCIES, formatMoney, toMajorUnitsInput } from "@/lib/form
 import { listBudgets } from "@/lib/services/master-data/budgets";
 import { listCostCenters } from "@/lib/services/master-data/cost-centers";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ const CURRENCY_OPTIONS = SUPPORTED_CURRENCIES.map((c) => ({ value: c, label: c }
 const AMOUNT: FieldSpec = { name: "budgetedMinor", label: t("admin.amount"), kind: "money", required: true };
 
 export default async function AdminBudgetsPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN", "FINANCE"]);
   if (!user) return <NoAccess title={t("admin.manage_budgets")} who={t("admin.who_admin_finance")} />;
   const { edit } = await searchParams;

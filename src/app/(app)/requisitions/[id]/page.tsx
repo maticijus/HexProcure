@@ -11,6 +11,7 @@ import { getCurrentUser } from "@/lib/session";
 import { sumLinesMinor } from "@/lib/ui-text";
 import { enumLabel, t } from "@/lib/i18n";
 import { agentPriceLabels, agentSubmitters } from "@/lib/services/requisition-attribution";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ async function load(id: string) {
 }
 
 export default async function RequisitionDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await resolveLocale();
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user || !isUuid(id)) notFound();

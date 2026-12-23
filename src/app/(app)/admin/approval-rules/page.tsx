@@ -5,6 +5,7 @@ import { ActivePill, Card, PageHeader, TABLE_HEAD } from "@/components/ui";
 import { SUPPORTED_CURRENCIES, formatMoney, toMajorUnitsInput } from "@/lib/format";
 import { APPROVER_ROLES, listApprovalRules } from "@/lib/services/master-data/approval-rules";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,7 @@ const FIELDS: FieldSpec[] = [
 ];
 
 export default async function AdminApprovalRulesPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN"]);
   if (!user) return <NoAccess title={t("admin.manage_approval_rules")} who={t("admin.who_admin")} />;
   const { edit } = await searchParams;

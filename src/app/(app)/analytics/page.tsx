@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import { AccrualsView } from "./AccrualsView";
 import { barWidthPercent } from "./bar-width";
 import { BTN_PRIMARY, BTN_SECONDARY, TABLE_HEAD, PageHeader } from "@/components/ui";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function AnalyticsPage({
 }: {
   searchParams: Promise<{ by?: string; level?: string; group?: string; asOf?: string }>;
 }) {
+  await resolveLocale();
   const user = await getCurrentUser();
   if (!user || (user.role !== "FINANCE" && user.role !== "ADMIN")) {
     return (

@@ -4,10 +4,12 @@ import { UserRowActions } from "@/components/admin/UserRowActions";
 import { Card, TABLE_HEAD, PageHeader } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { listUsers } from "@/lib/services/users";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminUsersPage() {
+  await resolveLocale();
   const me = await userWithRole(["ADMIN"]);
   if (!me) return <NoAccess title={t("admin.users_title")} who={t("admin.who_admin")} />;
   const rows = await listUsers();

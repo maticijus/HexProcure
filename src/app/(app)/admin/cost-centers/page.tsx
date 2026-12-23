@@ -5,12 +5,14 @@ import { NoAccess, userWithRole } from "@/components/admin/AdminFrame";
 import { ActivePill, Card, TABLE_HEAD, PageHeader } from "@/components/ui";
 import { listCostCenters } from "@/lib/services/master-data/cost-centers";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 const FIELDS: FieldSpec[] = [{ name: "name", label: t("common.name"), kind: "text", required: true }];
 
 export default async function AdminCostCentersPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN"]);
   if (!user) return <NoAccess title={t("admin.manage_cost_centers")} who={t("admin.who_admin")} />;
   const { edit } = await searchParams;

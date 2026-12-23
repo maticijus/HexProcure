@@ -4,6 +4,7 @@ import { agingReport } from "@/lib/services/payables";
 import { AGING_BUCKETS, type BucketSums } from "@/domain/payables";
 import { t } from "@/lib/i18n";
 import { BTN_SECONDARY, TABLE_HEAD, PageHeader } from "@/components/ui";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ const BUCKET_LABELS = {
 } as const;
 
 export default async function AgingPage() {
+  await resolveLocale();
   const user = await getCurrentUser();
   if (!user || (user.role !== "FINANCE" && user.role !== "ADMIN")) {
     return (

@@ -4,10 +4,12 @@ import { getCurrentUser } from "@/lib/session";
 import { listRfqs } from "@/lib/services/sourcing";
 import { t } from "@/lib/i18n";
 import { formatDateValue } from "@/lib/format";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 export default async function SourcingPage() {
+  await resolveLocale();
   await getCurrentUser();
   const rows = await listRfqs({ limit: 100, offset: 0 });
   return (

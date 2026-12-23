@@ -12,6 +12,7 @@ import { listSuppliers } from "@/lib/services/master-data/suppliers";
 import { DomainError } from "@/lib/services/p2p";
 import { getBankDetails, listBankDetailStatus } from "@/lib/services/supplier-bank-details";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ async function loadBank(supplierId: string, userId: string): Promise<BankDetails
 }
 
 export default async function AdminSuppliersPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN", "FINANCE"]);
   if (!user) return <NoAccess title={t("admin.manage_suppliers")} who={t("admin.who_admin_finance")} />;
   const { edit } = await searchParams;

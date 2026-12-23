@@ -1,3 +1,5 @@
+import { currentLang } from "./i18n";
+
 const ISO_4217 = /^[A-Z]{3}$/;
 
 export const SUPPORTED_CURRENCIES = ["EUR", "USD", "GBP", "CZK", "PLN", "CHF"] as const;
@@ -6,7 +8,13 @@ export function isIsoCurrency(code: string): boolean {
   return ISO_4217.test(code);
 }
 
-export function formatMoney(minor: number, currency: string, locale = "en-US"): string {
+/** The language tag of the active pack; English (pirate too) keeps the tag it was always shown in. */
+function displayTag(english: "en-US" | "en-GB"): string {
+  const lang = currentLang();
+  return lang === "en" || lang.startsWith("en-") ? english : lang;
+}
+
+export function formatMoney(minor: number, currency: string, locale = displayTag("en-US")): string {
   if (!Number.isInteger(minor)) throw new RangeError("minor units must be an integer");
   if (!isIsoCurrency(currency)) throw new RangeError(`invalid ISO 4217 currency: ${currency}`);
   const formatter = new Intl.NumberFormat(locale, { style: "currency", currency });
@@ -27,7 +35,7 @@ export function toMajorUnitsInput(minor: number, currency: string): string {
   return (minor / 10 ** digits).toFixed(digits);
 }
 
-export function currencySymbol(currency: string, locale = "en-US"): string {
+export function currencySymbol(currency: string, locale = displayTag("en-US")): string {
   if (!isIsoCurrency(currency)) throw new RangeError(`invalid ISO 4217 currency: ${currency}`);
   const parts = new Intl.NumberFormat(locale, { style: "currency", currency }).formatToParts(0);
   return parts.find((p) => p.type === "currency")?.value ?? currency;
@@ -41,7 +49,7 @@ export function formatDateValue(value: string | Date): string {
 
 /** A calendar date (YYYY-MM-DD) as "31 Dec 2026" without any time zone shift. */
 export function formatDate(iso: string): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString(displayTag("en-GB"), {
     timeZone: "UTC",
     day: "numeric",
     month: "short",
