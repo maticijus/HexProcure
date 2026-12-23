@@ -110,6 +110,42 @@ jobs:
           cp .env.example .env
           docker compose config >/dev/null && echo "compose.yaml valid"
 
+  install:
+    runs-on: ubuntu-latest
+    needs: [verify]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, sign in as the first ADMIN, open the dashboard
+        run: |
+          out="$RUNNER_TEMP/install.out"
+          sh scripts/install.sh > "$out"
+          password="$(sed -n 's/^Password: //p' "$out")"
+          test -n "$password"
+          echo "::add-mask::$password"
+          email="$(sed -n 's/^Email: //p' "$out")"
+          jar="$RUNNER_TEMP/jar"
+          printf '{"email":"%s","password":"%s"}' "$email" "$password" |
+            curl -sSf -c "$jar" -o /dev/null -H "content-type: application/json" \
+              -H "origin: http://localhost:3000" --data-binary @- http://localhost:3000/api/v1/auth/login
+          curl -sSf -b "$jar" -o "$RUNNER_TEMP/dashboard.html" http://localhost:3000/dashboard
+          grep -o 'data-testid="dashboard"' "$RUNNER_TEMP/dashboard.html"
+          rm -f "$out" "$jar"
+      - name: A second run changes nothing
+        run: |
+          users() { docker compose exec -T db psql -U hexprocure -d hexprocure -tAc 'select count(*) from users'; }
+          test "$(users)" = 1
+          out="$RUNNER_TEMP/install-again.out"
+          sh scripts/install.sh > "$out"
+          test "$(users)" = 1
+          grep -x 'already installed' "$out"
+          if grep -q '^Password:' "$out"; then echo "the second run printed a password"; exit 1; fi
+      - name: App container logs
+        if: failure()
+        run: docker compose logs app migrate
+      - name: Remove the stack
+        if: always()
+        run: docker compose down -v
+
   mcp:
     runs-on: ubuntu-latest
     defaults:

@@ -16,6 +16,7 @@ services:
 
   ocr:
     build: ./services/ocr
+    profiles: ["ocr"]
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
@@ -43,7 +44,6 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hexprocure}:${POSTGRES_PASSWORD:-hexprocure}@db:5432/${POSTGRES_DB:-hexprocure}
-      INTEGRATION_OCR_URL: http://ocr:8100
       INTEGRATION_DISPATCH_INTERVAL_MS: "60000"
       INTEGRATION_CSV_DIR: /app/.data/csv
     volumes:
@@ -52,8 +52,6 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      ocr:
-        condition: service_started
 
 volumes:
   pgdata:
