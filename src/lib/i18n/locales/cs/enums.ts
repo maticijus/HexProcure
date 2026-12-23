@@ -29,7 +29,7 @@ export const enums: Messages = {
   "contractStatus.DRAFT": "Koncept",
   "contractStatus.ACTIVE": "Aktivní",
   "contractStatus.EXPIRING": "Končící",
-  "contractStatus.EXPIRED": "Po skončení platnosti",
+  "contractStatus.EXPIRED": "Po skončení platnosti",
   "contractStatus.TERMINATED": "Ukončená",
   "contractType.MSA": "Rámcová smlouva",
   "contractType.SUPPLY": "Dodávky",
