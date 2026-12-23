@@ -220,7 +220,7 @@ Design decisions worth knowing:
 
 ### What leaves the server when the LLM provider is on
 
-With `ANTHROPIC_API_KEY` set, the OCR text of each uploaded invoice and the line descriptions, quantities and unit prices of the selected purchase order are sent to Anthropic's API. Invoice text is treated as untrusted data in the prompt. Every call, successful or failed, is recorded in the `llm_usage` table (model, token counts, duration, acting user). Set `INTEGRATION_LLM_MODEL` to change the model; leave the key unset to keep all processing on your infrastructure. Proposed lines are never saved automatically: a person reviews them and creates the invoice as usual.
+With `ANTHROPIC_API_KEY` set, the OCR text of each uploaded invoice and the line descriptions, quantities and unit prices of the selected purchase order are sent to Anthropic's API. Invoice text is treated as untrusted data in the prompt. Every call, successful or failed, is recorded in the `llm_usage` table (model, token counts, duration, acting user). A failed call is recorded with 0 tokens and its error, even where the API may bill it. Set `INTEGRATION_LLM_MODEL` to change the model; leave the key unset to keep all processing on your infrastructure. Proposed lines are never saved automatically: a person reviews them and creates the invoice as usual.
 
 ### XML e-invoice import
 
@@ -276,18 +276,21 @@ Spend categories for small companies: a two-level tree (a subcategory cannot hav
 
 Every UI string lives in a catalog under `src/lib/i18n/`. English is the source of truth (`en.ts`, assembled from one file per area in `en/`) and defines the `MessageKey` type. Code calls `t(key, vars?)` from `@/lib/i18n`, with `{name}` placeholders filled from `vars`. A new UI string means a new key in an area file; a test fails on hardcoded text in JSX under `src/app` and `src/components`.
 
-- Select the locale for the whole instance with the env var `HEXPROCURE_LOCALE` (default `en`). It is read at runtime, not build time. An unknown value renders English.
-- Add a locale: create `src/lib/i18n/<name>.ts` exporting `definePack(lang, { ...messages })` (`lang` goes into `<html lang>`), then add one import and one entry to the `locales` map in `src/lib/i18n/index.ts`. `definePack` rejects keys English does not have, and a test checks every registered pack uses the same `{placeholders}` as English. A key the locale leaves out falls back to English.
+- Each browser chooses its language with the switch in the app sidebar or on the login page. The choice is stored in the `hexprocure_locale` cookie (`POST /api/v1/locale`); there is no account setting.
+- Without that cookie the instance default applies: the env var `HEXPROCURE_LOCALE` (default `en`), read at runtime. An unknown value renders English.
+- Czech (`cs`) and German (`de`) packs are included; both are machine translations.
+- Add a locale: create `src/lib/i18n/<name>.ts` exporting `definePack(lang, { ...messages }, name)` (`lang` goes into `<html lang>`, `name` is what the switch shows), then add one import and one entry to the `locales` map in `src/lib/i18n/index.ts`. `definePack` rejects keys English does not have, and a test checks every registered pack uses the same `{placeholders}` as English. A key the locale leaves out falls back to English.
 - `t()` checks `{placeholders}` against the English message at type level. For markup inside one sentence use `tRich(key, { slot: <node/> })` from `@/lib/i18n/rich`.
 - Add a message area (for example `sourcing`): create `src/lib/i18n/en/sourcing.ts` exporting `as const` keys prefixed `sourcing.`, then add one import and one spread to `en.ts`.
-- Known limits: no plural rules (write messages that work for any count), the locale is per instance not per request, dates stay `en-GB`, and the PO email text is not translated (the PO PDF is).
+- Money and dates follow the language of the page; English and Pirate English keep `en-US` money and `en-GB` dates. PDFs, API messages and other route output use the instance default, not the cookie.
+- Known limits: no plural rules (write messages that work for any count), amounts are typed with a decimal point in every language, invoice rule texts stay in English, and the PO email text is not translated (the PO PDF is).
 - Database enum values (statuses, roles, line kinds) go through `enumLabel(group, value)`; keys are `status.DRAFT`, `role.ADMIN` and so on. API error messages and audit codes are not translated.
 
 ### Pirate English
 
 Demo video: [HexProcure in Pirate English on YouTube](https://youtu.be/w3DTe2ZTqLc) (3:28), also downloadable from the [demo release](https://github.com/maticijus/hexprocure/releases/tag/demo-pirate-2026-12-08). The pirate is just a skin: the same app and data in another locale pack.
 
-Set `HEXPROCURE_LOCALE=pirate` and every screen talks like an old sea captain who takes three-way match very seriously. Crewmates file requisitions fer the hold, the Quartermaster approves plunder, and invoices that do not match meet foul winds.
+Choose Pirate English in the switch, or set `HEXPROCURE_LOCALE=pirate`, and every screen talks like an old sea captain who takes three-way match very seriously. Crewmates file requisitions fer the hold, the Quartermaster approves plunder, and invoices that do not match meet foul winds.
 
 - It is a complete reference locale: it translates every key in the English catalog (a test enforces 100% coverage), which proves the catalog reaches every string in the UI.
 - The pirate pack also changes the purchase order PDF sent to suppliers, so it is for demos and brave crews.
@@ -326,14 +329,32 @@ S3 attachment storage. Redis-backed rate limiting (`REDIS_URL`), the QBO live ru
 The [deployment guide](docs/deployment.md) is the full step-by-step production
 guide: server prep, configuration reference, role model, systemd/cron setup,
 nginx+TLS, backups and a go-live checklist. It also documents a **Docker Compose
-variant** (app + Postgres 16 + OCR sidecar), started with
-`docker compose up -d --build`.
+variant** (app + Postgres 16, with the OCR sidecar behind the profile `ocr`), installed with
+`sh scripts/install.sh`.
 
 ## Stack
 
 Next.js 16 (App Router) · TypeScript · PostgreSQL · Drizzle ORM · Tailwind CSS 4 · Vitest · Playwright · FastAPI sidecar for OCR
 
 ## Quick start
+
+One command, from a checkout of this repository. It needs git and Docker with a Compose v2 that has `up --wait`:
+
+```bash
+sh scripts/install.sh
+```
+
+It asks for the email of the first ADMIN, which cannot be changed later. What it writes, the OCR profile and the password change: [docs/deployment.md](docs/deployment.md#9-alternative-docker-compose).
+
+### Demo profile
+
+The repository has a demo profile with demo data and four public logins; no public demo runs. `sh scripts/demo-reset.sh` starts it and resets it: see [Demo instance](docs/deployment.md#demo-instance).
+
+### Verify a release image
+
+The release workflow signs the app image of a `v*` tag and attests two SBOM files to it. No release has been published by it yet. The commands are in [Verify a release image](docs/deployment.md#verify-a-release-image).
+
+### From source
 
 Prereqs: Node 22+ and PostgreSQL 16. (Optional, for AI intake: Docker for the OCR sidecar.)
 
@@ -371,13 +392,13 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (183 files, 2153 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 2142 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
+npx vitest run             # unit + integration tests (261 files, 3309 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 3298 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
 npx vitest run --coverage  # with coverage gate on business logic
-npm run test:e2e           # Playwright suite, 53 tests in 27 files (builds, boots on :3100, DB from .env.e2e)
+npm run test:e2e           # Playwright suite, 81 tests in 38 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
 ```
 
-Tests use their own databases via `.env.test` / `.env.e2e` so they never touch dev data.
+Tests use their own databases via `.env.test` / `.env.e2e` so they never touch dev data. The test setup refuses a database whose name does not start with `hexprocure_test`, and the Playwright suite one that does not start with `hexprocure_e2e`.
 
 ### Demo data
 
@@ -447,6 +468,10 @@ flowchart LR
   I3 -.->|INVOICE_EXCEPTION| O
   I4 -.->|INVOICE_APPROVED| O
 ```
+
+## Accessibility check
+
+Automated check of 44 page loads on 2026-12-23: the rules that passed are listed, and no automated finding is open. It does not cover a keyboard walk, a screen reader or narrow viewports. Engine, rules, pages and the full list of what was not covered: [docs/accessibility-check.md](docs/accessibility-check.md).
 
 ## Known gaps
 

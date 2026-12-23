@@ -55,13 +55,19 @@ planned as 0.4.0 and 0.5.0 shipped together as 0.4.0, so the later numbers moved
   the syntax binding rules and a schema check are not run (see [einvoice.md](einvoice.md)).
 - Reading the XML that is embedded in a PDF invoice.
 
-### 0.5.0: proof
+### 0.5.0: proof (not released)
 
-- A public demo instance that resets every night.
-- An install from one command, checked on a clean machine.
-- Czech and German language packs beside English.
-- A signed container image and a software bill of materials with each release.
-- An accessibility check of the app against WCAG 2.1 AA, with the result published.
+On `main`:
+
+- An install from one command, run by CI on a fresh runner.
+- Czech and German language packs beside English, machine translated.
+- A release workflow for a signed container image and a software bill of materials. Its publishing step has not run; the first signed image comes with the first tag it runs on.
+- An automated check of 44 page loads on 2026-12-23, published with the rules that passed and no open automated finding ([accessibility-check.md](accessibility-check.md)). It is one scan, not a review by a person.
+- A demo profile with a one-command reset.
+
+Still open:
+
+- A public demo instance that resets every night. The repository has the demo profile; no public demo runs.
 
 ### 0.6.0: agents under limits
 

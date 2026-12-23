@@ -47,9 +47,10 @@ All of this is done by an ADMIN on the page `/admin/invoice-rules` (FINANCE can 
 ## What the check does in the invoice flow
 
 - The result is computed from the active set and the invoice at the moment of the request. Nothing is stored.
-- `GET /invoices/:id` has a `ruleCheck` member: `null` when no set is active, for a credit note, and for an invoice that is `APPROVED`, `REJECTED` or `VOIDED`; otherwise `{ ruleSet, blocked, results }`, with one result per failed rule of level `WARN` or `BLOCK` (key, level, label, failing line numbers). The invoice page shows the results in a card, with the sentence above.
+- `GET /invoices/:id` has a `ruleCheck` member: `null` when no set is active or the active set cannot be read, for a credit note, and for an invoice that is `APPROVED`, `REJECTED` or `VOIDED`; otherwise `{ ruleSet, blocked, results }`, with one result per failed rule of level `WARN` or `BLOCK` (key, level, label, failing line numbers). The invoice page shows the results in a card, with the sentence above.
 - The check shows failed rule keys, levels and labels to every role that can read the invoice. An ADMIN should write nothing into a label that other roles must not read.
 - `POST /invoices` and `POST /invoices/:id/match` return the same `ruleCheck`, but only to a session or to a token that is allowed to read the invoice (a token with `invoices:write` only gets `null`).
+- A stored rule set that cannot be read makes approve, `GET /invoice-rules/active` and the rule edits answer 409 with `details.rule` `INVOICE_RULES_MALFORMED`. An ADMIN turns the set off or applies a template again.
 - `POST /invoices/:id/approve` on an invoice with a failing `BLOCK` rule answers 409 `INVALID_STATE` with `error.details` `{ rule: "INVOICE_RULE_BLOCK", ruleKeys }`, and the invoice stays as it was. This holds for an invoice with an order and for every step of an invoice without one. Fill the due date or lower the rule, and approve again.
 - Credit notes are not checked.
 - The active rule set is read without a lock during approval. A rule that an ADMIN raises at the same moment may not apply to that approval.
