@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +13,7 @@ case "$*" in
   "compose up"*) exit "\${FAKE_UP:-0}" ;;
   "compose exec -T db"*)
     sql=$(cat)
+    [ -z "\${FAKE_QUERY_FAILS:-}" ] || exit 1
     case $sql in
       *to_regclass*) echo t ;;
       *WHERE*) echo "$sql" >> "$FAKE_LOG"; echo 1 ;;
@@ -25,6 +26,8 @@ let dir: string;
 const envPath = () => path.join(dir, ".env");
 const readEnv = () => readFileSync(envPath(), "utf8");
 const mode = () => statSync(envPath()).mode & 0o777;
+/** Replaces a tool the script calls. */
+const fakeTool = (name: string, body: string) => writeFileSync(path.join(dir, "bin", name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 const dockerLog = () => readFileSync(path.join(dir, "docker.log"), "utf8");
 
 function install(vars: Record<string, string> = {}) {
@@ -139,5 +142,58 @@ describe("scripts/install.sh", () => {
     expect(out).not.toMatch(/^(Email|Password):/m);
     expect(readEnv()).toMatch(/^AUTH_SECRET=[0-9a-f]{64}\n$/);
     expect(mode()).toBe(0o600);
+  });
+
+  it("makes the random values on the host, without openssl or a container", () => {
+    fakeTool("openssl", "exit 1");
+    expect(install().code).toBe(0);
+    expect(readEnv()).toMatch(/^AUTH_SECRET=[0-9a-f]{64}$/m);
+    expect(dockerLog()).not.toMatch(/^run/m);
+  });
+
+  it.each(["long$word123", "'long$word123'", "long\\word123", "long\"word123", "long'word123", "long word123", "longword #123"])(
+    "refuses a first ADMIN password that Compose can change: %s",
+    (value) => {
+      const content = `HEXPROCURE_FIRST_ADMIN_PASSWORD=${value}\n`;
+      writeFileSync(envPath(), content);
+      const { code, out, err } = install({ HEXPROCURE_FIRST_ADMIN_EMAIL: "me@my.org" });
+      expect({ code, out }).toEqual({ code: 1, out: "" });
+      expect(err).toMatch(/^install: HEXPROCURE_FIRST_ADMIN_PASSWORD .*\n$/);
+      expect(err).not.toContain("word");
+      expect(readEnv()).toBe(content);
+    },
+  );
+
+  it("reads APP_PORT without the comment behind it", () => {
+    writeFileSync(envPath(), `AUTH_SECRET=${SECRET}\nAPP_PORT=8080  # nginx\n`);
+    expect(install()).toMatchObject({ code: 0, out: expect.stringContaining("URL: http://localhost:8080\n") });
+    expect(readEnv()).toContain("APP_PORT=8080  # nginx\n");
+  });
+
+  it.each(["kill -INT $PPID", "kill -TERM $PPID", "kill -HUP $PPID", ":"])(
+    "leaves no copy of .env when it stops in the middle, and the next run completes: %s",
+    (stop) => {
+      writeFileSync(envPath(), "SMTP_URL=smtp://mail\n");
+      fakeTool("mv", `if grep -q '^AUTH_SECRET=' "$2"; then ${stop}; exit 1; fi\nexec /bin/mv "$@"`);
+      const stopped = install();
+      expect(stopped.code).not.toBe(0);
+      expect(stopped.out).toBe("");
+      expect(readdirSync(dir).filter((name) => name.startsWith(".env"))).toEqual([".env"]);
+      const kept = /^SMTP_URL=smtp:\/\/mail\n(?:.*\n)*HEXPROCURE_FIRST_ADMIN_PASSWORD=[0-9a-f]{24}\n$/.exec(readEnv())![0];
+
+      rmSync(path.join(dir, "bin/mv"));
+      const { code, out } = install();
+      expect(code).toBe(0);
+      expect(out).toMatch(/^Password: the one in \.env$/m);
+      expect(readEnv().replace(/AUTH_SECRET=[0-9a-f]{64}\n$/, "")).toBe(kept);
+    },
+  );
+
+  it("starts over after a database query that fails", () => {
+    const failed = install({ FAKE_QUERY_FAILS: "1" });
+    expect(failed).toMatchObject({ code: 1, out: "", err: expect.stringMatching(/^install: the database did not answer/m) });
+    expect(readEnv()).toBe("");
+    expect(install({ FAKE_USERS: "2" })).toMatchObject({ code: 0, out: expect.stringContaining("already has users") });
+    expect(readEnv()).toMatch(/^AUTH_SECRET=[0-9a-f]{64}\n$/);
   });
 });
