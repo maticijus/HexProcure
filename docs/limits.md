@@ -55,7 +55,7 @@ This page is the exact reference for how each feature behaves at its edges. The 
 ## Invoices: reject, resubmit
 
 - A `REJECTED` invoice (not a credit note) can be resubmitted, and only by the person who entered it; an ADMIN who did not enter it is refused (403), so a rejected invoice whose enterer is deactivated stays closed. A resubmit of an invoice without an order starts a new approval round: the rows of the old round are deleted and kept only in the audit row `RESUBMITTED` (`previousRound`). A resubmit of an invoice with an order sets it back to `PENDING`: it has to be matched again and then approved by a FINANCE or ADMIN user who did not enter it. The supplier, the order and the currency cannot change. A rejected credit note and a `VOIDED` one stay final: no route reopens them. The document is entered again under the same number, because the unique index on supplier and number covers only documents with no `closed_at`; two rows of one supplier can therefore show one number, one of them closed.
-- An invoice with an order is rejected by FINANCE or ADMIN from `PENDING`, `MATCHED` or `EXCEPTION`, like a credit note. A reject that runs at the same moment as an approve and then a credit note on the same `MATCHED` order invoice can end in a 409, or in one request aborted by the database (code `40P01`, answered 500; a credit note request can be the one aborted) with a full rollback; no row is left in a wrong state, and a retry works.
+- An invoice with an order is rejected by FINANCE or ADMIN from `PENDING`, `MATCHED` or `EXCEPTION`, like a credit note. A reject that runs at the same moment as an approve and then a credit note on the same `MATCHED` order invoice can end in a 409, or in one request aborted by the database (code `40P01`) with a full rollback: create, approve and reject run once more, so such a request answers 500 only after a second abort; a credit note match or void is not rerun and can still answer 500. No row is left in a wrong state, and a retry works.
 
 ## Credit notes
 
@@ -111,6 +111,16 @@ This page is the exact reference for how each feature behaves at its edges. The 
 - E-invoice checks: `POST /invoices` and `POST /invoices/:id/resubmit` take the invoice `number` only as a JSON string. A JSON number, such as `123`, answers 400 with `number must be a string`.
 - E-invoice checks: a resubmit by the page keeps the stored tax category. A resubmit by API without `taxCategory` on a line sets it to null, because a resubmit replaces the lines. `POST /invoices` and `POST /invoices/:id/resubmit` take at most 500 lines; a longer list answers 400 with `an invoice takes at most 500 lines`.
 - E-invoice checks: the rule check of the file and the active invoice rule set are separate: a failed file rule never blocks approval. A row of the invoice rule set that reads a field the file check also reads shows both tags on one row.
+
+## Languages
+
+- The language switch is per browser, not per account. PDFs, API messages and other route output use the instance default (`HEXPROCURE_LOCALE`), not the cookie.
+- Another open tab keeps its language and typed text until its next navigation to another address. A click on the menu entry of the page that is already open does not reload it, and that page can then show both languages.
+- Invoice rule texts are shown in English in every language, and so is the message for a stored rule set that cannot be read.
+- On an invoice without an order, on a credit note, in the stated tax and tax rate fields of every invoice form and in the agent token limits, amounts and rates are typed with a decimal point in every language; `12,50` is refused with a message. Number fields (for example the requisition price, or the invoice price with an order) follow the browser.
+- The purchase order PDF uses a built-in font (Helvetica) in every language of the app. A test order held Czech, Polish and German letters in the supplier name and in an item text. These printed right: `š ž ý á í é ú ó Š Ž Ý Á Í É Ú Ó ä ö ü ß Ä Ö Ü`. These were missing or printed as another character: `ě č ř ů ď ť ň Ě Č Ř Ů Ď Ť Ň ą ć ę ł ń ś ź ż Ą Ć Ę Ł Ń Ś Ź Ż`. For example, `ř` printed as `Y`, and `č` did not print. The fault is older than this release.
+- The email that asks suppliers for a quotation is in English in every language. When an agent prepared the request, one added line is translated (instance default).
+- Some audit entries show their code name in every language (for example `PAYMENT_FILE_EXPORTED`).
 
 ## Notes for contributors
 

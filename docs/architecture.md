@@ -83,5 +83,5 @@ src/
   over `src/domain`, `src/lib/services` and `src/lib/api`.
 - Integration: services and API routes against a real Postgres test database
   (`hexprocure_test`, configured in `.env.test`), never the dev database.
-- E2E (Playwright): 12 tests in 7 files, including the requisition to PO to receipt
+- E2E (Playwright): browser tests, including the requisition to PO to receipt
   to invoice happy path in the UI.
