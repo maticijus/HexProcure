@@ -31,4 +31,16 @@ describe("Czech locale", () => {
     ];
     for (const [sentence, label] of refs) expect(m(sentence), sentence).toContain(m(label));
   });
+
+  it("never words withdraw like download", () => {
+    const keys = Object.keys(locales.cs.messages);
+    const withdraw = keys.filter((k) => /withdraw/i.test(k));
+    const downloads = ["invoices.payments_download", "analytics.aging_download"].map((k) => m(k).split(" ")[0].toLowerCase());
+    expect(withdraw.length).toBeGreaterThan(0);
+    for (const key of withdraw) for (const word of downloads) expect(m(key).toLowerCase(), key).not.toContain(word);
+  });
+
+  it("asks for a whole number, not for the whole quantity", () => {
+    for (const key of ["invoices.no_order_problem", "invoices.credit_problem"]) expect(m(key), key).toContain("celé číslo");
+  });
 });
