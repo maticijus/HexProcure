@@ -12,7 +12,7 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 
 - **One-command install**: `sh scripts/install.sh` with Docker Compose. `HEXPROCURE_FIRST_ADMIN_EMAIL` and `HEXPROCURE_FIRST_ADMIN_PASSWORD` create one ADMIN at startup, only while no user exists.
 - **Language switch**: each browser chooses its language in the sidebar or on the login page, stored in a cookie. `POST /api/v1/locale`. Money and dates follow the language of the page.
-- **Czech and German** language packs, machine translated.
+- **Czech and German** language packs, machine translated, not read by a native speaker.
 - **Demo profile**: `compose.demo.yaml`, the switch `HEXPROCURE_DEMO=1` and `sh scripts/demo-reset.sh`, which also serves as the nightly reset. The repository has the profile; no public demo runs.
 - **Release workflow**: for a `vX.Y.Z` tag (an optional suffix is allowed) it builds a signed app image for ghcr.io (linux/amd64) with two SPDX SBOM files, one of the image and one of the production npm packages. The publishing step has not run yet.
 - **Automated page check**: a Playwright spec and `docs/accessibility-check.md`, the dated result. New devDependency `@axe-core/playwright`.

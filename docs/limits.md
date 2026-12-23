@@ -118,6 +118,9 @@ This page is the exact reference for how each feature behaves at its edges. The 
 - Another open tab keeps its language and typed text until its next navigation to another address. A click on the menu entry of the page that is already open does not reload it, and that page can then show both languages.
 - Invoice rule texts are shown in English in every language, and so is the message for a stored rule set that cannot be read.
 - On an invoice without an order, on a credit note, in the stated tax and tax rate fields of every invoice form and in the agent token limits, amounts and rates are typed with a decimal point in every language; `12,50` is refused with a message. Number fields (for example the requisition price, or the invoice price with an order) follow the browser.
+- The purchase order PDF uses a built-in font (Helvetica) in every language of the app. A test order held Czech, Polish and German letters in the supplier name and in an item text. These printed right: `š ž ý á í é ú ó Š Ž Ý Á Í É Ú Ó ä ö ü ß Ä Ö Ü`. These were missing or printed as another character: `ě č ř ů ď ť ň Ě Č Ř Ů Ď Ť Ň ą ć ę ł ń ś ź ż Ą Ć Ę Ł Ń Ś Ź Ż`. For example, `ř` printed as `Y`, and `č` did not print. The fault is older than this release.
+- The email that asks suppliers for a quotation is in English in every language. When an agent prepared the request, one added line is translated (instance default).
+- Some audit entries show their code name in every language (for example `PAYMENT_FILE_EXPORTED`).
 
 ## Notes for contributors
 

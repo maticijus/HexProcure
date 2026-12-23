@@ -278,7 +278,7 @@ Every UI string lives in a catalog under `src/lib/i18n/`. English is the source 
 
 - Each browser chooses its language with the switch in the app sidebar or on the login page. The choice is stored in the `hexprocure_locale` cookie (`POST /api/v1/locale`); there is no account setting.
 - Without that cookie the instance default applies: the env var `HEXPROCURE_LOCALE` (default `en`), read at runtime. An unknown value renders English.
-- Czech and German packs are included; both are machine translations.
+- Czech and German packs are included; both are machine translated, not read by a native speaker.
 - Add a locale: create `src/lib/i18n/<name>.ts` exporting `definePack(lang, { ...messages }, name)` (`lang` goes into `<html lang>`, `name` is what the switch shows), then add one import and one entry to the `locales` map in `src/lib/i18n/index.ts`. `definePack` rejects keys English does not have, and a test checks every registered pack uses the same `{placeholders}` as English. A key the locale leaves out falls back to English.
 - `t()` checks `{placeholders}` against the English message at type level. For markup inside one sentence use `tRich(key, { slot: <node/> })` from `@/lib/i18n/rich`.
 - Add a message area (for example `sourcing`): create `src/lib/i18n/en/sourcing.ts` exporting `as const` keys prefixed `sourcing.`, then add one import and one spread to `en.ts`.
@@ -477,6 +477,7 @@ Automated check of 44 page loads on 2026-12-23: the rules that passed are listed
 
 What is not built yet. How each finished feature behaves at its edges is in [docs/limits.md](docs/limits.md); the plan is in [docs/roadmap.md](docs/roadmap.md).
 
+- The purchase order PDF drops or replaces letters such as `ě č ř ł ż`, also in a supplier name or an item text ([docs/limits.md](docs/limits.md#languages)).
 - QuickBooks live sync is built, but its live smoke test has not been run against Intuit; credit notes and voids are not sent.
 - Several app nodes: proven against an S3 mock only; the CSV export directory needs one shared mount.
 - Tax rates exist on invoice lines only; requisitions and purchase orders are net.
