@@ -87,7 +87,7 @@ const CII_18 = new Set(["BG-23", "BG-25"]);
 // The CII amounts the currency rule reads are the tax totals only. In UBL it is every amount, each element once: the
 // TAX-TOTAL and TAX-SUBTOTAL AMOUNT fields already read the elements of BT-110, BT-111 and BT-117.
 const CII_TAX_TOTALS = new Set(["BT-110-1"]);
-const UBL_READ_TWICE = new Set(["BT-110", "BT-111", "BT-117"]);
+const UBL_READ_TWICE = new Set(["BT-8-1", "BT-110", "BT-111", "BT-117"]);
 
 export const CODE_RULES: En16931Rule[] = [
   rule(
