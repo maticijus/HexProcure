@@ -36,27 +36,33 @@ describe("CII BR-CO-14", () => {
   });
 });
 
-describe("CII charge indicator", () => {
-  const entry = (indicator: string) =>
-    `<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>${indicator}</udt:Indicator></ram:ChargeIndicator></ram:SpecifiedTradeAllowanceCharge>`;
+const indicatorEntry = (indicator: string, amount = "") =>
+  `<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>${indicator}</udt:Indicator></ram:ChargeIndicator>${amount}</ram:SpecifiedTradeAllowanceCharge>`;
 
+describe("CII charge indicator", () => {
   it("takes true and false", () => {
-    expect(failed(cii(entry("false") + entry("true")))).toEqual(expect.arrayContaining(["BR-31", "BR-36"]));
+    expect(failed(cii(indicatorEntry("false") + indicatorEntry("true")))).toEqual(expect.arrayContaining(["BR-31", "BR-36"]));
   });
 
-  it("does not take 0 and 1 as an allowance or a charge", () => {
-    const ids = failed(cii(entry("0") + entry("1")));
-    expect(ids).not.toContain("BR-31");
-    expect(ids).not.toContain("BR-36");
+  // The one difference left to the rule file: its BR-31 to BR-44 contexts compare with the text "false" or "true", so
+  // they do not run for 0 and 1. Here they do, which is stricter only for an entry that lacks its amount or VAT category.
+  it("runs BR-31 and BR-36 for 0 and 1 too", () => {
+    expect(failed(cii(indicatorEntry("0") + indicatorEntry("1")))).toEqual(expect.arrayContaining(["BR-31", "BR-36"]));
   });
 });
 
-describe("CII charge indicator 0 in the totals", () => {
-  it("leaves the entry out of the sum of allowances", () => {
-    const xml = cii(
-      "<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>0</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>5.00</ram:ActualAmount></ram:SpecifiedTradeAllowanceCharge>" +
-        "<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:AllowanceTotalAmount>5.00</ram:AllowanceTotalAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>",
+describe("CII charge indicator 0 and 1 in the totals", () => {
+  const withTotal = (indicator: string, element: string, total: string) =>
+    cii(
+      indicatorEntry(indicator, "<ram:ActualAmount>5.00</ram:ActualAmount>") +
+        `<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:${element}>${total}</ram:${element}></ram:SpecifiedTradeSettlementHeaderMonetarySummation>`,
     );
-    expect(failed(xml)).toContain("BR-CO-11");
+
+  it.each([
+    ["0", "AllowanceTotalAmount", "BR-CO-11"],
+    ["1", "ChargeTotalAmount", "BR-CO-12"],
+  ])("sums an entry with indicator %s into %s", (indicator, element, rule) => {
+    expect(failed(withTotal(indicator, element, "5.00"))).not.toContain(rule);
+    expect(failed(withTotal(indicator, element, "6.00"))).toContain(rule);
   });
 });
