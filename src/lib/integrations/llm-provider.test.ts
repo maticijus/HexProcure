@@ -38,6 +38,7 @@ function fakeClient(result: unknown | Error) {
 
 const okResponse = (body: unknown) => ({
   model: "claude-opus-5-6",
+  stop_reason: "end_turn",
   content: [{ type: "text", text: JSON.stringify(body) }],
   usage: { input_tokens: 11, output_tokens: 7 },
 });
@@ -115,6 +116,17 @@ describe("AnthropicLlmProvider", () => {
     expect(result.lines).toEqual(validLines.lines);
     expect(result.usage).toEqual({ inputTokens: 11, outputTokens: 7, model: "claude-opus-5-6" });
   });
+
+  it.each(["schema_enforcement_failed", "refusal", "max_tokens", "model_context_window_exceeded"])(
+    "discards an answer that stopped with %s",
+    async (stopReason) => {
+      const c = fakeClient({ ...okResponse(validLines), stop_reason: stopReason });
+      await expect(provider(c).extractInvoiceLines(input)).rejects.toMatchObject({
+        code: "LLM_UNAVAILABLE",
+        message: `LLM answer discarded (stop reason ${stopReason})`,
+      });
+    },
+  );
 
   it("rejects JSON without a lines array", async () => {
     await expect(provider(fakeClient(okResponse({ items: [] }))).extractInvoiceLines(input)).rejects.toMatchObject({
