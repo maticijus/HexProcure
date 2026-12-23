@@ -462,3 +462,75 @@ Backups: `docker compose exec db pg_dump -U hexprocure hexprocure > backup.sql`
 - [ ] Demo seed data absent; demo users deleted if ever seeded on prod copy
 - [ ] Unattended-upgrades enabled; SSH key-only auth
 - [ ] Backup restore rehearsed once (a backup you haven't restored is a rumor)
+
+## Verify a release image
+
+A release built by the release workflow (`.github/workflows/release.yml`) has
+three things: the app image `ghcr.io/maticijus/hexprocure:<version>`, a keyless
+Sigstore signature on its digest, and an SBOM in two SPDX files. Both files are
+attested to the digest and are also attached to the GitHub release. The image is
+built for linux/amd64 only. All of this covers the app image only. The OCR
+sidecar image is not published, not signed and has no SBOM here.
+
+The release workflow does not wait for `ci.yml` and does not check that the
+tagged commit is on main, so tag only a main commit with green checks. A tag
+ruleset on `v*` in the repository settings limits who can create, move or delete
+such a tag.
+
+What the two SBOM files list:
+
+- `hexprocure.spdx.json` is made by Syft from the built image. It lists the
+  Alpine packages and the npm packages that are in the image as files with their
+  own `package.json`. It does not list npm packages that Next.js bundles into
+  the server code, for example `drizzle-orm`, `fast-xml-parser` and
+  `nodemailer`.
+- `hexprocure-npm.spdx.json` is made by `npm sbom` from `package-lock.json`,
+  without dev dependencies. It lists production npm packages, bundled or not. It
+  is not made from the image, so it also lists optional packages for other
+  platforms. npm leaves out a production package that a dev dependency needs
+  too, for example `tslib` and `pg-protocol`; look for those in the first file.
+
+This was checked on 2026-12-23 against the files and the server code of a local
+build, not against a published image. In that build every npm package found in
+the server code was in one of the two files. The browser code was not checked.
+If a package is in neither file, look in `package-lock.json` of the release tag
+before you conclude that it is not used.
+
+You need [cosign](https://github.com/sigstore/cosign) 3.1.6 or newer and the
+[GitHub CLI](https://cli.github.com/) after `gh auth login`. If the registry
+refuses an anonymous pull, run `docker login ghcr.io` first with a token that
+has `read:packages`.
+
+Replace the version in both places: `0.5.0` in `IMAGE` and `0\.5\.0`, with the
+backslashes, in `SIGNER`:
+
+```bash
+IMAGE=ghcr.io/maticijus/hexprocure:0.5.0
+SIGNER='(?i)^https://github\.com/maticijus/HexProcure/\.github/workflows/release\.yml@refs/tags/v0\.5\.0$'
+
+# 1. the signature
+cosign verify "$IMAGE" \
+  --certificate-identity-regexp "$SIGNER" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+# 2. the attestations of the two SBOM files
+gh attestation verify "oci://$IMAGE" \
+  --repo maticijus/HexProcure \
+  --predicate-type https://spdx.dev/Document/v2.3 \
+  --cert-identity-regex "$SIGNER" \
+  --format json \
+  --jq '.[].verificationResult.statement.predicate.creationInfo.creators[] | select(startswith("Tool:"))'
+```
+
+The pattern accepts only a signature made by a run of the tag of that version,
+so an image of another version or of a branch does not pass.
+
+A pass exits 0. `cosign` prints `Verification for <image> --`, the list of
+checks it did (the claims, the transparency log, the certificate) and a JSON
+record. That record holds `critical.image.docker-manifest-digest`: deploy
+`ghcr.io/maticijus/hexprocure@<that digest>`, not the tag, to run exactly what
+you verified. A rerun of a release run can replace the digest behind a version
+tag, which is one more reason to deploy by digest. `gh` prints the tools that
+made the attested files: one line starts with `Tool: syft-` and one with
+`Tool: npm/cli-`. If one of the two is missing, that SBOM file is not attested,
+although `gh` still exits 0. A failure exits non-zero.
