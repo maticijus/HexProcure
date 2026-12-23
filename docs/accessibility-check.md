@@ -18,7 +18,7 @@ Open automated findings: none.
 
 ## Pages and roles
 
-The 42 loads are 37 page files, three of them also loaded under further roles.
+The 42 loads are 37 page files. Five of them were loaded a second time under another role.
 
 Signed out: `/login`, `/forgot-password`.
 
@@ -32,6 +32,16 @@ FINANCE: `/invoices`, `/invoices/payments`.
 
 Not covered: `reset-password` and `accept-invite` (both need a token from a mail). The root path `/` only redirects and was not loaded.
 
+## Scanned without rows
+
+The demo data leaves some lists empty, so the rows of these pages were not checked:
+
+- `/approvals` (ADMIN and MANAGER): no pending approval.
+- `/recurring`: no template.
+- `/attachments`: no recent attachment.
+- `/invoices/payments` (ADMIN and FINANCE): no payment file in the files table.
+- `/admin/invoice-rules`: no rule table.
+
 ## Rules that ran and passed
 
 A rule is listed when it passed on at least one page. Rules that found nothing to test on any page are not listed.
@@ -42,9 +52,9 @@ A rule is listed when it passed on at least one page. Rules that found nothing t
 
 - A keyboard walk: focus order, visible focus, traps.
 - Use with a screen reader.
-- States behind a click or a submit: opened panels, edit forms reached by a query parameter, form errors, confirm steps, rows that exist only after an action (for example payment files).
+- States behind a click or a submit: opened panels, edit forms reached by a query parameter, form errors, confirm steps.
 - Narrow viewports, zoom and text resizing.
-- Other languages, other data, empty lists.
+- Other languages and other data, including the rows named above.
 - Whether a text, label or heading makes sense to a reader.
 
 ## How to rerun it
