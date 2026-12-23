@@ -398,43 +398,75 @@ migration must be undone.
 
 ## 9. Alternative: Docker Compose
 
-Replaces §2 (server prep), §3 (application setup) and §5 (process management):
-one command brings up app + Postgres 16 + the OCR sidecar, with healthchecks
-and persistent volumes. You still need §4 (role model), §6 (reverse proxy,
-point it at `localhost:3000`), §7 to §8 and §10.
+Replaces §2 (server prep), §3 (application setup) and §5 (process management).
+You still need §4 (role model), §6 (reverse proxy, point it at
+`localhost:3000`), §7 to §8 and §10.
 
 ### 9.1 Prerequisites
 
+- git
 - Docker Engine and Compose v2 (`docker compose version`)
-- Port 3000 free for the app (or set `APP_PORT` in `.env` to publish another host port)
+- Port 3000 free for the app (or `APP_PORT` set to another host port)
 
-### 9.2 Configuration
+### 9.2 Install
 
 ```bash
 git clone https://github.com/maticijus/hexprocure.git && cd hexprocure
-cp .env.example .env && chmod 600 .env
+sh scripts/install.sh
 ```
 
-Edit `.env`: set `AUTH_SECRET` (`openssl rand -hex 32`) and any optional
-integration variables. Ignore `DATABASE_URL` from the example: Compose
-overrides it to point at the `db` service, and wires `INTEGRATION_OCR_URL` to
-`http://ocr:8100`. Non-default Postgres credentials: set `POSTGRES_USER`,
-`POSTGRES_PASSWORD`, `POSTGRES_DB`.
+Set `HEXPROCURE_FIRST_ADMIN_EMAIL` in the shell to choose the ADMIN email
+(default `admin@example.com`). The script:
 
-### 9.3 Start & verify
+- writes `.env` (mode 600) with a generated `AUTH_SECRET`,
+  `HEXPROCURE_FIRST_ADMIN_EMAIL` and a generated
+  `HEXPROCURE_FIRST_ADMIN_PASSWORD`, keeping other lines of an existing `.env`;
+- builds and starts Postgres, the one-shot migration and the app, then waits
+  for `/api/health`;
+- prints the URL, the email and the password. It prints the password once; it
+  also stays in `.env`.
+
+With an `AUTH_SECRET` already in `.env` it prints `already installed`, starts
+the stack and changes nothing. With a database that already has users, no
+account is created.
+
+The app creates the ADMIN at startup, only while the `users` table is empty. A
+second user is needed to approve what this ADMIN enters: add one on the Users
+page. After the first sign-in, change the password (§9.3), delete the two
+`HEXPROCURE_FIRST_ADMIN_` lines from `.env` and run `docker compose up -d`.
+
+`SMTP_URL`, `APP_BASE_URL` and other settings go into `.env` (§3.1), then run
+`docker compose up -d`. Compose sets `DATABASE_URL` itself. For non-default
+Postgres credentials set `POSTGRES_USER`, `POSTGRES_PASSWORD` and
+`POSTGRES_DB` in `.env` before the first start. Compose also sets
+`INTEGRATION_DISPATCH_INTERVAL_MS=60000`, so the dispatch cron line from §5.1
+is optional. Keep the recurring-order line and run it on the host against
+`localhost:3000` (or your `APP_PORT`).
+
+**OCR (optional).** Add both lines to `.env`, then run
+`docker compose up -d --build`:
 
 ```bash
-docker compose up -d --build   # db → one-shot migrate → app (+ OCR sidecar)
-curl -s localhost:3000/api/health   # {"status":"ok","database":true}
+COMPOSE_PROFILES=ocr
+INTEGRATION_OCR_URL=http://ocr:8100
 ```
 
-Migrations run automatically before the app starts (`_migrations` table tracks
-applied files). Register your first admin as in §3.3 (set `ALLOW_SELF_REGISTRATION=true`
-in `.env` first and recreate the app with `docker compose up -d`). Compose sets
-`INTEGRATION_DISPATCH_INTERVAL_MS=60000` for the app, so the in-process
-scheduler delivers events without any cron call. The dispatch cron line from
-§5.1 is optional. Keep the recurring-order line and run it on the host against
-`localhost:3000` (or your `APP_PORT`).
+An install that used OCR before this profile existed needs the same two lines.
+
+### 9.3 Change the ADMIN password
+
+With `SMTP_URL` and `APP_BASE_URL` set, use `/forgot-password`. Without mail,
+run this in the install directory (replace the email if you chose another):
+
+```bash
+printf 'New password (8 or more characters): '; stty -echo; read -r NEW_PASSWORD; stty echo; echo
+HASH=$(printf '%s' "$NEW_PASSWORD" | docker compose exec -T app node -e 'const c=require("crypto"),p=require("fs").readFileSync(0,"utf8");if(p.length<8)process.exit(1);const s=c.randomBytes(16).toString("hex");process.stdout.write("scrypt:"+s+":"+c.scryptSync(p,s,64).toString("hex"))') &&
+echo "UPDATE users SET password_hash = :'hash' WHERE email = 'admin@example.com'; UPDATE sessions SET revoked_at = now() WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE email = 'admin@example.com');" |
+  docker compose exec -T db psql -U hexprocure -d hexprocure -v ON_ERROR_STOP=1 -v hash="$HASH"
+unset NEW_PASSWORD HASH
+```
+
+The first `UPDATE` must report `UPDATE 1`.
 
 ### 9.4 Data & lifecycle
 
