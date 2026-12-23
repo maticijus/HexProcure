@@ -1,3 +1,4 @@
+import net from "node:net";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
@@ -5,7 +6,7 @@ import { auditEvents, users } from "@/lib/db/schema";
 import { truncateAll } from "@/lib/testing/seed";
 import { register } from "@/instrumentation";
 import { login } from "./auth";
-import { createFirstAdmin } from "./first-admin";
+import { createFirstAdmin, startFirstAdmin } from "./first-admin";
 
 const EMAIL = "Owner@Hex.Test";
 const PASSWORD = "first-admin-pass-1";
@@ -52,6 +53,12 @@ describe("createFirstAdmin", () => {
     expect(await all()).toHaveLength(1);
   });
 
+  it("creates none when every user is deactivated", async () => {
+    await db.insert(users).values({ name: "R", email: "r@hex.test", role: "ADMIN", deactivatedAt: new Date() });
+    await createFirstAdmin(env);
+    expect(await all()).toHaveLength(1);
+  });
+
   it("creates one when two nodes start at once", async () => {
     await Promise.all([createFirstAdmin(env), createFirstAdmin({ ...env, HEXPROCURE_FIRST_ADMIN_EMAIL: "b@hex.test" })]);
     expect(await all()).toHaveLength(1);
@@ -76,13 +83,83 @@ describe("createFirstAdmin", () => {
   });
 });
 
+describe("startFirstAdmin", () => {
+  const realUrl = process.env.DATABASE_URL;
+  const lines = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((call) => String(call[0]));
+  const listen = (server: net.Server) =>
+    new Promise<string>((resolve) =>
+      server.listen(0, "127.0.0.1", () => {
+        const url = new URL(realUrl!);
+        url.hostname = "127.0.0.1";
+        url.port = String((server.address() as net.AddressInfo).port);
+        resolve(url.href);
+      }),
+    );
+
+  it("retries a refused connection until the account exists and logs the code once", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const server = net.createServer();
+    const closed = await listen(server);
+    await new Promise((resolve) => server.close(resolve));
+    let attempts = 0;
+    const flaky = { ...env, get DATABASE_URL() { return ++attempts > 3 ? realUrl : closed; } };
+    await startFirstAdmin(flaky, { retryMs: 10 });
+    expect(attempts).toBe(4);
+    expect(await all()).toHaveLength(1);
+    expect(lines(errors)).toHaveLength(1);
+    expect(lines(errors)[0]).toContain("ECONNREFUSED");
+    expect(lines(errors)[0]).not.toContain(PASSWORD);
+  });
+
+  it("gives up on a silent database after the time limit and holds one connection at a time", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    let open = 0;
+    let most = 0;
+    const server = net.createServer((socket) => {
+      most = Math.max(most, ++open);
+      socket.on("error", () => {}).on("close", () => open--).resume();
+    });
+    const silent = await listen(server);
+    let attempts = 0;
+    const flaky = { ...env, get DATABASE_URL() { return ++attempts > 3 ? realUrl : silent; } };
+    await startFirstAdmin(flaky, { retryMs: 50, timeoutMs: 100 });
+    server.close();
+    expect(await all()).toHaveLength(1);
+    expect(most).toBe(1);
+    expect(lines(errors)).toHaveLength(1);
+  });
+
+  it("does not retry a value the user has to correct", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await startFirstAdmin({ ...env, HEXPROCURE_FIRST_ADMIN_PASSWORD: "short" }, { retryMs: 10 });
+    expect(await all()).toHaveLength(0);
+    expect(lines(errors)).toEqual([expect.stringContaining("Password must be at least 8 characters")]);
+  });
+});
+
 describe("instrumentation first admin", () => {
-  it("creates the ADMIN at startup with the dispatch scheduler off", async () => {
+  beforeEach(() => {
     vi.stubEnv("NEXT_RUNTIME", "nodejs");
     vi.stubEnv("INTEGRATION_DISPATCH_INTERVAL_MS", "");
     vi.stubEnv("S3_BUCKET", "");
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+  });
+
+  it("creates the ADMIN at startup with the dispatch scheduler off", async () => {
     await register();
-    expect(await all()).toHaveLength(1);
+    await vi.waitFor(async () => expect(await all()).toHaveLength(1), 10_000);
+  });
+
+  it("does not wait for the first ADMIN step", async () => {
+    const holder = await pool.connect();
+    try {
+      await holder.query("SELECT pg_advisory_lock(hashtext('first_admin'))");
+      await register();
+      expect(await all()).toHaveLength(0);
+    } finally {
+      await holder.query("SELECT pg_advisory_unlock(hashtext('first_admin'))");
+      holder.release();
+    }
+    await vi.waitFor(async () => expect(await all()).toHaveLength(1), 10_000);
   });
 });
