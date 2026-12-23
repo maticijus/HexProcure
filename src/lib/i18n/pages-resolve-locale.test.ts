@@ -54,3 +54,46 @@ describe("pages and layouts", () => {
     expect(routeFiles(APP).filter(isClientFile).sort()).toEqual(CLIENT_PAGES);
   });
 });
+
+// These read the request's locale, so a call that runs when the module loads keeps the instance locale for good.
+const LOCALE_CALLS = new Set(["t", "enumLabel", "formatMoney", "formatDate", "formatDateValue", "currencySymbol", "currentLang", "currentLocaleName"]);
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
+    .map((name) => path.join(dir, name))
+    .filter((file) => !file.startsWith("src/lib/i18n/"));
+}
+
+/** Locale-dependent calls outside a function body. A function passed inline to a call, as in LIST.map(...), counts as run on load. */
+function callsOnLoad(file: string, text: string): string[] {
+  const src = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isFunctionLike(node) && !ts.isCallExpression(node.parent)) return;
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && LOCALE_CALLS.has(node.expression.text)) {
+      found.push(`${file}:${src.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.getText()}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(src);
+  return found;
+}
+
+describe("module constants", () => {
+  it("hold no text or format of a locale", () => {
+    const files = sourceFiles("src");
+    expect(files.length).toBeGreaterThan(200);
+    expect(files.flatMap((file) => callsOnLoad(file, readFileSync(file, "utf8")))).toEqual([]);
+  });
+
+  it("are told apart from functions", () => {
+    const text = [
+      'const A = { label: t("x") };',
+      'const B = LIST.map((v) => enumLabel("role", v));',
+      'const c = () => t("x");',
+      "function d(tag = currentLang()) { return LIST.map((v) => formatMoney(v, tag)); }",
+    ].join("\n");
+    expect(callsOnLoad("sample.tsx", text)).toEqual(['sample.tsx:1 t("x")', 'sample.tsx:2 enumLabel("role", v)']);
+  });
+});

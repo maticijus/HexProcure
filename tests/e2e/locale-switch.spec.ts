@@ -127,3 +127,91 @@ test("an invoice with a file check says rule texts are in English, only for anot
   await expect(page.getByTestId("rule-texts-english")).toHaveCount(1);
   await context.close();
 });
+
+test("the form labels of an admin page follow the cookie, not the instance", async ({ browser }) => {
+  for (const [locale, messages] of [["en", en], ["pirate", pirate.messages]] as const) {
+    const context = await contextWith(browser, locale, "admin@hexprocure.dev");
+    const page = await context.newPage();
+    await page.goto("/admin/approval-rules");
+    await expect(page.getByLabel(messages["admin.from_amount"]!)).toBeVisible();
+    await expect(page.locator("tbody tr").first()).toContainText(messages["admin.role_manager"]!);
+    await context.close();
+  }
+});
+
+test("the import page says rule texts are in English, only for another locale", async ({ browser }) => {
+  const xml = readFileSync(path.join(__dirname, "../../src/lib/einvoice/__fixtures__/ubl-invoice-no-order.xml"), "utf8")
+    .replace("Lantern Works Ltd", "Acme Office GmbH");
+  for (const locale of ["en", "pirate"]) {
+    const context = await contextWith(browser, locale, "fiona@hexprocure.dev");
+    const page = await context.newPage();
+    await page.goto("/invoices/new");
+    await page.getByTestId("einvoice-file").setInputFiles({ name: "note.xml", mimeType: "text/xml", buffer: Buffer.from(xml) });
+    const list = page.getByTestId("einvoice-validation");
+    await expect(list.getByRole("listitem").first()).toBeVisible();
+    await expect(list.getByTestId("rule-texts-english")).toHaveCount(locale === "en" ? 0 : 1);
+    await context.close();
+  }
+});
+
+test("a switch that fails says so and leaves the page as it was", async ({ browser }) => {
+  const context = await contextWith(browser, null);
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/login");
+  const group = page.getByRole("group", { name: "Language" });
+  const pirateButton = group.getByRole("button", { name: "Pirate English" });
+
+  await page.route("**/api/v1/locale", (route) => route.fulfill({ status: 429, json: {} }));
+  await pirateButton.click();
+  await expect(group.getByRole("alert")).toHaveText(en["login.too_many_requests"]);
+
+  await page.unroute("**/api/v1/locale");
+  await page.route("**/api/v1/locale", (route) => route.abort());
+  await pirateButton.click();
+  await expect(group.getByRole("alert")).toHaveText(en["login.request_failed"]);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  expect(errors).toEqual([]);
+  await expect(pirateButton).toHaveAttribute("lang", "en-x-pirate");
+  await context.close();
+});
+
+test("a second tab keeps its typed text at the switch and loads anew at its next navigation", async ({ browser }) => {
+  const context = await contextWith(browser, null, "admin@hexprocure.dev");
+  const [tab, other] = [await context.newPage(), await context.newPage()];
+  const mark = () => tab.evaluate(() => void Object.assign(window, { sameDocument: true }));
+  const sameDocument = () => tab.evaluate(() => "sameDocument" in window);
+  const switchTo = async (name: string, lang: string) => {
+    await other.goto("/dashboard");
+    await other.getByRole("button", { name, exact: true }).click();
+    await expect(other.locator("html")).toHaveAttribute("lang", lang);
+  };
+
+  await tab.goto("/admin/cost-centers");
+  await mark();
+  await tab.getByLabel("Name", { exact: true }).fill("Typed before");
+  await switchTo("Pirate English", "en-x-pirate");
+  await expect(tab.getByLabel("Name", { exact: true })).toHaveValue("Typed before");
+  expect(await sameDocument()).toBe(true);
+
+  // A link.
+  await tab.getByRole("link", { name: en["nav.suppliers"], exact: true }).click();
+  await expect(tab.locator("html")).toHaveAttribute("lang", "en-x-pirate");
+  await expect(tab.getByRole("link", { name: pirate.messages["nav.suppliers"]!, exact: true })).toBeVisible();
+  expect(new URL(tab.url()).pathname).toBe("/suppliers");
+  expect(await sameDocument()).toBe(false);
+
+  // A router.push that changes only the query, after a form is saved.
+  await tab.goto("/admin/cost-centers");
+  await tab.locator('a[href*="?edit="]').first().click();
+  await tab.waitForURL(/\?edit=/);
+  await mark();
+  await switchTo("English", "en");
+  expect(await sameDocument()).toBe(true);
+  await tab.getByRole("button", { name: pirate.messages["admin.save_changes"]! }).click();
+  await tab.waitForURL((url) => url.pathname === "/admin/cost-centers" && url.search === "");
+  await expect(tab.locator("html")).toHaveAttribute("lang", "en");
+  await expect.poll(sameDocument).toBe(false);
+  await context.close();
+});
