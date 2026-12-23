@@ -63,10 +63,14 @@ describe("calc batch rules", () => {
   });
 
   it("a value the decimal type cannot parse fails the rule and never throws", () => {
-    const xml = new TextEncoder().encode(
-      readFileSync(join(OWN, "BR-DEC-09.ubl.pass.xml"), "utf8").replace("10.00", "abc").replace("<?xml", "<?xml"),
+    // The line sum matches the total, so only the unreadable text can make BR-CO-10 fail.
+    const good = readFileSync(join(OWN, "BR-DEC-09.ubl.pass.xml"), "utf8").replace(
+      "</Invoice>",
+      '<cac:InvoiceLine><cbc:LineExtensionAmount currencyID="EUR">10.00</cbc:LineExtensionAmount></cac:InvoiceLine></Invoice>',
     );
-    const failed = failedIds(xml);
-    expect(failed).toContain("BR-CO-10");
+    const failedOn = (text: string) => failedIds(new TextEncoder().encode(text));
+    expect(failedOn(good)).not.toContain("BR-CO-10");
+    const bad = good.replace("10.00", "abc");
+    expect(failedOn(bad)).toEqual(expect.arrayContaining(["BR-CO-10", "BR-DEC-09"]));
   });
 });
