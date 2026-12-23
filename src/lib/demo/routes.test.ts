@@ -86,9 +86,9 @@ const files = readdirSync(API, { recursive: true, encoding: "utf8" }).filter((f)
 async function routes() {
   const found: string[] = [];
   for (const file of files) {
-    const module = (await import(/* @vite-ignore */ path.join(API, file))) as Record<string, unknown>;
+    const route = (await import(/* @vite-ignore */ path.join(API, file))) as Record<string, unknown>;
     const url = `/api/v1/${path.dirname(file)}`.replace(/\[[^\]]+\]/g, "*");
-    found.push(...Object.keys(module).filter((k) => [...MUTATING, "GET"].includes(k)).map((method) => `${method} ${url}`));
+    found.push(...Object.keys(route).filter((k) => [...MUTATING, "GET"].includes(k)).map((method) => `${method} ${url}`));
   }
   return found;
 }
