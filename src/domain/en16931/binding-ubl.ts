@@ -69,6 +69,8 @@ function ubl(root: "Invoice" | "CreditNote"): BindingRow[] {
     f("BG-14", "ROOT", "cac:InvoicePeriod"),
     f("BT-73", "BG-14", "cbc:StartDate"),
     f("BT-74", "BG-14", "cbc:EndDate"),
+    // BT-8 once more, inside its own period: BR-CO-19 reads it there.
+    f("BT-8-1", "BG-14", "cbc:DescriptionCode"),
     // Payment instructions
     f("BG-16", "ROOT", "cac:PaymentMeans"),
     f("BT-81", "BG-16", "cbc:PaymentMeansCode"),
