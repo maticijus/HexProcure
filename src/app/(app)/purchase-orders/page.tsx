@@ -6,10 +6,12 @@ import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { PoRowActions } from "@/components/PoRowActions";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 export default async function PurchaseOrdersPage() {
+  await resolveLocale();
   const user = await getCurrentUser();
   if (!user) return null;
   const canSend = user.role === "FINANCE" || user.role === "ADMIN";

@@ -13,6 +13,7 @@ import { listContracts } from "@/lib/services/contracts";
 import { MAX_LIMIT } from "@/lib/services/reads";
 import { listSupplierCategories } from "@/lib/services/master-data/categories";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ interface PoRow { id: string; status: string; currency: string; total_minor: str
 interface InvoiceRow { id: string; number: string; status: string }
 
 export default async function SupplierDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await resolveLocale();
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user || !isUuid(id)) notFound();

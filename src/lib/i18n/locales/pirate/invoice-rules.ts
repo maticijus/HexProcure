@@ -1,6 +1,7 @@
 import type { Messages } from "../../index";
 
 export const invoiceRules: Messages = {
+  "invoice_rules.rule_texts_english": "Th' rule texts be shown in English.",
   "invoice_rules.disclaimer":
     "These templates are a starting point, not tax or legal advice. The EU template takes its legal rules from the VAT Directive only and leaves out the national rules of the member states. Check every rule with your tax advisor before you rely on it.",
   "invoice_rules.level.OFF": "Off",

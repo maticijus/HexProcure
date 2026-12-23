@@ -13,6 +13,7 @@ import { DomainError } from "@/lib/services/p2p";
 import { getRfq } from "@/lib/services/sourcing";
 import { t } from "@/lib/i18n";
 import { formatDateValue } from "@/lib/format";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ const BUYERS = ["MANAGER", "FINANCE", "ADMIN"];
 const fmt = formatDateValue;
 
 export default async function RfqDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await resolveLocale();
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user || !isUuid(id)) notFound();

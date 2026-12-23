@@ -4,12 +4,13 @@ import { Card, Fact, PageHeader } from "@/components/ui";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { getActiveRuleSet, listRuleTemplates } from "@/lib/services/invoice-rule-sets";
-import { t } from "@/lib/i18n";
+import { currentLocaleName, t } from "@/lib/i18n";
 import { DomainError } from "@/lib/services/p2p/shared";
 import { ReadOnlyRule } from "./ReadOnlyRule";
 import { newKeys } from "./newKeys";
 import { RuleRow } from "./RuleRow";
 import { SetButton } from "./SetButtons";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +77,7 @@ function Unreadable({ title, message, templates }: { title: string; message: str
 }
 
 export default async function InvoiceRulesPage() {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN", "FINANCE"]);
   const title = t("nav.invoice_rules");
   if (!user) return <NoAccess title={title} who={t("admin.who_admin_finance")} />;
@@ -101,6 +103,9 @@ export default async function InvoiceRulesPage() {
         {t("invoice_rules.disclaimer")}
       </p>
       <p className="text-[13px] text-gray-500 mb-6">{t("invoice_rules.page.intro")}</p>
+      {currentLocaleName() !== "en" && (
+        <p data-testid="rule-texts-english" className="text-[13px] text-gray-500 mb-4">{t("invoice_rules.rule_texts_english")}</p>
+      )}
       {!set && templates.map((x) => <TemplateCard key={x.key} tpl={x} canApply={admin} />)}
       {set && tpl && (
         <>

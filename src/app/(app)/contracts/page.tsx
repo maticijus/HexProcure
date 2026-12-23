@@ -10,6 +10,7 @@ import { parseContractFilters } from "@/lib/services/contracts-input";
 import { DEFAULT_LIMIT } from "@/lib/services/reads";
 import { getCurrentUser } from "@/lib/session";
 import { enumLabel, t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ function filtersFrom(query: Record<string, string | undefined>): ContractFilters
 }
 
 export default async function ContractsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  await resolveLocale();
   const user = await getCurrentUser();
   const query = await searchParams;
   const filters = filtersFrom(query);

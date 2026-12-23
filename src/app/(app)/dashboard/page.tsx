@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/lib/session";
 import { QboStatusCard } from "@/components/QboStatusCard";
 import { ContractsAttentionCard } from "@/components/ContractsAttentionCard";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ const initials = (name: string) =>
 const TD = "px-4 first:pl-5 last:pr-5 text-[13px] whitespace-nowrap";
 
 export default async function DashboardPage() {
+  await resolveLocale();
   const user = await getCurrentUser();
   if (!user) return null;
 

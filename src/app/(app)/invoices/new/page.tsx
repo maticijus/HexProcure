@@ -17,6 +17,7 @@ import { t } from "@/lib/i18n";
 import { PageHeader } from "@/components/ui";
 import type { CreditableInvoice } from "./ImportedCreditNote";
 import type { Option } from "./NoOrderForm";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,7 @@ async function rejectedInvoice(id: string) {
 }
 
 export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ creditOf?: string; resubmit?: string }> }) {
+  await resolveLocale();
   const { creditOf, resubmit } = await searchParams;
   const user = await getCurrentUser();
   if (!user) return null;

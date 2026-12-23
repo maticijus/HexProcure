@@ -11,6 +11,7 @@ import { users } from "@/lib/db/schema";
 import { listAllCategorySuppliers, listCategories, type Category } from "@/lib/services/master-data/categories";
 import { listSuppliers } from "@/lib/services/master-data/suppliers";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ function fieldsFor(parents: Category[], owners: { id: string; name: string }[], 
 }
 
 export default async function AdminCategoriesPage({ searchParams }: { searchParams: Promise<Params> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN"]);
   if (!user) return <NoAccess title={t("categories.manage")} who={t("admin.who_admin")} />;
   const { edit, suppliers: supplierFor } = await searchParams;

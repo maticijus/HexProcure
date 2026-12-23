@@ -1,4 +1,5 @@
 export const invoices = {
+  "invoices.rule_texts_english": "Rule texts are shown in English.",
   "invoices.page_title": "Invoices",
   "invoices.expected_vs_actual": "Expected vs actual",
   "invoices.po_line": "PO line",

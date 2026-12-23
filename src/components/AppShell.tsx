@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { enumLabel, t, type PlainKey } from "@/lib/i18n";
+import { LocaleSwitch } from "@/components/LocaleSwitch";
 import { BrandMark, NAV_ICONS, SignOutIcon } from "@/components/NavIcons";
 
 const NAV: { href: string; label: PlainKey }[] = [
@@ -106,6 +107,7 @@ export default function AppShell({
               <div className="text-xs leading-4 text-[var(--ink-muted)] mt-0.5">{enumLabel("role", user.role)}</div>
             </div>
           </div>
+          <LocaleSwitch compact />
           <button
             onClick={logout}
             title={t("nav.sign_out")}
