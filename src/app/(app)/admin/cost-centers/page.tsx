@@ -41,7 +41,7 @@ export default async function AdminCostCentersPage({ searchParams }: { searchPar
             <tr className={TABLE_HEAD}>
               <th className="px-5 py-3">{t("common.name")}</th>
               <th className="px-5 py-3">{t("common.status")}</th>
-              <th className="px-5 py-3" />
+              <th className="px-5 py-3"><span className="sr-only">{t("admin.col_actions")}</span></th>
             </tr>
           </thead>
           <tbody>

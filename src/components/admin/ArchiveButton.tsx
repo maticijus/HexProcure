@@ -26,7 +26,7 @@ export function ArchiveButton({ path }: { path: string }) {
 
   return (
     <span className="inline-flex items-center gap-2">
-      <button type="button" onClick={archive} className="text-[13px] font-semibold text-red-600 hover:underline">
+      <button type="button" onClick={archive} className="py-1 text-[13px] font-semibold text-red-600 hover:underline">
         {armed ? t("admin.confirm_archive") : t("admin.archive")}
       </button>
       {error && <span className="text-xs text-red-600">{error}</span>}

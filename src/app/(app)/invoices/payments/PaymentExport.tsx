@@ -134,7 +134,7 @@ export function PaymentExport({ invoices, files, today, maxDate }: { invoices: R
         <table className="w-full text-[13px]">
           <thead>
             <tr className={TABLE_HEAD}>
-              <th className="px-5 py-3" />
+              <th className="px-5 py-3"><span className="sr-only">{t("admin.col_select")}</span></th>
               <th className="px-5 py-3">{t("common.supplier")}</th>
               <th className="px-5 py-3">{t("common.number")}</th>
               <th className="px-5 py-3">{t("invoices.due_date")}</th>
@@ -189,7 +189,7 @@ export function PaymentExport({ invoices, files, today, maxDate }: { invoices: R
                 <th className="px-5 py-3">{t("invoices.payments_count")}</th>
                 <th className="px-5 py-3">{t("common.total")}</th>
                 <th className="px-5 py-3">{t("common.status")}</th>
-                <th className="px-5 py-3" />
+                <th className="px-5 py-3"><span className="sr-only">{t("admin.col_actions")}</span></th>
               </tr>
             </thead>
             <tbody>

@@ -28,11 +28,11 @@ export function isQboLiveRequired(value: string | undefined): boolean {
   return value === "1" || value?.toLowerCase() === "true";
 }
 
-/** The smoke truncates its database, so only hexprocure_test* names are allowed. */
-export function isTestDatabaseUrl(url: string | undefined): boolean {
+/** The smoke truncates its database, so only hexprocure_test* names (or another given prefix) are allowed. */
+export function isTestDatabaseUrl(url: string | undefined, prefix = "hexprocure_test"): boolean {
   if (!url) return false;
   try {
-    return /^\/hexprocure_test/.test(new URL(url).pathname);
+    return new URL(url).pathname.startsWith(`/${prefix}`);
   } catch {
     return false;
   }
