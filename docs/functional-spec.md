@@ -90,7 +90,7 @@ stateDiagram-v2
 
 ### 2.5 AI-assisted invoice intake
 - `POST /invoices/extract` (multipart PDF/image) → PaddleOCR sidecar (`services/ocr`, FastAPI, self-hosted) returns text + per-line confidence → deterministic regex parser (`invoice-parser.ts`) extracts invoice number, issue date, grand total (EU decimal-comma aware, minor units), VAT ID, and a HIGH/LOW confidence flag. The parsed currency is always EUR.
-- Output is a draft for a human to complete. The parser extracts no line items. When `ANTHROPIC_API_KEY` is set (model `claude-opus-5-5`, override with `INTEGRATION_LLM_MODEL`), an LLM proposes invoice lines from the OCR text (`linesSource: "llm"`, usage logged in `llm_usage`); otherwise `lines` is empty (`linesSource: "none"`). The route returns 501 unless `INTEGRATION_OCR_URL` is set.
+- Output is a draft for a human to complete. The parser extracts no line items. When `ANTHROPIC_API_KEY` is set (model `claude-opus-5-6`, override with `INTEGRATION_LLM_MODEL`), an LLM proposes invoice lines from the OCR text (`linesSource: "llm"`, usage logged in `llm_usage`); otherwise `lines` is empty (`linesSource: "none"`). The route returns 501 unless `INTEGRATION_OCR_URL` is set.
 
 - `POST /invoices/import` (multipart XML, ≤5 MiB) parses UBL 2.1 Invoice and CreditNote and CII CrossIndustryInvoice XML into a draft with proposed links (purchase order, supplier, credited invoice). FINANCE or ADMIN, by session or by a token with `invoices:write`. It writes nothing; a person saves through `POST /invoices`, and the New invoice page then attaches the XML. Details and status codes: `api-contract.md`.
 

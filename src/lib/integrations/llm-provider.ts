@@ -19,7 +19,7 @@ export interface LlmProvider {
   extractInvoiceLines(input: LlmExtractInput): Promise<LlmExtractResult>;
 }
 
-export const DEFAULT_LLM_MODEL = "claude-opus-5-5";
+export const DEFAULT_LLM_MODEL = "claude-opus-5-6";
 
 const nullable = (type: string) => ({ anyOf: [{ type }, { type: "null" }] });
 
