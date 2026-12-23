@@ -188,11 +188,11 @@ describe("core batch time on large documents inside the reader limits", () => {
   const workOfCore = (xml: string) => {
     const document = readEInvoiceXml(new TextEncoder().encode(xml));
     const { doc } = bindEn16931(document);
-    const { result, reads, writes } = countWork(doc, ["text"], () =>
+    const { result, reads, writes, steps } = countWork(doc, ["text"], () =>
       CORE_RULES.filter((rule) => rule.check(doc, document.format).length > 0).map((rule) => rule.id),
     );
-    console.log(`core rules work: ${reads} text reads, ${writes} map and set writes`);
-    return { failed: result, work: reads + writes };
+    console.log(`core rules work: ${reads} text reads, ${writes} map and set writes, ${steps} array steps`);
+    return { failed: result, work: reads + writes + steps };
   };
 
   it("BR-17: a payee and a seller with 24,000 identifiers each, none shared, in linear work", () => {

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { evaluateRules, validateEn16931 } from "@/domain/en16931/evaluate";
+import { bindEn16931 } from "@/domain/en16931/bind";
+import { validateEn16931 } from "@/domain/en16931/evaluate";
 import { EN16931_RULES } from "@/domain/en16931/rules";
 import { VAT_RULES } from "@/domain/en16931/rules/vat";
 import { countWork } from "@/domain/en16931/work.test-support";
@@ -75,6 +76,16 @@ describe("EN 16931 VAT category rules on own cases", () => {
 });
 
 describe("EN 16931 VAT category rules on a large document", () => {
+  // The rules run on the bound document, so the count holds the work of the VAT rules alone.
+  const workOfVat = (document: ReturnType<typeof readEInvoiceXml>, label: string) => {
+    const { doc } = bindEn16931(document);
+    const { result, reads, writes, steps } = countWork(doc, ["text"], () =>
+      VAT_RULES.filter((rule) => rule.check(doc, document.format).length > 0).map((rule) => rule.id),
+    );
+    console.log(`vat work, ${label}: ${reads} text reads, ${writes} map and set writes, ${steps} array steps`);
+    return { failed: result, work: reads + writes + steps };
+  };
+
   it("checks 500 lines with 500 different rates in linear work", () => {
     const rates = Array.from({ length: 500 }, (_, i) => `${i + 1}.5`);
     const line = (rate: string, i: number) =>
@@ -85,11 +96,10 @@ describe("EN 16931 VAT category rules on a large document", () => {
       `<?xml version="1.0" encoding="UTF-8"?><ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">` +
       `<cac:TaxTotal>${rates.map(sub).join("")}</cac:TaxTotal>${rates.map(line).join("")}</ubl:Invoice>`;
     const doc = readEInvoiceXml(new TextEncoder().encode(xml));
-    const { result, reads, writes } = countWork(doc.node, ["text"], () => validateEn16931(doc));
-    console.log(`vat work, 500 rates: ${reads} text reads, ${writes} map and set writes`);
-    expect(reads + writes).toBeLessThan(100_000);
+    const { failed, work } = workOfVat(doc, "500 rates");
+    expect(work).toBeLessThan(100_000);
     // each breakdown matches its own line, so BR-S-08 holds for every rate; BR-S-09 reports the zero tax amounts
-    expect(result.failed.map((f) => f.id)).not.toContain("BR-S-08");
+    expect(failed).not.toContain("BR-S-08");
   });
 
   it("checks one line with 2,000 tax categories of distinct code and rate in linear work", () => {
@@ -101,9 +111,8 @@ describe("EN 16931 VAT category rules on a large document", () => {
       `<?xml version="1.0" encoding="UTF-8"?><ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">` +
       `<cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:LineExtensionAmount currencyID="EUR">10.00</cbc:LineExtensionAmount><cac:Item>${Array.from({ length: 2000 }, (_, i) => cat(i)).join("")}</cac:Item></cac:InvoiceLine></ubl:Invoice>`;
     const doc = readEInvoiceXml(new TextEncoder().encode(xml));
-    const { reads, writes } = countWork(doc.node, ["text"], () => evaluateRules(doc, VAT_RULES));
-    console.log(`vat work, 2,000 categories: ${reads} text reads, ${writes} map and set writes`);
+    const { work } = workOfVat(doc, "2,000 categories");
     // one bucket for each code and rate pair would be millions of writes
-    expect(reads + writes).toBeLessThan(100_000);
+    expect(work).toBeLessThan(100_000);
   });
 });

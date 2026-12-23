@@ -252,10 +252,10 @@ describe("binder cost on large repeated elements (S1 HIGH 1)", () => {
   // does millions of reads or writes on these files.
   const bound = (label: string, xml: string) => {
     const document = readEInvoiceXml(new TextEncoder().encode(xml));
-    const { result, reads, writes } = countWork(document.node, ["name", "text"], () => bindEn16931(document));
+    const { result, reads, writes, steps } = countWork(document.node, ["name", "text"], () => bindEn16931(document));
     validateEn16931(document);
-    console.log(`binder work, ${label}: ${xml.length} bytes, ${reads} node reads, ${writes} map and set writes`);
-    expect(reads + writes, label).toBeLessThan(2_000_000);
+    console.log(`binder work, ${label}: ${xml.length} bytes, ${reads} node reads, ${writes} map and set writes, ${steps} array steps`);
+    expect(reads + writes + steps, label).toBeLessThan(2_000_000);
     return result.doc;
   };
 
