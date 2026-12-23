@@ -4,7 +4,7 @@ export const attachments: Messages = {
   "attachments.no_attachments_yet": "Zatím žádné přílohy",
   "attachments.delete": "Smazat",
   "attachments.recent_attachments": "Nedávné přílohy",
-  "attachments.file_pdf_png_jpeg_webp": "Soubor (pdf/png/jpeg/webp/txt/zip · max. 10 MB)",
+  "attachments.file_pdf_png_jpeg_webp": "Soubor (pdf/png/jpeg/webp/txt/zip · max. 10\u00a0MB)",
   "attachments.attach_to": "Připojit k",
   "attachments.document_type": "Typ dokladu",
   "attachments.attachments": "Přílohy",
@@ -22,5 +22,5 @@ export const attachments: Messages = {
   "attachments.entity_requisition": "Požadavek {id} ({status})",
   "attachments.entity_po": "Objednávka {id} ({status})",
   "attachments.entity_invoice": "Faktura {number}",
-  "attachments.meta_line": "{type} · {size} KB",
+  "attachments.meta_line": "{type} · {size}\u00a0KB",
 };

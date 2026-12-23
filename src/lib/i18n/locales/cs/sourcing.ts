@@ -2,7 +2,7 @@ import type { Messages } from "../../index";
 
 export const sourcing: Messages = {
   "sourcing.prices_by_agent": "Ceny zadal agent {label}",
-  "sourcing.mail_agent_line": "Připraveno automatickým asistentem jménem: {owner}.",
+  "sourcing.mail_agent_line": "Připraveno automatickým asistentem za uživatele {owner}.",
   "sourcing.send_limit": "Tento token už za posledních 24 hodin odeslal tolik poptávek: {limit}. Další může z aplikace odeslat člověk",
   "sourcing.nav": "Poptávky",
   "sourcing.title": "Poptávky",

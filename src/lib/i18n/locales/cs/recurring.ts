@@ -9,7 +9,7 @@ export const recurring: Messages = {
   "recurring.quarterly": "ČTVRTLETNĚ",
   "recurring.monthly": "MĚSÍČNĚ",
   "recurring.cadence": "Četnost",
-  "recurring.saas_renewals": "Obnovení SaaS",
+  "recurring.saas_renewals": "Prodloužení SaaS",
   "recurring.new_template": "Nová šablona",
   "recurring.run_due_templates_now": "Spustit teď šablony, u nichž nastal termín",
   "recurring.no_templates_yet": "Zatím žádné šablony",
@@ -19,7 +19,7 @@ export const recurring: Messages = {
   "recurring.paused": "POZASTAVENO",
   "recurring.template_created": "Šablona vytvořena ✓",
   "recurring.creation_failed": "Vytvoření se nezdařilo",
-  "recurring.confirm_run": "Vygenerovat teď koncepty požadavků pro všechny šablony, u nichž nastal termín?",
+  "recurring.confirm_run": "Vygenerovat teď požadavky ve stavu KONCEPT pro všechny šablony, u nichž nastal termín?",
   "recurring.generated": "Vygenerované koncepty požadavků: {count}",
   "recurring.run_failed": "Spuštění se nezdařilo",
 };

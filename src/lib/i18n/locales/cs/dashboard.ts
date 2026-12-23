@@ -10,5 +10,5 @@ export const dashboard: Messages = {
   "dashboard.welcome": "Vítejte zpět, {name}",
   "dashboard.spend_overview": "Přehled výdajů, {month}",
   "dashboard.budget_title": "Čerpání rozpočtu",
-  "dashboard.budget_pct_utilized": "Vyčerpáno: {pct} %",
+  "dashboard.budget_pct_utilized": "Vyčerpáno: {pct}\u00a0%",
 };

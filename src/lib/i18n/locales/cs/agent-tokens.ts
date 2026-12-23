@@ -13,7 +13,7 @@ export const agentTokens: Messages = {
   "agent_tokens.currency": "Měna",
   "agent_tokens.submit": "Vytvořit token",
   "agent_tokens.shown_once": "Zkopírujte si token hned. Zobrazí se jen jednou.",
-  "agent_tokens.col_agent": "Jméno agenta",
+  "agent_tokens.col_agent": "Agent",
   "agent_tokens.col_scopes": "Oprávnění",
   "agent_tokens.col_auto_approve": "Automatické schválení",
   "agent_tokens.off": "Vypnuto",

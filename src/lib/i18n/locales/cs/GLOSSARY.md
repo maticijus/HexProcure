@@ -47,7 +47,7 @@ The English says "tax", so the Czech says "daň". "DPH" appears only where the E
 
 | English | Czech | Meaning |
 |---|---|---|
-| Cancel | Zrušit | close a dialog, or cancel an order, requisition, RFQ, payment file |
+| Cancel | Zrušit | close a dialog, or cancel an order, requisition, RFQ, payment file. English uses one word too, and each button or question names its object or sits inside its dialog |
 | Void | Stornovat | credit note |
 | Reject | Zamítnout | approval decision, invoice |
 | Withdraw | Stáhnout | own requisition, a quote |
@@ -55,7 +55,12 @@ The English says "tax", so the Czech says "daň". "DPH" appears only where the E
 | Release | Uvolnit | an invoice from a payment file |
 | Terminate | Ukončit | contract |
 | Close | Uzavřít | quoting, a record |
-| Undo (payment) | Zrušit záznam platby | removes the record; "vrátit platbu" would read as a refund |
+| Undo (payment) | Vrátit zpět záznam platby | removes the record; "vrátit platbu" would read as a refund |
+| Reset (a rule) | Vrátit podle šablony | "Obnovit" is only restore and password reset |
+| Renew, renewal (contract) | Prodloužit, prodloužení | |
+| Payables | závazky | open invoices |
+| Commitment | příslib | ordered, not yet received |
+| Payment terms | platební podmínky | |
 | Delete | Smazat | |
 | Remove | Odebrat | a line |
 | Submit | Předložit | requisition, invoice again |
