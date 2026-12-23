@@ -1,6 +1,6 @@
 # Automated check of 44 page loads on 2026-12-23
 
-This page records what one automated scan ran and what it reported. It says nothing beyond that.
+This page records what one automated scan ran and what it reported. It says nothing beyond that and the open point noted under Result.
 
 ## Engine and options
 

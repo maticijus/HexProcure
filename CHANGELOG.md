@@ -26,7 +26,7 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 - A damaged stored invoice rule set answers 409 (`details.rule` `INVOICE_RULES_MALFORMED`) on approve, on `GET /api/v1/invoice-rules/active` and on rule edits; the admin page offers to turn the set off or apply a template again. For maintainers: a release that makes the reading of rules stricter must migrate stored rule sets, and a downgrade has the same effect.
 - The currency list of BR-CL-03 to BR-CL-05 is written in the repository (177 ISO 4217 codes) and no longer follows the Node version. ANG, BGN, CUC, HRK, SLL and ZWL are no longer in it. Stored e-invoice check results are not computed again: a file attached before the upgrade keeps its old result.
 - `drizzle-orm` and `pg` are runtime dependencies in `package.json`.
-- Empty table headers and the CSV file input got names for screen readers; the Archive button on admin pages and the row links on the categories page are larger.
+- Empty table headers and the CSV file input got names for screen readers; the row actions on the categories page are larger.
 
 ### Fixed
 
