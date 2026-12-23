@@ -392,7 +392,7 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (261 files, 3309 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 3298 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
+npx vitest run             # unit + integration tests (263 files, 3318 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 3307 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
 npx vitest run --coverage  # with coverage gate on business logic
 npm run test:e2e           # Playwright suite, 81 tests in 38 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
