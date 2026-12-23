@@ -621,10 +621,10 @@ What `HEXPROCURE_DEMO=1` does:
   connect and disconnect, and the integration dispatch route;
 - turns mail, the webhook, CSV and QuickBooks connectors, OCR, LLM extraction and
   S3 off, whatever `.env.demo` holds;
-- answers 413 to a changing API request over 64 KiB, and 411 to one that does not
-  state its length. The e-invoice import and the three CSV imports keep their own
-  caps (10 MiB and 1 MiB). An imported invoice with several hundred lines can
-  therefore be read but not saved in the demo;
+- answers 413 to a changing API request over 64 KiB, and 411 to one that is sent
+  chunked; a request without a body passes. The e-invoice import and the three CSV
+  imports keep their own caps (10 MiB and 1 MiB). An imported invoice with several
+  hundred lines can therefore be read but not saved in the demo;
 - lets the e-invoice import and the CSV imports through only while the visitor has
   made fewer than 10 calls to the same group (`/api/v1/invoices`, `/api/v1/suppliers`
   and so on) in the last minute, and the purchase order PDF only after fewer than
