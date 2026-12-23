@@ -311,7 +311,7 @@ server {
     ssl_certificate     /etc/letsencrypt/live/procure.yourcompany.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/procure.yourcompany.com/privkey.pem;
 
-    client_max_body_size 12m;          # attachments + OCR uploads (10 MB cap + headroom)
+    client_max_body_size 10304k;       # the app body cap: 10 MiB plus 64 KiB
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -326,7 +326,7 @@ server {
 certbot --nginx -d procure.yourcompany.com
 ```
 
-E-invoice import (`POST /api/v1/invoices/import`): the file cap is 5 MiB for XML and 10 MiB for a PDF, and the request body cap is 10 MiB plus 64 KiB (10,551,296 bytes). The route needs a `Content-Length` header and answers 411 without one, so a proxy in front must not forward uploads chunked. A reverse proxy should refuse a body above the cap, because the app reads the whole declared body before it answers, also for a 403 or a missing session. In nginx that cap is `client_max_body_size 10304k;`; the `12m` in the example above lets a larger body reach the app.
+E-invoice import (`POST /api/v1/invoices/import`): the file cap is 5 MiB for XML and 10 MiB for a PDF, and the request body cap is 10 MiB plus 64 KiB (10,551,296 bytes). The route needs a `Content-Length` header and answers 411 without one, so a proxy in front must not forward uploads chunked. A reverse proxy should refuse a body above the cap, because the app reads the whole declared body before it answers, also for a 403 or a missing session. The `client_max_body_size 10304k;` in the example above is that cap.
 
 Cookies are `SameSite=Lax` and work over the proxied HTTPS domain unchanged.
 Set `TRUST_PROXY=true` in `.env` so rate limits apply per client IP. The app port must not be reachable except through that proxy (bind to `127.0.0.1` or firewall it): with `TRUST_PROXY=true` the app trusts the last `X-Forwarded-For` hop, so a caller who reaches the port directly can pick any value and get a fresh rate-limit budget per request, with or without Redis. Without it every client shares one bucket. With it the client is the right-most `X-Forwarded-For` hop, else `X-Real-IP`, if the value is a valid IP address. Limits per
