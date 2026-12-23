@@ -90,8 +90,8 @@ jobs:
             # The attestation limit is 16 MB.
             [ "$bytes" -le 16000000 ]
           done
-          # Both are bundled into the server code, so only the npm file can list them.
-          jq -e '["fast-xml-parser", "nodemailer"] - [.packages[].name] == []' "$NPM_SBOM"
+          # All four ship in the server. All but pg are bundled, so only the npm file can list those.
+          jq -e '["drizzle-orm", "fast-xml-parser", "nodemailer", "pg"] - [.packages[].name] == []' "$NPM_SBOM"
 
       - name: Upload both SBOM files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
