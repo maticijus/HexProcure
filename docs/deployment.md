@@ -462,3 +462,45 @@ Backups: `docker compose exec db pg_dump -U hexprocure hexprocure > backup.sql`
 - [ ] Demo seed data absent; demo users deleted if ever seeded on prod copy
 - [ ] Unattended-upgrades enabled; SSH key-only auth
 - [ ] Backup restore rehearsed once (a backup you haven't restored is a rumor)
+
+## Verify a release image
+
+A release built by the release workflow (`.github/workflows/release.yml`) has
+three things: the app image `ghcr.io/maticijus/hexprocure:<version>`, a keyless
+Sigstore signature on its digest, and an SPDX SBOM. The SBOM is attested to the
+digest and is also a file on the GitHub release. All of this covers the app
+image only. The OCR sidecar image is not published, not signed and has no SBOM
+here.
+
+You need [cosign](https://github.com/sigstore/cosign) 3.1.6 or newer and the
+[GitHub CLI](https://cli.github.com/) after `gh auth login`. If the registry
+refuses an anonymous pull, run `docker login ghcr.io` first with a token that
+has `read:packages`.
+
+Replace `0.5.0` with your version, in both places:
+
+```bash
+IMAGE=ghcr.io/maticijus/hexprocure:0.5.0
+SIGNER='^https://github\.com/maticijus/HexProcure/\.github/workflows/release\.yml@refs/(tags/v0\.5\.0|heads/main)$'
+
+# 1. the signature
+cosign verify "$IMAGE" \
+  --certificate-identity-regexp "$SIGNER" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+# 2. the SBOM attestation
+gh attestation verify "oci://$IMAGE" \
+  --repo maticijus/HexProcure \
+  --predicate-type https://spdx.dev/Document/v2.3 \
+  --cert-identity-regex "$SIGNER"
+```
+
+`heads/main` is in the pattern because a release whose tag run failed is
+published again by a manual run from `main`.
+
+A pass exits 0. `cosign` prints `Verification for <image> --`, the list of
+checks it did (the claims, the transparency log, the certificate) and a JSON
+record. That record holds `docker-manifest-digest`: deploy
+`ghcr.io/maticijus/hexprocure@<that digest>`, not the tag, to run exactly what
+you verified. `gh` prints `✓ Verification succeeded!` and the matching
+attestation. A failure exits non-zero.

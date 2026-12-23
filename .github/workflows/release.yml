@@ -1,0 +1,125 @@
+name: Release image
+
+# Publishes on a v* tag, or on a manual run with publish=true. Every other run is a dry run:
+# the image is built and its SBOM made, with no login, no push and no signature.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Dockerfile
+      - .dockerignore
+      - package-lock.json
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Push, sign and attach to the release
+        type: boolean
+        default: false
+      ref:
+        description: Git ref to build. A v* tag when publish is on.
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Used only by the steps gated on PUBLISH. A job cannot vary its scopes by event.
+    permissions:
+      contents: write # SBOM file on the GitHub release
+      packages: write # push to ghcr.io
+      id-token: write # keyless signing
+      attestations: write # SBOM attestation
+    env:
+      PUBLISH: ${{ github.event_name == 'push' || inputs.publish == true }}
+      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
+      IMAGE: ghcr.io/maticijus/hexprocure
+      SBOM: hexprocure.spdx.json
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the tag and the branch of a publishing run
+        if: env.PUBLISH == 'true'
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::publishing needs ref to be a vX.Y.Z tag"; exit 1; }
+          # The signing identity carries this ref, and the documented verify command accepts only these two.
+          [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == "refs/tags/$TAG" ]] || { echo "::error::publish from main or from the tag itself"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.PUBLISH == 'true' && format('refs/tags/{0}', env.TAG) || inputs.ref }}
+          persist-credentials: false
+
+      - name: Build the app image
+        run: |
+          docker build -t hexprocure:release \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
+            .
+
+      - name: Make the SBOM from the built image
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: hexprocure:release
+          format: spdx-json
+          output-file: ${{ env.SBOM }}
+          artifact-name: ${{ env.SBOM }}
+          upload-release-assets: false
+
+      - name: Check the SBOM fits the attestation limit of 16 MB
+        run: |
+          bytes=$(wc -c < "$SBOM")
+          echo "SBOM bytes: $bytes"
+          [ "$bytes" -le 16000000 ]
+
+      # Runs in a dry run too, so that a broken pin shows before the release day.
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+
+      - name: Log in to ghcr.io
+        if: env.PUBLISH == 'true'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push the image
+        id: push
+        if: env.PUBLISH == 'true'
+        run: |
+          docker tag hexprocure:release "$IMAGE:${TAG#v}"
+          docker push "$IMAGE:${TAG#v}"
+          ref=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${TAG#v}" | grep -m1 "^$IMAGE@sha256:")
+          echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the image digest
+        if: env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+
+      - name: Attest the SBOM
+        if: env.PUBLISH == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: ${{ env.SBOM }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attach the SBOM to the GitHub release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # No release yet for this tag: make a draft that a person edits and publishes.
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --draft --title "HexProcure ${TAG#v}" --notes ""
+          gh release upload "$TAG" "$SBOM" --clobber
