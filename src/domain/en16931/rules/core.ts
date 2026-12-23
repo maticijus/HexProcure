@@ -14,6 +14,13 @@ interface Meta {
   sentence: string;
 }
 
+function longerThan(text: string, max: number): boolean {
+  let count = 0;
+  const characters = text[Symbol.iterator]();
+  while (!characters.next().done) if (++count > max) return true;
+  return false;
+}
+
 const META: Record<string, Meta> = {
   "BR-01": {
     level: { UBL: "fatal", CII: "fatal" },
@@ -516,8 +523,9 @@ const CHECKS: Record<string, Check> = {
   "BR-14": once((d) => exists(bt(d, "BT-112"))),
   "BR-15": once((d) => exists(bt(d, "BT-115"))),
   "BR-16": once((d) => lines(d).length > 0),
-  // A payee that is the seller needs no name; one that differs needs a name. UBL compares names and identifiers,
-  // CII also the legal registration identifiers.
+  // Reports a payee group with no payee name, or with a name or identifier equal to that of the seller: the rule file
+  // expects the group only for another party. UBL compares the name and the identifier, CII also the legal
+  // registration identifiers.
   "BR-17": (d, s) => {
     const sellers = bg(d, "BG-4");
     const seller = new Map(
@@ -602,11 +610,11 @@ const CHECKS: Record<string, Check> = {
         .flatMap((g) => bg(g, "BG-17")),
     (account) => filled(bt(account, "BT-84")),
   ),
-  // Length is counted in characters of the text with its whitespace collapsed.
+  // Length is counted in characters (code points) of the text with its whitespace collapsed.
   "BR-51": (d) =>
     bg(d, "BG-16")
       .flatMap((g) => bt(g, "BT-87"))
-      .filter((v) => Array.from(normalise(v.text)).length > 10)
+      .filter((v) => longerThan(normalise(v.text), 10))
       .map(() => ({})),
   "BR-52": each(
     (d) => [...bg(d, "BG-24"), ...inLines("BG-24")(d)],

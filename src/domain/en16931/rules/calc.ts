@@ -309,7 +309,7 @@ const period =
     groups(doc, groupId).flatMap((g) =>
       has(g, start) ||
       has(g, end) ||
-      (codeOnly && syntax === "UBL" && has(doc, "BT-8"))
+      (codeOnly && syntax === "UBL" && has(g, "BT-8-1"))
         ? NONE
         : hit(g.line),
     );

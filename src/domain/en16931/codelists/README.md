@@ -4,14 +4,15 @@ No code list of the validation artefacts, release 1.3.17, is copied into this re
 such a list (the unit codes, the country codes, the ICD scheme list, and others) are not run; the page and the
 docs name them as not checked.
 
-The lists here are small and written by hand, or read from the platform:
+The lists here are small and written into `lists.ts`:
 
-- `CURRENCIES`: from `Intl.supportedValuesOf("currency")`, the source `currencyDigits` in `src/domain/money.ts` already uses
-  (follows the ICU data of the running Node), plus the 21 current codes of the ISO 4217 list that Intl leaves out:
-  BOV, CHE, CHW, CLF, COU, MXV, USN, UYI, UYW, VED, XAG, XAU, XBA, XBB, XBC, XBD, XPD, XPT, XTS, XUA and XXX.
-  These are written here from the ISO 4217 list, not taken from release 1.3.17.
-  Known difference: CNH is not on the ISO 4217 list and is not added, so a file that uses CNH gets a BR-CL-03,
+- `CURRENCIES`: 177 codes, written on 2026-12-23. They are the 162 codes `Intl.supportedValuesOf("currency")` gave on
+  Node 22.24.0, plus 21 ISO 4217 codes that call leaves out (BOV, CHE, CHW, CLF, COU, MXV, USN, UYI, UYW, VED, XAG, XAU,
+  XBA, XBB, XBC, XBD, XPD, XPT, XTS, XUA and XXX), less six withdrawn codes that were dropped: ANG, BGN, CUC, HRK, SLL
+  and ZWL. The list does not follow the running Node. It is not taken from release 1.3.17.
+  Known difference: CNH is not on the ISO 4217 list and is not included, so a file that uses CNH gets a BR-CL-03,
   BR-CL-04 or BR-CL-05 finding here.
+  `currencyDigits` in `src/domain/money.ts` still reads `Intl`.
 - `TAX_CATEGORY_CODES`: ten tax category codes. They follow the check constraint `invoice_lines_tax_category_check` of
   migration 0032 (`src/lib/db/schema.ts`).
 - `VAT_DATE_CODES`: three codes per syntax. Source: release 1.2.3 of the EN 16931 validation artefacts (Apache License 2.0),

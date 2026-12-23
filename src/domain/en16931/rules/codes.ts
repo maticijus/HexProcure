@@ -7,6 +7,7 @@ import {
 import type { En16931Hit, En16931Rule, Group } from "../model";
 
 type Syntax = "UBL" | "CII";
+const TAX_CATEGORIES: ReadonlySet<string> = new Set(TAX_CATEGORY_CODES);
 
 /** The group and every group below it, in document order, each with the key of the group that holds it. */
 function* groups(group: Group, key = "ROOT"): Generator<[string, Group]> {
@@ -38,7 +39,7 @@ function categories(doc: Group, holders: ReadonlySet<string>): En16931Hit[] {
     if (!holders.has(key)) continue;
     for (const category of group.bg["TAX-CATEGORY"] ?? []) {
       for (const val of category.bt["CODE"] ?? [])
-        if (!TAX_CATEGORY_CODES.has(val.text))
+        if (!TAX_CATEGORIES.has(val.text))
           hits.push({ line: category.line ?? group.line });
     }
   }
