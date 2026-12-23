@@ -65,6 +65,8 @@ npm run build
 | `SMTP_FROM` | w/ SMTP | Sender address, e.g. `procurement@yourcompany.com` |
 | `APP_BASE_URL` | for reset and invitation mail | Origin of the links in password reset and invitation mails, for example `https://procure.yourcompany.com`. It is never read from request headers. Without it (or without `SMTP_URL`) no reset token is created and the invitation route answers 409. |
 | `ALLOW_SELF_REGISTRATION` | first admin | In production, `POST /api/v1/auth/register` is refused unless this is exactly `true`. Set it for §3.3, then remove it. |
+| `HEXPROCURE_FIRST_ADMIN_EMAIL` | first admin | With the next variable set, the app creates one ADMIN with this email at startup, only while the `users` table is empty. The email cannot be changed later. `scripts/install.sh` (§9) writes both; without Compose they replace §3.3 steps 1 and 2. |
+| `HEXPROCURE_FIRST_ADMIN_PASSWORD` | first admin | Password of that account, 8 to 200 characters. Remove both variables after the first sign-in. |
 | `TRUST_PROXY` | behind nginx | Set to `true` only behind a proxy that appends the real client IP as the last `X-Forwarded-For` hop (see §6). The proxy headers (`X-Forwarded-For`, then `X-Real-IP`) are read only when this is `true`. Otherwise every client shares one rate-limit bucket. |
 | `HEXPROCURE_TIMEZONE` | optional | IANA time zone name (for example `Europe/Prague`) that decides what "today" is for contract status, notice deadlines and expiry alerts. Default `UTC`. An invalid name stops the app at startup. |
 | `CONTRACT_ALERT_DAYS` | optional | Days before a contract notice deadline at which it counts as expiring (1 to 3650, default 60; an invalid value falls back to 60 with a warning). |
@@ -405,8 +407,10 @@ You still need §4 (role model), §6 (reverse proxy, point it at
 ### 9.1 Prerequisites
 
 - git
-- Docker Engine and Compose v2 (`docker compose version`)
-- Port 3000 free for the app (or `APP_PORT` set to another host port)
+- Docker Engine and Compose v2, in a version that has
+  `docker compose up --wait` (the script checks this)
+- Port 3000 free for the app. For another host port set `APP_PORT` in `.env`,
+  or in the shell for the install: the script then writes it to `.env`
 
 ### 9.2 Install
 
@@ -415,25 +419,48 @@ git clone https://github.com/maticijus/hexprocure.git && cd hexprocure
 sh scripts/install.sh
 ```
 
-Set `HEXPROCURE_FIRST_ADMIN_EMAIL` in the shell to choose the ADMIN email
-(default `admin@example.com`). The script:
+The script asks for the ADMIN email. **The email is permanent**: no page changes
+it later, and `/forgot-password` sends mail to it, so give a real address.
+Without a terminal set `HEXPROCURE_FIRST_ADMIN_EMAIL` in the shell; otherwise the
+account is `admin@example.com`, which gets no mail. The script:
 
-- writes `.env` (mode 600) with a generated `AUTH_SECRET`,
-  `HEXPROCURE_FIRST_ADMIN_EMAIL` and a generated
-  `HEXPROCURE_FIRST_ADMIN_PASSWORD`, keeping other lines of an existing `.env`;
+- writes `AUTH_SECRET`, `HEXPROCURE_FIRST_ADMIN_EMAIL` and
+  `HEXPROCURE_FIRST_ADMIN_PASSWORD` to `.env` (mode 600). It generates the
+  secret and the password. It keeps every setting you wrote, also your own first
+  ADMIN values;
 - builds and starts Postgres, the one-shot migration and the app, then waits
-  for `/api/health`;
-- prints the URL, the email and the password. It prints the password once; it
-  also stays in `.env`.
+  for `/api/health` and for the account;
+- prints the URL, the email and the generated password. It prints the password
+  once; it also stays in `.env`.
 
-With an `AUTH_SECRET` already in `.env` it prints `already installed`, starts
-the stack and changes nothing. With a database that already has users, no
-account is created.
+It stops with one `install:` line and changes nothing when it cannot read `.env`
+for certain, for example with two `AUTH_SECRET` lines or `export AUTH_SECRET=`.
 
-The app creates the ADMIN at startup, only while the `users` table is empty. A
-second user is needed to approve what this ADMIN enters: add one on the Users
-page. After the first sign-in, change the password (§9.3), delete the two
-`HEXPROCURE_FIRST_ADMIN_` lines from `.env` and run `docker compose up -d`.
+**A second run.** With an `AUTH_SECRET` in `.env` the script prints
+`already installed`, sets `.env` to mode 600 and runs
+`docker compose up -d --build --wait`. It writes no new sign-in. After a `git pull`
+this rebuilds the app and applies new migrations while the old app still runs,
+so update with the command in §9.4 instead.
+
+**A database that already has users.** No account is created, and the script
+removes the first ADMIN lines it wrote.
+
+**The first ADMIN step.** The app creates the ADMIN at startup, only while the
+`users` table is empty; deactivated users count. The step runs beside startup and
+never holds up the site. If the database does not answer, the app tries
+again every few seconds and logs `[first-admin] database error, retrying:` with
+the error code. If the email or the password is refused, it logs
+`[first-admin] no account created:` with the reason and stops trying: correct
+`.env` and run `docker compose up -d`.
+
+After the first sign-in:
+
+1. Change the password (§9.3).
+2. Delete the two `HEXPROCURE_FIRST_ADMIN_` lines from `.env` and run
+   `docker compose up -d`. Until then the password is in the environment of the
+   containers, and an emptied database gets the account again with it.
+3. Add a second user on the Users page: another person has to approve what this
+   ADMIN enters.
 
 `SMTP_URL`, `APP_BASE_URL` and other settings go into `.env` (§3.1), then run
 `docker compose up -d`. Compose sets `DATABASE_URL` itself. For non-default
@@ -452,21 +479,41 @@ INTEGRATION_OCR_URL=http://ocr:8100
 ```
 
 An install that used OCR before this profile existed needs the same two lines.
+Compose no longer sets `INTEGRATION_OCR_URL` itself, so a value already in `.env`
+now reaches the app: `http://localhost:8100` from §3.1 does not work inside a
+container. If you do not want OCR any more, remove the old container once with
+`docker compose --profile ocr rm -sf ocr`.
 
 ### 9.3 Change the ADMIN password
 
-With `SMTP_URL` and `APP_BASE_URL` set, use `/forgot-password`. Without mail,
-run this in the install directory (replace the email if you chose another):
+The app has no page where a signed-in user changes their own password. With
+`SMTP_URL` and `APP_BASE_URL` set and a real address on the account, use
+`/forgot-password`. Without mail, run these two blocks one after the other in the
+install directory. The first reads the new password without showing it:
 
 ```bash
-printf 'New password (8 or more characters): '; stty -echo; read -r NEW_PASSWORD; stty echo; echo
-HASH=$(printf '%s' "$NEW_PASSWORD" | docker compose exec -T app node -e 'const c=require("crypto"),p=require("fs").readFileSync(0,"utf8");if(p.length<8)process.exit(1);const s=c.randomBytes(16).toString("hex");process.stdout.write("scrypt:"+s+":"+c.scryptSync(p,s,64).toString("hex"))') &&
-echo "UPDATE users SET password_hash = :'hash' WHERE email = 'admin@example.com'; UPDATE sessions SET revoked_at = now() WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE email = 'admin@example.com');" |
-  docker compose exec -T db psql -U hexprocure -d hexprocure -v ON_ERROR_STOP=1 -v hash="$HASH"
-unset NEW_PASSWORD HASH
+stty -echo; read -r NEW_PASSWORD; stty echo
 ```
 
-The first `UPDATE` must report `UPDATE 1`.
+The second stores it and signs the account out everywhere. Set `EMAIL` to the
+address of the account:
+
+```bash
+printf '%s' "$NEW_PASSWORD" | docker compose exec -T -e EMAIL=you@yourcompany.com app node -e '
+const { randomBytes, scryptSync } = require("crypto"), { Client } = require("pg");
+const password = require("fs").readFileSync(0, "utf8"), salt = randomBytes(16).toString("hex");
+if (password.length < 8 || password.length > 200) throw "The password must have 8 to 200 characters";
+const hash = `scrypt:${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+const db = new Client(process.env.DATABASE_URL);
+db.connect()
+  .then(() => db.query(`WITH u AS (UPDATE users SET password_hash = $1 WHERE email = lower($2) RETURNING id),
+    s AS (UPDATE sessions SET revoked_at = now() WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM u))
+    SELECT id FROM u`, [hash, process.env.EMAIL]))
+  .then((r) => { console.log(r.rowCount ? "Password changed" : "No user has this email"); return db.end(); });
+'; unset NEW_PASSWORD
+```
+
+It must print `Password changed`.
 
 ### 9.4 Data & lifecycle
 
@@ -481,13 +528,29 @@ git pull && docker compose build && docker compose stop app && docker compose up
 docker compose down            # keeps volumes; add -v to wipe everything
 ```
 
-Backups: `docker compose exec db pg_dump -U hexprocure hexprocure > backup.sql`
-(replaces the bare-metal pg_dump in §8).
+Backups: `docker compose exec -T db pg_dump -U hexprocure hexprocure > backup.sql`
+(replaces the bare-metal pg_dump in §8). Keep a copy of `.env` with it, in a safe
+place: `INTEGRATION_ENC_KEY` decrypts the stored integration tokens.
+
+**Restore on a new host.** Do not run `scripts/install.sh` first: it creates an
+ADMIN, and the users of the backup then collide with it or sit beside it. Clone
+the repository, copy the old `.env` and `backup.sql` into it, then start only the
+database, load the dump into the empty database and start the app:
+
+```bash
+docker compose up -d --wait db
+docker compose exec -T db psql -U hexprocure -d hexprocure -v ON_ERROR_STOP=1 --single-transaction -q < backup.sql
+docker compose up -d --build --wait
+```
+
+If `psql` reports an error, nothing was loaded: the database was not empty. With
+users in the database the app creates no first ADMIN.
 
 ## 10. Security checklist before go-live
 
 - [ ] `.env` chmod 600, owned by `hexprocure`, never committed
 - [ ] `ALLOW_SELF_REGISTRATION` removed from `.env` after the users exist
+- [ ] First ADMIN password changed and both `HEXPROCURE_FIRST_ADMIN_` lines removed from `.env`
 - [ ] Strong unique `AUTH_SECRET`; separate `INTEGRATION_ENC_KEY` when QuickBooks is enabled
 - [ ] Postgres listens on localhost only (`listen_addresses = 'localhost'`)
 - [ ] ufw: only 22/80/443 open; OCR (8100) bound to 127.0.0.1; with Compose the app port is published on all interfaces, so keep `APP_PORT` closed at the network firewall
