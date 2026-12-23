@@ -55,7 +55,7 @@ The English says "tax", so the Czech says "daň". "DPH" appears only where the E
 | Release | Uvolnit | an invoice from a payment file |
 | Terminate | Ukončit | contract |
 | Close | Uzavřít | quoting, a record |
-| Undo | Vrátit zpět | payment |
+| Undo (payment) | Zrušit záznam platby | removes the record; "vrátit platbu" would read as a refund |
 | Delete | Smazat | |
 | Remove | Odebrat | a line |
 | Submit | Předložit | requisition, invoice again |

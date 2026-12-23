@@ -1,0 +1,26 @@
+import type { Messages } from "../../index";
+
+export const attachments: Messages = {
+  "attachments.no_attachments_yet": "Zatím žádné přílohy",
+  "attachments.delete": "Smazat",
+  "attachments.recent_attachments": "Nedávné přílohy",
+  "attachments.file_pdf_png_jpeg_webp": "Soubor (pdf/png/jpeg/webp/txt/zip · max. 10 MB)",
+  "attachments.attach_to": "Připojit k",
+  "attachments.document_type": "Typ dokladu",
+  "attachments.attachments": "Přílohy",
+  "attachments.type_requisition": "Požadavek na nákup",
+  "attachments.type_purchase_order": "Objednávka",
+  "attachments.type_invoice": "Faktura",
+  "attachments.type_contract": "Smlouva",
+  "attachments.entity_contract": "Smlouva {number}: {title}",
+  "attachments.uploaded": "Nahráno ✓",
+  "attachments.upload_failed": "Nahrání se nezdařilo",
+  "attachments.confirm_delete": "Smazat tuto přílohu?",
+  "attachments.delete_failed": "Smazání se nezdařilo",
+  "attachments.uploading": "Nahrávání…",
+  "attachments.upload": "Nahrát",
+  "attachments.entity_requisition": "Požadavek {id} ({status})",
+  "attachments.entity_po": "Objednávka {id} ({status})",
+  "attachments.entity_invoice": "Faktura {number}",
+  "attachments.meta_line": "{type} · {size} KB",
+};

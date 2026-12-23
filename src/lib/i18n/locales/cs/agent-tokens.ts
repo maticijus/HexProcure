@@ -1,0 +1,26 @@
+import type { Messages } from "../../index";
+
+export const agentTokens: Messages = {
+  "agent_tokens.page_title": "Tokeny agentů",
+  "agent_tokens.title": "Tokeny agentů",
+  "agent_tokens.create_title": "Vytvořit token agenta",
+  "agent_tokens.name": "Název tokenu",
+  "agent_tokens.label": "Jméno agenta zobrazené v auditním protokolu",
+  "agent_tokens.scopes": "Oprávnění (agent nikdy nesmí víc, než dovoluje role jeho vlastníka)",
+  "agent_tokens.limits": "Limity pro automatické schválení (nechte prázdné, aby každá objednávka prošla běžným schvalováním)",
+  "agent_tokens.per_order": "Na jednu objednávku",
+  "agent_tokens.per_day": "Za 24 hodin, všechny objednávky dohromady",
+  "agent_tokens.currency": "Měna",
+  "agent_tokens.submit": "Vytvořit token",
+  "agent_tokens.shown_once": "Zkopírujte si token hned. Zobrazí se jen jednou.",
+  "agent_tokens.col_agent": "Jméno agenta",
+  "agent_tokens.col_scopes": "Oprávnění",
+  "agent_tokens.col_auto_approve": "Automatické schválení",
+  "agent_tokens.off": "Vypnuto",
+  "agent_tokens.limits_line": "{perOrder} na objednávku, {perDay} za den",
+  "agent_tokens.revoked": "Odvolán",
+  "agent_tokens.active": "Aktivní",
+  "agent_tokens.err_amount": "Zadejte částku, například 500.00: větší než nula, počet desetinných míst nejvýše {digits}, bez oddělovače tisíců",
+  "agent_tokens.err_both": "Nastavte oba limity, nebo nechte oba prázdné",
+  "agent_tokens.err_order": "Limit za 24 hodin nesmí být nižší než limit na jednu objednávku",
+};
