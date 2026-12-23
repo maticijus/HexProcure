@@ -43,7 +43,7 @@ export function CsvUpload({ path, header }: { path: string; header: string }) {
       <p className="text-[13px] text-gray-500">
         {tRich("admin.csv_help", { header: <code>{header}</code> })}
       </p>
-      <input type="file" accept=".csv,text/csv" onChange={upload} disabled={busy} className="text-[13px]" />
+      <input type="file" aria-label={t("admin.import_from_a_csv_file")} accept=".csv,text/csv" onChange={upload} disabled={busy} className="text-[13px]" />
       <ErrorNote message={error} />
       {result && (
         <div className="text-[13px]">

@@ -77,7 +77,7 @@ export default async function AdminSuppliersPage({ searchParams }: { searchParam
               <th className="px-5 py-3">{t("admin.order_email")}</th>
               <th className="px-5 py-3">{t("admin.bank_column")}</th>
               <th className="px-5 py-3">{t("common.status")}</th>
-              <th className="px-5 py-3" />
+              <th className="px-5 py-3"><span className="sr-only">{t("admin.col_actions")}</span></th>
             </tr>
           </thead>
           <tbody>

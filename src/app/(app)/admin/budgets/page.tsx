@@ -68,7 +68,7 @@ export default async function AdminBudgetsPage({ searchParams }: { searchParams:
               <th className="px-5 py-3">{t("admin.month")}</th>
               <th className="px-5 py-3">{t("admin.amount")}</th>
               <th className="px-5 py-3">{t("common.status")}</th>
-              <th className="px-5 py-3" />
+              <th className="px-5 py-3"><span className="sr-only">{t("admin.col_actions")}</span></th>
             </tr>
           </thead>
           <tbody>
