@@ -189,7 +189,7 @@ export const invoices: Messages = {
   "invoices.einvoice_refusal_PDF_LIMIT": "Das PDF ist größer oder komplexer, als der Leser annimmt.",
   "invoices.einvoice_refusal_PDF_NO_EINVOICE": "Das PDF hat keine angehängte Rechnungsdatei namens factur-x.xml, zugferd-invoice.xml oder xrechnung.xml. Ein PDF ohne eine solche Datei kann über das Feld für die Rechnungsdatei auf derselben Seite erfasst werden (OCR-Erfassung).",
   "invoices.einvoice_refusal_PDF_SEVERAL_EINVOICES": "Das PDF hat mehr als eine angehängte Rechnungsdatei mit bekanntem Namen, daher wird keine gewählt.",
-  "invoices.payments_link": "Zahlungsdatei exportieren",
+  "invoices.payments_link": "Zahlungsdatei",
   "invoices.payments_title": "Zahlungsdatei exportieren",
   "invoices.payments_no_access": "Zahlungsdateien sind nur für Benutzer mit der Rolle FINANZEN oder ADMIN.",
   "invoices.payments_intro": "Wählen Sie genehmigte, unbezahlte Rechnungen und ein Zahlungsdatum. Es wird eine pain.001-Datei geschrieben; die Rechnungen sind EINGEPLANT, bis die Zahlung erfasst ist.",
