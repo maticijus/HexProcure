@@ -32,28 +32,31 @@ read_env() {
 newline='
 '
 
-# put_env NAME VALUE replaces the empty line of a name; put_env NAME removes the line.
+# put_env NAME VALUE replaces the empty line of a name.
 # The new file takes the place of the old one in one step, with mode 600.
+new=''
+trap 'rm -f "$new"' EXIT
+trap 'exit 130' HUP INT TERM
 put_env() {
   [ ! -L .env ] || die ".env is a link. Replace it with a file"
   new=$(mktemp ./.env.XXXXXX) || die "cannot write .env"
   {
     [ ! -f .env ] || awk -v name="$1=" 'index($0, name) != 1' .env
-    [ $# -eq 1 ] || printf '%s=%s\n' "$1" "$2"
+    printf '%s=%s\n' "$1" "$2"
   } > "$new"
   mv -f "$new" .env
 }
 
 # $1 random bytes as hex.
-random_hex() {
-  if command -v openssl >/dev/null 2>&1; then
-    openssl rand -hex "$1"
-  else
-    docker run --rm postgres:16-alpine sh -c "head -c $1 /dev/urandom | od -An -tx1 | tr -d ' \n'"
-  fi
-}
+random_hex() { od -An -tx1 -N "$1" /dev/urandom | tr -d ' \n'; }
 
-start() { docker compose up -d --build --wait >&2 || die "the stack did not start. See 'docker compose logs'. $hint"; }
+# Points at the password in .env, for a run that does not print it.
+hint() { ! grep -q '^HEXPROCURE_FIRST_ADMIN_PASSWORD=.' .env || echo "If nobody has signed in yet, the first sign-in is in .env"; }
+
+start() {
+  docker compose up -d --build --wait >&2 || die "the stack did not start. See 'docker compose logs'. $(hint)"
+  echo "URL: $url"
+}
 
 query() {
   printf '%s\n' "$1" |
@@ -68,6 +71,7 @@ fi
 
 secret=$(read_env AUTH_SECRET)
 port=$(read_env APP_PORT)
+port=${port%%[[:space:]]*#*}
 new_port=''
 if [ -n "${APP_PORT:-}" ] && [ "$APP_PORT" != "$port" ]; then
   [ -z "$port" ] || die "APP_PORT is $APP_PORT in the shell and $port in .env. Change .env or unset the variable"
@@ -78,15 +82,13 @@ case ${port:=3000} in
   *:*) url="http://$port" ;;
   *) url="http://localhost:$port" ;;
 esac
-hint="If nobody has signed in yet, the first sign-in is in .env"
 
 if [ -n "$secret" ]; then
   chmod 600 .env || die "cannot set mode 600 on .env"
   [ -z "$new_port" ] || put_env APP_PORT "$new_port"
   echo "already installed"
   start
-  echo "URL: $url"
-  if grep -q '^HEXPROCURE_FIRST_ADMIN_PASSWORD=.' .env; then echo "$hint"; fi
+  hint
   exit 0
 fi
 
@@ -113,48 +115,43 @@ case $email in
   *?@?*.?*) ;;
   *) die "HEXPROCURE_FIRST_ADMIN_EMAIL is not an email address" ;;
 esac
+case $password in
+  *[[:space:]\$\\\"\'\#]*) die "HEXPROCURE_FIRST_ADMIN_PASSWORD in .env must not hold a space, \$, #, a quote or a backslash" ;;
+esac
 secret=$(random_hex 32) && generated=$(random_hex 12) && [ ${#secret} -eq 64 ] && [ ${#generated} -eq 24 ] ||
   die "could not generate random values"
 [ -n "$password" ] || new_password=$generated
 
-# AUTH_SECRET comes last: it marks the install, so an interrupted run starts over.
-[ -z "$new_port" ] || put_env APP_PORT "$new_port"
-[ -z "$new_email" ] || put_env HEXPROCURE_FIRST_ADMIN_EMAIL "$new_email"
-[ -z "$new_password" ] || put_env HEXPROCURE_FIRST_ADMIN_PASSWORD "$new_password"
-put_env AUTH_SECRET "$secret"
-
 # A database from an earlier install keeps its users. The app then creates no account.
-docker compose up -d --wait db >&2 || die "the database did not start. See 'docker compose logs db'. $hint"
+[ -f .env ] || touch .env || die "cannot write .env"
+docker compose up -d --wait db >&2 || die "the database did not start. See 'docker compose logs db'"
 users=0
-has_table=$(query "SELECT to_regclass('users') IS NOT NULL") || die "the database did not answer. $hint"
-[ "$has_table" = f ] || users=$(query "SELECT count(*) FROM users") || die "the database did not answer. $hint"
-if [ "$users" != 0 ]; then
-  [ -z "$new_email" ] || put_env HEXPROCURE_FIRST_ADMIN_EMAIL
-  [ -z "$new_password" ] || put_env HEXPROCURE_FIRST_ADMIN_PASSWORD
-  hint=''
+has_table=$(query "SELECT to_regclass('users') IS NOT NULL") || die "the database did not answer"
+[ "$has_table" = f ] || users=$(query "SELECT count(*) FROM users") || die "the database did not answer"
+
+# AUTH_SECRET comes last: it marks the install, so a run that stopped before it starts over.
+[ -z "$new_port" ] || put_env APP_PORT "$new_port"
+if [ "$users" = 0 ]; then
+  [ -z "$new_email" ] || put_env HEXPROCURE_FIRST_ADMIN_EMAIL "$new_email"
+  [ -z "$new_password" ] || put_env HEXPROCURE_FIRST_ADMIN_PASSWORD "$new_password"
 fi
+put_env AUTH_SECRET "$secret"
 start
 
-ready() {
-  docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" >&2 || return 1
-  [ "$users" != 0 ] || [ "$(query "SELECT count(*) FROM users WHERE email = lower('$email')")" = 1 ]
-}
+if [ "$users" != 0 ]; then
+  echo "The database already has users: no account was created. Sign in with an existing one."
+  ! grep -q '^HEXPROCURE_FIRST_ADMIN_' .env || echo "The HEXPROCURE_FIRST_ADMIN_ lines in .env have no effect. Remove them."
+  exit 0
+fi
+
 tries=0
-until ready; do
+until [ "$(query "SELECT count(*) FROM users WHERE email = lower('$email')")" = 1 ]; do
   tries=$((tries + 1))
-  [ "$tries" -lt 30 ] || die "the app did not answer or created no ADMIN account. See 'docker compose logs app'. $hint"
+  [ "$tries" -lt 30 ] || die "the app created no ADMIN account. See 'docker compose logs app'. $(hint)"
   sleep 2
 done
 
-echo "URL: $url"
-if [ "$users" != 0 ]; then
-  echo "The database already has users: no account was created. Sign in with an existing one."
-  if grep -q '^HEXPROCURE_FIRST_ADMIN_' .env; then
-    echo "The HEXPROCURE_FIRST_ADMIN_ lines you wrote in .env have no effect. Remove them."
-  fi
-  exit 0
-fi
 echo "Email: $email"
-echo "Password: ${new_password:-the one you wrote in .env}"
+echo "Password: ${new_password:-the one in .env}"
 echo "Change the password after the first sign-in, then remove the two HEXPROCURE_FIRST_ADMIN_ lines from .env (docs/deployment.md, 9.3)."
 echo "A second user is needed to approve what this ADMIN enters. Add one on the Users page."

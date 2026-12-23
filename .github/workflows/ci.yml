@@ -118,7 +118,8 @@ jobs:
       - name: Install, sign in as the first ADMIN, open the dashboard
         run: |
           out="$RUNNER_TEMP/install.out"
-          sh scripts/install.sh > "$out"
+          err="$RUNNER_TEMP/install.err"
+          sh scripts/install.sh > "$out" 2> "$err"
           password="$(sed -n 's/^Password: //p' "$out")"
           test -n "$password"
           echo "::add-mask::$password"
@@ -132,8 +133,9 @@ jobs:
           logs="$RUNNER_TEMP/containers.log"
           docker compose logs --no-color > "$logs"
           test -s "$logs"
-          if printf '%s' "$password" | grep -qFf - "$logs"; then echo "a container log holds the password"; exit 1; fi
-          rm -f "$out" "$jar" "$logs"
+          if printf '%s' "$password" | grep -qFf - "$logs" "$err"; then echo "a log holds the password"; exit 1; fi
+          cat "$err"
+          rm -f "$out" "$err" "$jar" "$logs"
       - name: A second run and a restart add no user
         run: |
           users() { docker compose exec -T db psql -U hexprocure -d hexprocure -tAc 'select count(*) from users'; }
@@ -151,6 +153,7 @@ jobs:
         run: |
           password="$(sed -n 's/^HEXPROCURE_FIRST_ADMIN_PASSWORD=//p' .env || true)"
           if [ -n "$password" ]; then echo "::add-mask::$password"; fi
+          cat "$RUNNER_TEMP/install.err" || true
           docker compose logs app migrate
       - name: Remove the stack
         if: always()

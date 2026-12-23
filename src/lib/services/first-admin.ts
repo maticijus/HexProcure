@@ -66,7 +66,7 @@ export async function startFirstAdmin(env: Env = process.env, { retryMs = 3_000,
       return await createFirstAdmin(env, timeoutMs);
     } catch (error) {
       if (error instanceof DomainError) {
-        console.error(`[first-admin] no account created: ${error.message}. Correct the HEXPROCURE_FIRST_ADMIN_ variables and restart the app.`);
+        console.error(`[first-admin] no account created: ${error.message}. Correct the HEXPROCURE_FIRST_ADMIN_ variables and start the app again with the new values.`);
         return;
       }
       const code = errorCode(error);
