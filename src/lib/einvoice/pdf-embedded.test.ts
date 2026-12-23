@@ -8,9 +8,9 @@ import {
   KNOWN_EINVOICE_NAMES,
   MAX_PDF_BYTES,
   MAX_PDF_INFLATED_TOTAL_BYTES,
+  MAX_PDF_OBJECT_STREAMS,
   MAX_PDF_OBJECTS,
   MAX_PDF_SCAN_BYTES,
-  MAX_PDF_TOKEN_BYTES,
   MAX_PDF_VALUES,
   MAX_PDF_XML_BYTES,
   PDF_REFUSALS,
@@ -18,6 +18,7 @@ import {
 } from "@/domain/einvoice-pdf";
 import { extractEInvoiceXml, type PdfWork } from "./pdf-embedded";
 import {
+  addOverlappingStreams,
   catalogOf,
   concat,
   efStream,
@@ -56,7 +57,7 @@ const MIB = 1024 * 1024;
 type Attempt =
   | { ok: { name: string; xml: Uint8Array }; work: PdfWork }
   | { rule: EInvoicePdfRule; message: string; cause: unknown; work: PdfWork };
-const newWork = (): PdfWork => ({ scanned: 0, values: 0, subsections: 0, decoded: 0 });
+const newWork = (): PdfWork => ({ scanned: 0, values: 0, subsections: 0, decoded: 0, objectStreams: 0, text: 0 });
 function attempt(bytes: Uint8Array): Attempt {
   const work = newWork();
   try {
@@ -66,11 +67,16 @@ function attempt(bytes: Uint8Array): Attempt {
     return { rule: error.rule as EInvoicePdfRule, message: error.message, cause: error.cause, work };
   }
 }
-/** The reader stops at its caps. One token, one header charge or one stream may pass a cap before the refusal. */
+/**
+ * The reader adds a charge and then refuses, so the last charge may pass a cap. The largest one is a whole stream
+ * of the file for the scanned bytes, a header of the most objects for the values, and for the decoded bytes the
+ * predictor output of a stream that is itself within the cap.
+ */
 const bounded = (work: PdfWork) => {
-  expect(work.scanned).toBeLessThanOrEqual(MAX_PDF_SCAN_BYTES + MAX_PDF_TOKEN_BYTES);
+  expect(work.scanned).toBeLessThanOrEqual(MAX_PDF_SCAN_BYTES + MAX_PDF_BYTES);
   expect(work.values).toBeLessThanOrEqual(MAX_PDF_VALUES + 2 * MAX_PDF_OBJECTS);
-  expect(work.decoded).toBeLessThanOrEqual(MAX_PDF_INFLATED_TOTAL_BYTES);
+  expect(work.decoded).toBeLessThanOrEqual(2 * MAX_PDF_INFLATED_TOTAL_BYTES);
+  expect(work.objectStreams).toBeLessThanOrEqual(MAX_PDF_OBJECT_STREAMS + 1);
 };
 const refusal = (bytes: Uint8Array): EInvoicePdfRule => {
   const result = attempt(bytes);
@@ -821,6 +827,8 @@ describe("the memory of a refusal is bounded, not only its time", () => {
     expect("rule" in result && result.cause).toBeUndefined();
     bounded(result.work);
     expect(result.work.values).toBeLessThan(1_000);
+    // every name went through the flat string helper: a string built one character at a time costs about 29 heap bytes per byte
+    expect(result.work.text).toBeGreaterThan(380 * 40 * 1024);
   });
 
   it("500,000 empty dictionaries in an object stream (a file of about 2.4 kB) are refused PDF_LIMIT at the values cap", () => {
@@ -872,7 +880,7 @@ describe("the memory of a refusal is bounded, not only its time", () => {
     expect(bytes.length).toBeLessThanOrEqual(MAX_PDF_BYTES);
     const result = attempt(bytes);
     expect("rule" in result && result.rule).toBe("PDF_LIMIT");
-    // a predictor output is charged before it is allocated, so the one that passes the cap is counted and never made
+    // the output of a predictor is charged as well: the total passes the cap by one stream at most
     expect(result.work.decoded).toBeLessThanOrEqual(MAX_PDF_INFLATED_TOTAL_BYTES + bytes.length);
   });
 });
@@ -921,5 +929,93 @@ describe("an object stream header is charged before it is read", () => {
     expect(() => extractEInvoiceXml(fixture("attacks/object-stream-pairs.pdf"), work)).toThrow(PDF_REFUSALS.PDF_LIMIT);
     expect(work.values).toBeGreaterThan(MAX_PDF_VALUES);
     expect(work.scanned).toBeLessThan(10_000);
+    // one header alone inflates to about 200,000 bytes: the charge comes before the inflate too
+    expect(work.decoded).toBeLessThan(10_000);
+  });
+});
+
+describe("work is charged when it starts, not by what comes out of it", () => {
+  const S = (k: number) => 500 + k;
+  const X = (k: number) => 100 + k;
+  const treeOver = (kids: number[]) => {
+    const b = new PdfBuilder();
+    b.obj(1, catalogOf([one("factur-x.xml")], { af: false })).obj(2, PAGES).obj(3, PAGE);
+    return b.obj(4, `<< /Kids [${kids.map((n) => `${n} 0 R`).join(" ")}] >>`);
+  };
+  const finish = (b: PdfBuilder, packed: Record<number, number>, prev?: number) => {
+    const set: Record<number, XrefEntry> = { 900: { type: 1, f2: b.position, f3: 0 } };
+    for (const [n, at] of b.offsets) set[n] = { type: 1, f2: at, f3: 0 };
+    for (const [n, stm] of Object.entries(packed)) set[Number(n)] = { type: 2, f2: stm, f3: 0 };
+    b.xrefStream(900, entries(901, set), "/Root 1 0 R", { prev });
+    return b.toBytes();
+  };
+  const limited = (bytes: Uint8Array): PdfWork => {
+    const result = attempt(bytes);
+    expect("rule" in result ? result.rule : "read").toBe("PDF_LIMIT");
+    return result.work;
+  };
+
+  it("64 object streams that overlap in the file are refused PDF_LIMIT once their compressed bytes pass the scan cap", () => {
+    const ks = Array.from({ length: MAX_PDF_OBJECT_STREAMS }, (_, k) => k);
+    const b = treeOver(ks.map(X));
+    addOverlappingStreams(
+      b,
+      ks.map((k) => ({
+        num: S(k),
+        dict: () => "/Type /ObjStm /N 1 /First 6 /Filter /FlateDecode",
+        data: zlibStored(latin1(`${X(k)} 0 << >>`)),
+      })),
+      300_000,
+    );
+    const work = limited(finish(b, Object.fromEntries(ks.map((k) => [X(k), S(k)]))));
+    expect(work.scanned).toBeGreaterThan(MAX_PDF_SCAN_BYTES);
+    expect(work.decoded).toBeLessThan(100_000);
+  });
+
+  it("31 cross-reference streams that overlap in the file are refused PDF_LIMIT by the same charge", () => {
+    const b = treeOver([]);
+    const ks = Array.from({ length: 31 }, (_, k) => k);
+    addOverlappingStreams(
+      b,
+      ks.map((k) => ({
+        num: S(k),
+        dict: (offsets) =>
+          `/Type /XRef /Size 901 /W [1 4 2] /Index [0 0] /Filter /FlateDecode${k + 1 < ks.length ? ` /Prev ${offsets[k + 1]}` : ""}`,
+        data: zlibStored(new Uint8Array(0)),
+      })),
+      600_000,
+    );
+    const work = limited(finish(b, {}, b.offsets.get(S(0))));
+    expect(work.scanned).toBeGreaterThan(MAX_PDF_SCAN_BYTES);
+  });
+
+  it.each(["Filter", "Length"])("140 object streams that each need the next one for their /%s are refused PDF_LIMIT at the 65th", (key) => {
+    const count = 140;
+    const F = (k: number) => 300 + k;
+    const b = treeOver([X(0)]);
+    const packed: Record<number, number> = {};
+    // member F(k) of stream k is the /Filter or the /Length of stream k-1
+    let length = 0;
+    for (let k = 0; k < count; k++) {
+      const head = `${X(k)} 0 ${F(k)} 6 `;
+      const data = zlibStored(latin1(`${head}<< >> ${key === "Filter" ? "/FlateDecode" : length} `));
+      const next = k + 1 < count ? `${F(k + 1)} 0 R` : null;
+      const dict = `/Type /ObjStm /N 2 /First ${head.length} /Filter ${key === "Filter" && next ? next : "/FlateDecode"}`;
+      b.obj(S(k), stream(dict, data, key === "Length" && next ? next : data.length));
+      length = data.length;
+      packed[X(k)] = packed[F(k)] = S(k);
+    }
+    const work = limited(finish(b, packed));
+    expect(work.objectStreams).toBe(MAX_PDF_OBJECT_STREAMS + 1);
+    // counted on the way in: the refusal comes before one of them is decoded, so only the cross-reference stream was
+    expect(work.decoded).toBe(901 * 7);
+  });
+
+  it("254 name tree nodes that share one /Names array are refused PDF_LIMIT once the array has been walked too often", () => {
+    const ks = Array.from({ length: 254 }, (_, k) => k);
+    const b = treeOver(ks.map(X));
+    b.obj(5, `[${"null ".repeat(96_000)}]`);
+    for (const k of ks) b.obj(X(k), "<< /Names 5 0 R >>");
+    expect(limited(finish(b, {})).scanned).toBeGreaterThan(MAX_PDF_SCAN_BYTES);
   });
 });

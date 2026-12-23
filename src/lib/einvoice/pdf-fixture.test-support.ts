@@ -337,6 +337,30 @@ export function pdfWithUpdate(first: AttachSpec, replacement: Uint8Array): Uint8
   return b.toBytes();
 }
 
+/**
+ * Adds streams whose byte ranges overlap, for the tests that every byte given to the inflater is charged.
+ * The shared bytes are blanks, so no test that uses it is slow. `dict` gets the offsets of all streams.
+ */
+export function addOverlappingStreams(
+  b: PdfBuilder,
+  streams: Array<{ num: number; dict: (offsets: string[]) => string; data: Uint8Array }>,
+  shared: number,
+): void {
+  const pad = (n: number) => String(n).padStart(8, "0");
+  const blank = streams.map(() => pad(0));
+  const open = (s: (typeof streams)[number], offsets: string[], length: number) =>
+    concat(latin1(`${s.num} 0 obj\n<< ${s.dict(offsets)} /Length ${pad(length)} >>\nstream\n`), s.data);
+  const sizes = streams.map((s) => open(s, blank, 0).length);
+  const end = b.position + sizes.reduce((sum, n) => sum + n, 0) + shared;
+  let at = b.position;
+  const starts = sizes.map((size) => (at += size) - size);
+  streams.forEach((s, k) => {
+    b.offsets.set(s.num, starts[k]);
+    b.raw(open(s, starts.map(pad), end - starts[k] - sizes[k] + s.data.length));
+  });
+  b.raw(new Uint8Array(shared).fill(0x20)).raw("\nendstream\nendobj\n");
+}
+
 const readFixture = (name: string): Uint8Array => new Uint8Array(readFileSync(join(FIXTURE_DIR, name)));
 export const xmlFixture = readFixture;
 export const PNG_BYTES = Uint8Array.of(
