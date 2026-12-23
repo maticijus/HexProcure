@@ -44,8 +44,11 @@ describe("CII charge indicator", () => {
     expect(failed(cii(indicatorEntry("false") + indicatorEntry("true")))).toEqual(expect.arrayContaining(["BR-31", "BR-36"]));
   });
 
-  // The one difference left to the rule file: its BR-31 to BR-44 contexts compare with the text "false" or "true", so
-  // they do not run for 0 and 1. Here they do, which is stricter only for an entry that lacks its amount or VAT category.
+  // In CII, the code runs BR-31 to BR-33, BR-36 to BR-38, BR-41 to BR-44, BR-CO-21 to BR-CO-24, BR-DEC-01, BR-DEC-02,
+  // BR-DEC-05, BR-DEC-06, BR-DEC-24, BR-DEC-25, BR-DEC-27 and BR-DEC-28 also for the indicators `0` and `1`, and for
+  // `false` or `true` with white space around it; the rule file runs them only where the text is exactly `false` or
+  // `true`. The code reports more only for such an entry that has no amount, no VAT category code (document level) or no
+  // reason, or more than two decimals in an amount.
   it("runs BR-31 and BR-36 for 0 and 1 too", () => {
     expect(failed(cii(indicatorEntry("0") + indicatorEntry("1")))).toEqual(expect.arrayContaining(["BR-31", "BR-36"]));
   });
@@ -64,5 +67,13 @@ describe("CII charge indicator 0 and 1 in the totals", () => {
   ])("sums an entry with indicator %s into %s", (indicator, element, rule) => {
     expect(failed(withTotal(indicator, element, "5.00"))).not.toContain(rule);
     expect(failed(withTotal(indicator, element, "6.00"))).toContain(rule);
+  });
+});
+
+describe("UBL currencyID on a period description code", () => {
+  it("counts once for BR-CL-03", () => {
+    const xml = ubl('<cac:InvoicePeriod><cbc:DescriptionCode currencyID="ZZZ">35</cbc:DescriptionCode></cac:InvoicePeriod>');
+    const result = validateEn16931(readEInvoiceXml(new TextEncoder().encode(xml)));
+    expect(result.failed.find((f) => f.id === "BR-CL-03")?.count).toBe(1);
   });
 });
