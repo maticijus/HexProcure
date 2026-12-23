@@ -5,10 +5,20 @@ name: hexprocure-demo
 x-database: &database
   DATABASE_URL: postgres://hexprocure:hexprocure@db:5432/hexprocure_demo
 
+# The host may run a normal install beside this public stack, so one visitor must not use it up.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    logging: *logging
     environment:
       POSTGRES_USER: hexprocure
       POSTGRES_PASSWORD: hexprocure
@@ -33,6 +43,9 @@ services:
   app:
     build: .
     restart: unless-stopped
+    mem_limit: 1024m
+    cpus: 1.0
+    logging: *logging
     ports:
       - "127.0.0.1:${HEXPROCURE_DEMO_PORT:-3100}:3000"
     env_file:
