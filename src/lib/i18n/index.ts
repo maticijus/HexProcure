@@ -22,6 +22,8 @@ export function definePack(lang: string, messages: Messages, name = lang): Local
 export const locales: Record<string, LocalePack> = { en: definePack("en", en, "English"), pirate };
 
 export const LOCALE_COOKIE = "hexprocure_locale";
+/** localStorage key the switch writes to tell other tabs. The value is a time stamp, never a locale. */
+export const LOCALE_CHANGED = "hexprocure_locale_changed";
 
 // Own keys only: the value can come from a cookie, and "constructor" is not a locale.
 export const isLocale = (name: unknown): name is string => typeof name === "string" && Object.hasOwn(locales, name);
