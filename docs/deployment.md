@@ -477,18 +477,17 @@ What the two SBOM files list:
 - `hexprocure.spdx.json` is made by Syft from the built image. It lists the
   Alpine packages and the npm packages that are in the image as files with their
   own `package.json`. It does not list npm packages that Next.js bundles into
-  the server code, for example `fast-xml-parser` and `nodemailer`.
+  the server code, for example `drizzle-orm`, `fast-xml-parser` and
+  `nodemailer`.
 - `hexprocure-npm.spdx.json` is made by `npm sbom` from `package-lock.json`,
   without dev dependencies. It lists production npm packages, bundled or not. It
   is not made from the image, so it also lists optional packages for other
   platforms. npm leaves out a production package that a dev dependency needs
-  too, for example `tslib`; look for those in the first file.
-- `drizzle-orm` is in neither file. `package.json` names it as a dev dependency,
-  and it is bundled into the server code. `pg` is a dev dependency there too,
-  but it is in the first file.
+  too, for example `tslib` and `pg-protocol`; look for those in the first file.
 
 This was checked on 2026-12-23 against the files and the server code of a local
-build of 0.4.0, not against a published image. The browser code was not checked.
+build, not against a published image. In that build every npm package found in
+the server code was in one of the two files. The browser code was not checked.
 If a package is in neither file, look in `package-lock.json` of the release tag
 before you conclude that it is not used.
 
