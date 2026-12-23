@@ -278,7 +278,7 @@ Every UI string lives in a catalog under `src/lib/i18n/`. English is the source 
 
 - Each browser chooses its language with the switch in the app sidebar or on the login page. The choice is stored in the `hexprocure_locale` cookie (`POST /api/v1/locale`); there is no account setting.
 - Without that cookie the instance default applies: the env var `HEXPROCURE_LOCALE` (default `en`), read at runtime. An unknown value renders English.
-- Czech (`cs`) and German (`de`) packs are included; both are machine translations.
+- Czech and German packs are included; both are machine translations.
 - Add a locale: create `src/lib/i18n/<name>.ts` exporting `definePack(lang, { ...messages }, name)` (`lang` goes into `<html lang>`, `name` is what the switch shows), then add one import and one entry to the `locales` map in `src/lib/i18n/index.ts`. `definePack` rejects keys English does not have, and a test checks every registered pack uses the same `{placeholders}` as English. A key the locale leaves out falls back to English.
 - `t()` checks `{placeholders}` against the English message at type level. For markup inside one sentence use `tRich(key, { slot: <node/> })` from `@/lib/i18n/rich`.
 - Add a message area (for example `sourcing`): create `src/lib/i18n/en/sourcing.ts` exporting `as const` keys prefixed `sourcing.`, then add one import and one spread to `en.ts`.
@@ -293,7 +293,7 @@ Demo video: [HexProcure in Pirate English on YouTube](https://youtu.be/w3DTe2ZTq
 Choose Pirate English in the switch, or set `HEXPROCURE_LOCALE=pirate`, and every screen talks like an old sea captain who takes three-way match very seriously. Crewmates file requisitions fer the hold, the Quartermaster approves plunder, and invoices that do not match meet foul winds.
 
 - It is a complete reference locale: it translates every key in the English catalog (a test enforces 100% coverage), which proves the catalog reaches every string in the UI.
-- The pirate pack also changes the purchase order PDF sent to suppliers, so it is for demos and brave crews.
+- With `HEXPROCURE_LOCALE=pirate` the pack also changes the purchase order PDF sent to suppliers, so it is for demos and brave crews.
 - Real languages are welcome. Copy `src/lib/i18n/locales/pirate/` as the template; its `README.md` has the three contribution rules and `GLOSSARY.md` shows how to keep one word to one meaning.
 - Smoke test: `npm run build && npm run test:e2e:pirate` (starts the app with the pirate locale and checks every screen for raw keys and `{placeholders}`).
 

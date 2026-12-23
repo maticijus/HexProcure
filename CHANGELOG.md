@@ -21,7 +21,7 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 
 - The default model for invoice line extraction is Claude Opus 5.6 (was 5.5). A value of `INTEGRATION_LLM_MODEL` in your `.env` stays in force.
 - OCR is the Compose profile `ocr`.
-- `einvoiceCheck.source.uploadedBy` is null when an API token attached the file; for a session the name stays.
+- `einvoiceCheck.source.uploadedBy` is null in an answer to an API token; a session still gets the name.
 - `POST /api/v1/invoices` and resubmit answer 400 `VALIDATION` for more than 500 lines (`an invoice takes at most 500 lines`) and for a numeric `number` (`number must be a string`). An invoice stored earlier with more than 500 lines and then rejected cannot be resubmitted with all its lines.
 - A damaged stored invoice rule set answers 409 (`details.rule` `INVOICE_RULES_MALFORMED`) on approve, on `GET /api/v1/invoice-rules/active` and on rule edits; the admin page offers to turn the set off or apply a template again. For maintainers: a release that makes the reading of rules stricter must migrate stored rule sets, and a downgrade has the same effect.
 - The currency list of BR-CL-03 to BR-CL-05 is written in the repository (177 ISO 4217 codes) and no longer follows the Node version. ANG, BGN, CUC, HRK, SLL and ZWL are no longer in it. Stored e-invoice check results are not computed again: a file attached before the upgrade keeps its old result.
@@ -31,11 +31,12 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 ### Fixed
 
 - The PDF invoice reader now limits compressed input and nested objects.
-- BR-CO-19 in UBL looks at each header invoicing period on its own. BR-CL-03 counts the currency of a period description code once.
+- BR-CO-19 in UBL looks at each header invoicing period on its own.
 - An answer of the language model that did not finish normally (refusal, cut-off, schema failure) is discarded, and the user gets the usual "not available" error.
 - Invoice create, approve and reject run once more after a database deadlock instead of answering 500.
 - Resubmitting an invoice whose order has two lines with the same description no longer swaps their quantities and prices.
 - A credit note says "credit note" when the person who entered it cannot approve it, and its button says "Approve credit note".
+- `openGrossMinor` of a `PAID` invoice with unknown tax is 0, not null.
 - MCP server: an unknown requisition status is printed as `unknown`; the texts on resubmit, next action and token owner changed. No tool was added or removed.
 - The test setup and the Playwright suite refuse a database that is not named as a test database.
 

@@ -114,7 +114,7 @@ A refused file answers 400 `VALIDATION` with one of these sentences. `details.ru
 
 ## Stored result
 
-When a file is attached to an invoice, the server reads the uploaded bytes (never a form field) and stores one summary on the attachment row: the artefact release, the syntax, the container, the number of rules run, the failed rules with level, count and line numbers, and the two structure counts. No text of the file is stored. `GET /api/v1/invoices/:id` returns the summary of the newest invoice attachment that has one as `einvoiceCheck`, with the sentences joined by rule id and a `source` that names the file, its uploader (null when an API token attached the file) and the upload time. The invoice page shows the same card and says the file check does not block approval.
+When a file is attached to an invoice, the server reads the uploaded bytes (never a form field) and stores one summary on the attachment row: the artefact release, the syntax, the container, the number of rules run, the failed rules with level, count and line numbers, and the two structure counts. No text of the file is stored. `GET /api/v1/invoices/:id` returns the summary of the newest invoice attachment that has one as `einvoiceCheck`, with the sentences joined by rule id and a `source` that names the file, its uploader (null in an answer to an API token) and the upload time. The invoice page shows the same card and says the file check does not block approval.
 
 ## Licence of the files and rules
 
