@@ -35,7 +35,7 @@ describe("Czech locale", () => {
   it("never words withdraw like download", () => {
     const keys = Object.keys(locales.cs.messages);
     const withdraw = keys.filter((k) => /withdraw/i.test(k));
-    const downloads = ["invoices.payments_download", "analytics.aging_download"].map((k) => m(k).split(" ")[0].toLowerCase());
+    const downloads = ["invoices.payments_download", "analytics.aging_download"].map((k) => m(k).split(" ")[0].toLowerCase()).concat("staž");
     expect(withdraw.length).toBeGreaterThan(0);
     for (const key of withdraw) for (const word of downloads) expect(m(key).toLowerCase(), key).not.toContain(word);
   });
