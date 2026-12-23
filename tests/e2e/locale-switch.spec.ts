@@ -42,6 +42,24 @@ test("requests at the same time each get their own language, in server and clien
   await english.close();
 });
 
+test("a client page rendered by the server follows the cookie too", async ({ browser }) => {
+  const pirates = await contextWith(browser, "pirate", "rita@hexprocure.dev");
+  const english = await contextWith(browser, "en", "rita@hexprocure.dev");
+  const heading = (label: string) => `>${escaped(label)}</h1>`;
+  const check = async (who: "pirate" | "en") => {
+    const html = await (await (who === "pirate" ? pirates : english).request.get("/requisitions/new")).text();
+    const mine = who === "pirate" ? pirate.messages : en;
+    const theirs = who === "pirate" ? en : pirate.messages;
+    expect(html).toContain(heading(mine["requisitions.new_requisition"]!));
+    expect(html).not.toContain(heading(theirs["requisitions.new_requisition"]!));
+  };
+  for (let round = 0; round < 3; round++) {
+    await Promise.all(Array.from({ length: 20 }, (_, i) => check(i % 2 ? "pirate" : "en")));
+  }
+  await pirates.close();
+  await english.close();
+});
+
 test("the signed-out login page follows the cookie and ignores an unknown value", async ({ browser }) => {
   for (const [value, lang, button] of [
     ["pirate", "en-x-pirate", pirate.messages["login.sign_in"]!],

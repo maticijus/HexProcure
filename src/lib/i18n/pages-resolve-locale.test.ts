@@ -15,6 +15,21 @@ function routeFiles(dir: string): string[] {
   });
 }
 
+// A client page runs no server component code: it takes the locale from LocaleProvider in the root layout.
+// The list is exact, so a new client page fails here until someone adds it on purpose.
+const CLIENT_PAGES = [
+  "src/app/(app)/attachments/page.tsx",
+  "src/app/(app)/recurring/page.tsx",
+  "src/app/(app)/requisitions/new/page.tsx",
+  "src/app/(app)/sourcing/new/page.tsx",
+];
+
+function isClientFile(file: string): boolean {
+  const src = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const first = src.statements[0];
+  return !!first && ts.isExpressionStatement(first) && ts.isStringLiteral(first.expression) && first.expression.text === "use client";
+}
+
 /** Exported functions that render text (the default export and generateMetadata) without the helper call. */
 function unresolved(file: string): string[] {
   const src = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -31,6 +46,11 @@ describe("pages and layouts", () => {
   it("resolve the request's locale before anything else", () => {
     const files = routeFiles(APP);
     expect(files.length).toBeGreaterThan(30);
-    expect(files.flatMap(unresolved)).toEqual([]);
+    expect(files).toContain("src/app/layout.tsx");
+    expect(files.filter((f) => !CLIENT_PAGES.includes(f)).flatMap(unresolved)).toEqual([]);
+  });
+
+  it("exempt exactly the listed client pages", () => {
+    expect(routeFiles(APP).filter(isClientFile).sort()).toEqual(CLIENT_PAGES);
   });
 });
