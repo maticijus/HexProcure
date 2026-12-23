@@ -127,7 +127,7 @@ export default async function AdminCategoriesPage({ searchParams }: { searchPara
                   {links.filter((l) => l.categoryId === c.id).map((l) => (l.preferred ? `${l.name} (${t("categories.preferred_marker")})` : l.name)).join(", ")}
                 </td>
                 <td className="px-5 py-3"><ActivePill archived={!!c.archivedAt} /></td>
-                <td className="px-5 py-3 text-right space-x-4">
+                <td className="px-5 py-3 text-right space-x-4 whitespace-nowrap">
                   {!c.archivedAt && <a href={`/admin/categories?edit=${c.id}`} className="inline-block py-1 text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("admin.edit")}</a>}
                   {!c.archivedAt && <a href={`/admin/categories?suppliers=${c.id}`} className="inline-block py-1 text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("categories.suppliers")}</a>}
                   {!c.archivedAt && <ArchiveButton path={`/api/v1/categories/${c.id}/archive`} />}
