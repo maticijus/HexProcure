@@ -5,7 +5,7 @@ export const agentTokens: Messages = {
   "agent_tokens.title": "Agenten-Token",
   "agent_tokens.create_title": "Agenten-Token erstellen",
   "agent_tokens.name": "Name des Tokens",
-  "agent_tokens.label": "Name des Agenten im Prüfprotokoll",
+  "agent_tokens.label": "Name des Agenten im Audit-Protokoll",
   "agent_tokens.scopes": "Berechtigungen (der Agent kann nie mehr tun, als die Rolle seines Inhabers erlaubt)",
   "agent_tokens.limits": "Limits für die automatische Genehmigung (leer lassen, damit jede Bestellung die normale Genehmigung durchläuft)",
   "agent_tokens.per_order": "Pro Bestellung",

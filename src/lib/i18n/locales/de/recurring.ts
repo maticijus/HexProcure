@@ -20,6 +20,6 @@ export const recurring: Messages = {
   "recurring.template_created": "Vorlage angelegt ✓",
   "recurring.creation_failed": "Anlegen fehlgeschlagen",
   "recurring.confirm_run": "Jetzt für alle fälligen Vorlagen Bestellanforderungen im Status ENTWURF erzeugen?",
-  "recurring.generated": "Erzeugte Anforderungsentwürfe: {count}",
+  "recurring.generated": "Erzeugte Bestellanforderungsentwürfe: {count}",
   "recurring.run_failed": "Ausführung fehlgeschlagen",
 };

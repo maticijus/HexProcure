@@ -13,7 +13,7 @@ export const common: Messages = {
   "common.select": "Auswählen…",
   "common.no_requisitions_yet": "Noch keine Bestellanforderungen",
   "common.created": "Angelegt",
-  "common.new_requisition": "+ Neue Anforderung",
+  "common.new_requisition": "+ Neue Bestellanforderung",
   "common.line_total": "Positionssumme",
   "common.unit_price": "Einzelpreis",
   "common.qty": "Menge",
@@ -26,7 +26,7 @@ export const common: Messages = {
   "common.archived": "Archiviert",
   "common.active": "Aktiv",
   "common.currency": "Währung",
-  "common.request_failed": "Anfrage fehlgeschlagen ({status})",
+  "common.request_failed": "Vorgang fehlgeschlagen ({status})",
   "common.yes": "Ja",
   "common.no": "Nein",
 };

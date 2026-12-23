@@ -14,7 +14,7 @@ export const login: Messages = {
   "login.forgot_send": "Link senden",
   "login.forgot_sent": "Wenn es zu dieser E-Mail-Adresse ein Konto gibt, ist ein Link zum Zurücksetzen unterwegs. Der Link gilt 60 Minuten.",
   "login.request_failed": "Etwas ist schiefgegangen. Versuchen Sie es in einer Minute erneut.",
-  "login.too_many_requests": "Zu viele Anfragen. Versuchen Sie es in einer Minute erneut.",
+  "login.too_many_requests": "Zu viele Versuche. Probieren Sie es in einer Minute erneut.",
   "login.reset_title": "Neues Passwort wählen",
   "login.reset_done": "Ihr Passwort ist gesetzt. Melden Sie sich jetzt damit an.",
   "login.accept_title": "Willkommen bei HexProcure",

@@ -4,7 +4,7 @@ export const nav: Messages = {
   "nav.sign_out": "Abmelden",
   "nav.admin": "Verwaltung",
   "nav.dashboard": "Übersicht",
-  "nav.requisitions": "Anforderungen",
+  "nav.requisitions": "Bestellanforderungen",
   "nav.approvals": "Genehmigungen",
   "nav.purchase_orders": "Bestellungen",
   "nav.analytics": "Analysen",
