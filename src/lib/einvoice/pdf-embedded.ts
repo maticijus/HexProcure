@@ -61,10 +61,13 @@ const startsWith = (b: Uint8Array, at: number, word: string): boolean => {
   return true;
 };
 
-interface Work {
+/** What one read has spent against the caps. A caller can pass its own to see it. */
+export interface PdfWork {
   scanned: number;
   values: number;
   subsections: number;
+  /** Every byte a stream decodes to, unfiltered streams and predictor output included. */
+  decoded: number;
 }
 
 class Scanner {
@@ -72,7 +75,7 @@ class Scanner {
   constructor(
     readonly b: Uint8Array,
     pos: number,
-    private readonly work: Work,
+    private readonly work: PdfWork,
   ) {
     this.pos = pos;
   }
@@ -337,7 +340,6 @@ function unpredict(data: Uint8Array, parms: Dict | null, spend: (bytes: number) 
 }
 
 class PdfReader {
-  private readonly work: Work = { scanned: 0, values: 0, subsections: 0 };
   private readonly entries = new Map<number, Entry>();
   private entryTotal = 0;
   private root: Value = null;
@@ -347,11 +349,12 @@ class PdfReader {
   private readonly loading = new Set<number>();
   /** False while the cross-reference sections are read: values there must be direct. */
   private ready = false;
-  /** Every byte a stream decodes to, unfiltered streams and predictor output included. */
-  private decoded = 0;
   private readonly objStreams = new Map<number, { data: Uint8Array; first: number; at: Map<number, number> }>();
 
-  constructor(private readonly b: Uint8Array) {}
+  constructor(
+    private readonly b: Uint8Array,
+    private readonly work: PdfWork,
+  ) {}
 
   extract(): { name: string; xml: Uint8Array } {
     this.readSections();
@@ -561,6 +564,9 @@ class PdfReader {
       const first = obj.value.get("First");
       if (!isInt(n ?? null) || !isInt(first ?? null)) return fail("PDF_DAMAGED");
       if ((n as number) > MAX_PDF_OBJECTS) fail("PDF_LIMIT");
+      // the header holds two integers per member: charged before they are read, not after
+      this.work.values += 2 * (n as number);
+      if (this.work.values > MAX_PDF_VALUES) fail("PDF_LIMIT");
       const data = this.decode(obj.value, obj.data, { maxOut: MAX_PDF_INFLATED_TOTAL_BYTES, ratio: false });
       if ((first as number) > data.length) fail("PDF_DAMAGED");
       const head = new Scanner(data.subarray(0, first as number), 0, this.work);
@@ -610,8 +616,8 @@ class PdfReader {
     }
     const parmsDict = isDict(parms) ? parms : null;
     const spend = (bytes: number): void => {
-      this.decoded += bytes;
-      if (this.decoded > MAX_PDF_INFLATED_TOTAL_BYTES) fail("PDF_LIMIT");
+      this.work.decoded += bytes;
+      if (this.work.decoded > MAX_PDF_INFLATED_TOTAL_BYTES) fail("PDF_LIMIT");
     };
     if (filter === null) {
       if (raw.length > opts.maxOut) fail("PDF_LIMIT");
@@ -622,7 +628,7 @@ class PdfReader {
     if (raw.length === 0) fail("PDF_DAMAGED");
     const cap = Math.min(
       opts.maxOut,
-      MAX_PDF_INFLATED_TOTAL_BYTES - this.decoded,
+      MAX_PDF_INFLATED_TOTAL_BYTES - this.work.decoded,
       opts.ratio ? raw.length * MAX_PDF_INFLATE_RATIO : Infinity,
     );
     if (cap < 1) fail("PDF_LIMIT");
@@ -709,11 +715,14 @@ class PdfReader {
 }
 
 /** Returns the XML bytes of the attached invoice and the known file name that matched. Never parses the XML. */
-export function extractEInvoiceXml(bytes: Uint8Array): { name: string; xml: Uint8Array } {
+export function extractEInvoiceXml(
+  bytes: Uint8Array,
+  work: PdfWork = { scanned: 0, values: 0, subsections: 0, decoded: 0 },
+): { name: string; xml: Uint8Array } {
   if (bytes.length > MAX_PDF_BYTES) throw new EInvoicePdfRefusal("PDF_TOO_LARGE");
   if (!startsWith(bytes, 0, "%PDF-")) throw new EInvoicePdfRefusal("PDF_NOT_A_PDF");
   try {
-    return new PdfReader(bytes).extract();
+    return new PdfReader(bytes, work).extract();
   } catch (error) {
     if (error instanceof EInvoicePdfRefusal) throw error;
     // not raised on purpose (a bug or an engine limit): the user gets PDF_DAMAGED, the caller and the tests get the cause
