@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import pg from "pg";
 import { db, pool } from "@/lib/db";
 import { approvals, auditEvents, requisitions, users } from "@/lib/db/schema";
 import { seedOrg, createRequisitionWithLine, truncateAll } from "@/lib/testing/seed";
@@ -84,5 +85,33 @@ describe("requisition person rule", () => {
     const { s, approval } = await managerRequest();
     const err = await refusal(decideApproval(approval.id, s.finance.id, "approve"));
     expect(err).toMatchObject({ code: "FORBIDDEN", message: "Requires MANAGER role" });
+  });
+});
+
+const waiting = async () =>
+  (
+    await db.execute(sql`
+      SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE NOT l.granted AND a.datname = current_database()`)
+  ).rows[0].n as number;
+
+describe("a wrong role and the requisition row lock", () => {
+  it("is refused while another session holds the requisition row", async () => {
+    const { s, req, approval } = await managerRequest();
+    const holder = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM requisitions WHERE id = $1 FOR UPDATE", [req.id]);
+      let done = false;
+      const decided = refusal(decideApproval(approval.id, s.finance.id, "approve")).finally(() => (done = true));
+      while (!done && (await waiting()) < 1);
+      const settledUnderTheLock = done;
+      await holder.query("ROLLBACK");
+      expect(await decided).toMatchObject({ code: "FORBIDDEN", message: "Requires MANAGER role" });
+      expect(settledUnderTheLock).toBe(true);
+    } finally {
+      await holder.end();
+    }
   });
 });

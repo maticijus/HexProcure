@@ -361,7 +361,8 @@ function taxableLine(l: Row) {
   };
 }
 
-/** The amount the aging report and the payment export use, from the same loader and the same domain rule. */
+/** The amount the aging report and the payment export use, from the same loader and the same domain rule.
+ *  A PAID invoice owes nothing: it gives 0, also when the tax is unknown. */
 async function openGross(id: string, kind: string, paymentStatus: string) {
   if (kind !== "INVOICE") return { openGrossMinor: null, openTaxKnown: null };
   const [item] = (await loadOpenInvoices(db, { invoiceIds: [id], anyState: true })).items;
