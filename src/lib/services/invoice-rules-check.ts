@@ -22,19 +22,29 @@ export const MALFORMED_RULES =
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+const isTextOrNull = (v: unknown) => v === null || typeof v === "string";
+
 function isRule(v: unknown): v is Rule {
-  if (!isRecord(v) || typeof v.key !== "string" || !["OFF", "WARN", "BLOCK"].includes(v.level as string)) return false;
+  if (!isRecord(v) || typeof v.key !== "string" || typeof v.label !== "string") return false;
   const { check, source } = v;
-  if (!isRecord(check) || !Object.hasOwn(CHECKS, check.kind as string) || !isRecord(source) || typeof source.kind !== "string") return false;
+  if (!isRecord(source) || !["LAW", "GUIDANCE", "PRACTICE"].includes(source.kind as string)) return false;
+  if (!isTextOrNull(source.cite) || !isTextOrNull(source.quote)) return false;
+  if (!isRecord(check) || typeof check.kind !== "string" || !Object.hasOwn(CHECKS, check.kind)) return false;
   const { fields } = check;
-  if (!Array.isArray(fields) || fields.length === 0 || !fields.every((f) => Object.hasOwn(FACT_FIELDS, f))) return false;
-  // params by the rules an edit has to pass; a template label may be longer than an edited one may be
-  return typeof v.label === "string" && parseRuleEdit({ params: v.params }, v as unknown as Rule).ok;
+  if (!Array.isArray(fields) || fields.length === 0) return false;
+  if (!fields.every((f) => typeof f === "string" && Object.hasOwn(FACT_FIELDS, f))) return false;
+  // level and params by the rules an edit has to pass; a template label may be longer than an edited one may be
+  return parseRuleEdit({ level: v.level, params: v.params }, v as unknown as Rule).ok;
 }
 
-/** The `rules` column is jsonb: null when it does not hold a list of rules. */
+/**
+ * The `rules` column is jsonb: null when it does not hold a list of rules. No template is empty and no route removes
+ * a rule, so an empty list is damage: read as good, it would let every invoice pass. An unknown key is fine, a set of
+ * an older template can hold one.
+ */
 export function parseStoredRules(value: unknown): Rule[] | null {
-  return Array.isArray(value) && value.every(isRule) ? value : null;
+  if (!Array.isArray(value) || value.length === 0 || !value.every(isRule)) return null;
+  return new Set(value.map((r) => r.key)).size === value.length ? value : null;
 }
 
 export function requireStoredRules(value: unknown): Rule[] {
