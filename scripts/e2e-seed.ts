@@ -5,8 +5,10 @@ import {
   users, suppliers, costCenters, budgets, approvalRules,
 } from "../src/lib/db/schema";
 import { truncateAll } from "../src/lib/testing/seed";
+import { assertE2eDatabase } from "../src/lib/testing/e2e-database";
 
 async function main() {
+  assertE2eDatabase(process.env.DATABASE_URL);
   await truncateAll();
 
   const pw = hashPassword("password123");
