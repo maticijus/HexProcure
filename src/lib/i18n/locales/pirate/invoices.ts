@@ -12,6 +12,7 @@ export const invoices: Messages = {
   "invoices.no_invoices_yet": "No invoices yet. No merchant has come t' collect their plunder.",
   "invoices.new_invoice_2": "+ Log a Debt",
   "invoices.approve_invoice": "Aye the invoice",
+  "invoices.approve_credit_note": "Aye the credit note",
   "invoices.match": "Tally it",
   "invoices.reject": "Cast it overboard",
   "invoices.reject_reason": "Why overboard (1 to 500 characters)",

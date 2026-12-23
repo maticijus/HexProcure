@@ -35,7 +35,7 @@ export function InvoiceActions({ invoiceId, actions, creditNote }: { invoiceId: 
   return (
     <div className="flex flex-wrap items-center gap-3">
       {actions.canMatch && <button onClick={() => run("match")} disabled={busy} className={BUTTON}>{t("invoices.match")}</button>}
-      {actions.canApprove && <button onClick={() => run("approve")} disabled={busy} className={BUTTON}>{t("invoices.approve_invoice")}</button>}
+      {actions.canApprove && <button onClick={() => run("approve")} disabled={busy} className={BUTTON}>{t(creditNote ? "invoices.approve_credit_note" : "invoices.approve_invoice")}</button>}
       {actions.approveBlockedBy && (
         <p data-testid="approve-blocked" className="text-sm text-gray-600">
           {t(blockedKey)}

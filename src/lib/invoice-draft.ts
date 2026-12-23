@@ -195,8 +195,8 @@ export function toCreditPayload(lines: CreditDraftLine[], currency: string) {
   return toNoOrderPayload(credited.map((l) => ({ ...l, costCenterId: l.costCenterId! })), currency);
 }
 
-/** A line of the import answer; a hand-built initial line (a resubmit) may leave the category out. */
-/** poLineId is set by a resubmit only; a line of an imported file has none. */
+/** A line of the import answer. A hand-built initial line (a resubmit) may leave the category out,
+ *  and only a resubmit sets poLineId: a line of an imported file has none. */
 export type ImportedLine = Omit<EInvoiceLine, "taxCategory"> & { taxCategory?: string | null; poLineId?: string };
 
 const percent = (bps: number | null) => (bps === null ? "" : String(bps / 100));
@@ -213,7 +213,8 @@ export function importedNoOrderLines(draftLines: ImportedLine[], currency: strin
   }));
 }
 
-/** Exact description first, over all lines, then the item name; each file line is used once. */
+/** The order line id first (resubmit only), then, for file lines, the exact description over all
+ *  lines and the item name; each line is used once. */
 function matchFileLines(lines: { description: string; poLineId: string | null }[], draftLines: ImportedLine[]) {
   const unused = new Set(draftLines);
   const hits = new Map<number, ImportedLine>();

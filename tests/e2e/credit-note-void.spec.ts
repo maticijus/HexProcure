@@ -38,7 +38,7 @@ test("fiona enters a credit note, admin approves it, fiona voids it with a reaso
 
   // Fiona entered the credit note, so Ada approves it, and the approver cannot void it.
   await adminPage.goto(noteUrl);
-  await adminPage.getByRole("button", { name: "Approve invoice" }).click();
+  await adminPage.getByRole("button", { name: "Approve credit note" }).click();
   await expect(adminPage.getByTestId("status")).toHaveText("APPROVED");
   await expect(adminPage.getByRole("button", { name: "Void credit note" })).toHaveCount(0);
 

@@ -10,6 +10,7 @@ export const invoices = {
   "invoices.no_invoices_yet": "No invoices yet",
   "invoices.new_invoice_2": "+ New invoice",
   "invoices.approve_invoice": "Approve invoice",
+  "invoices.approve_credit_note": "Approve credit note",
   "invoices.match": "Match",
   "invoices.reject": "Reject",
   "invoices.reject_reason": "Reason for the reject (1 to 500 characters)",

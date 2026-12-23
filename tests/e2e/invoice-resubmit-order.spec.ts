@@ -113,4 +113,12 @@ test("the person who entered a document reads why they cannot approve it, per ki
   await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/);
   await page.getByRole("button", { name: "Match" }).click();
   await expect(page.getByTestId("approve-blocked")).toHaveText("You entered this credit note, so another person has to approve it.");
+
+  // Another person gets a button that names the kind.
+  const noteUrl = page.url();
+  await page.context().clearCookies();
+  await login(page, "admin@hexprocure.dev");
+  await page.goto(noteUrl);
+  await expect(page.getByRole("button", { name: "Approve credit note" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve invoice" })).toHaveCount(0);
 });
