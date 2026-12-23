@@ -87,4 +87,6 @@ export const admin = {
   "admin.bank_none_short": "None",
   "admin.bank_changed_by": "Changed by {name} on {at}",
   "admin.bank_column": "Bank details",
+  "admin.col_actions": "Actions",
+  "admin.col_select": "Select",
 } as const;

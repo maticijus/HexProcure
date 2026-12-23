@@ -114,7 +114,7 @@ export default async function AdminCategoriesPage({ searchParams }: { searchPara
               <th className="px-5 py-3">{t("categories.owner")}</th>
               <th className="px-5 py-3">{t("categories.suppliers")}</th>
               <th className="px-5 py-3">{t("common.status")}</th>
-              <th className="px-5 py-3" />
+              <th className="px-5 py-3"><span className="sr-only">{t("admin.col_actions")}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -129,9 +129,9 @@ export default async function AdminCategoriesPage({ searchParams }: { searchPara
                   {links.filter((l) => l.categoryId === c.id).map((l) => (l.preferred ? `${l.name} (${t("categories.preferred_marker")})` : l.name)).join(", ")}
                 </td>
                 <td className="px-5 py-3"><ActivePill archived={!!c.archivedAt} /></td>
-                <td className="px-5 py-3 text-right space-x-4">
-                  {!c.archivedAt && <a href={`/admin/categories?edit=${c.id}`} className="text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("admin.edit")}</a>}
-                  {!c.archivedAt && <a href={`/admin/categories?suppliers=${c.id}`} className="text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("categories.suppliers")}</a>}
+                <td className="px-5 py-3 text-right space-x-4 whitespace-nowrap">
+                  {!c.archivedAt && <a href={`/admin/categories?edit=${c.id}`} className="inline-block py-1 text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("admin.edit")}</a>}
+                  {!c.archivedAt && <a href={`/admin/categories?suppliers=${c.id}`} className="inline-block py-1 text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("categories.suppliers")}</a>}
                   {!c.archivedAt && <ArchiveButton path={`/api/v1/categories/${c.id}/archive`} />}
                 </td>
               </tr>
