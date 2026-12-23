@@ -9,6 +9,7 @@ export LC_ALL=C
 die() { echo "demo-reset: $*" >&2; exit 1; }
 
 [ $# -eq 0 ] || die "takes no arguments"
+command -v docker >/dev/null || die "docker is not on the PATH" # cron has a short PATH
 CDPATH='' cd -- "$(dirname -- "$0")/.."
 
 # The project and the files are fixed here: COMPOSE_PROJECT_NAME and COMPOSE_FILE cannot move them.

@@ -35,6 +35,8 @@ export const DEMO_DENY = [
   ["GET", "/api/v1/integrations/qbo/callback"],
   ["POST", "/api/v1/integrations/qbo/disconnect"],
   ["POST", "/api/v1/integrations/dispatch"],
+  // one empty call copies every due template, so no body cap and no rate limit bounds it
+  ["POST", "/api/v1/order-templates/run"],
 ] as const;
 
 // Segment by segment, so an encoded slash stays inside its segment. Null: the path cannot be decoded.
@@ -58,8 +60,11 @@ export function isDemoRefused(method: string, pathname: string): boolean {
   return DEMO_DENY.some(([m, pattern]) => m === verb && matches(path, pattern));
 }
 
-/** Largest body of a mutating request in the demo, so that a visitor cannot fill the disk with one login. */
-export const DEMO_MAX_BODY_BYTES = 64 * 1024;
+/** Largest body of a mutating request in the demo. With the rate limit it bounds what one address can store
+ *  in a minute. It does not bound the size of the database: that grows until the next reset. */
+export const DEMO_MAX_BODY_BYTES = 32 * 1024;
+/** The same for a recurring order template, whose short lines take the most room for their size. */
+const DEMO_TEMPLATE_BODY_BYTES = 8 * 1024;
 
 /** The four routes that take a file, each with the cap it has itself. This file reaches the browser, so the
  *  numbers are written here and mode.test.ts compares them with the routes. */
@@ -69,6 +74,8 @@ export const DEMO_FILE_BODY_BYTES: Record<string, number> = {
   "/api/v1/cost-centers/import": 1024 * 1024,
   "/api/v1/categories/import": 1024 * 1024,
 };
+
+const isTemplate = (pathname: string) => segments(pathname)?.slice(0, 3).join("/") === "api/v1/order-templates";
 
 const fileRoute = (method: string, pathname: string) => {
   const path = segments(pathname);
@@ -83,19 +90,22 @@ export function demoBodyRefusal(method: string, pathname: string, headers: Heade
     return { status: 411, message: "Content-Length is required" };
   }
   const route = fileRoute(method, pathname);
-  const cap = route ? DEMO_FILE_BODY_BYTES[route] : DEMO_MAX_BODY_BYTES;
+  const cap = route ? DEMO_FILE_BODY_BYTES[route] : isTemplate(pathname) ? DEMO_TEMPLATE_BODY_BYTES : DEMO_MAX_BODY_BYTES;
   return Number(length) > cap ? { status: 413, message: `The demo takes at most ${cap / 1024} KiB in this request` } : null;
 }
 
-/** The file imports stay on, and so does the purchase order PDF. Both keep the one process busy
- *  (and a CSV import writes up to 2000 rows), so the demo limits them harder. */
+/** The file imports stay on, and so does the purchase order PDF. Both keep the one process busy,
+ *  so the demo limits them harder, and a CSV import most: each one writes up to 2000 rows. */
 export const isDemoImport = (method: string, pathname: string): boolean => fileRoute(method, pathname) !== undefined;
 export const DEMO_IMPORT_PER_MIN = 10;
+const DEMO_CSV_IMPORT_PER_MIN = 2;
 export const DEMO_PDF_PER_MIN = 5;
 
 /** Calls a minute the demo allows on a route, at most. */
 export function demoLimit(method: string, pathname: string): number {
-  if (isDemoImport(method, pathname)) return DEMO_IMPORT_PER_MIN;
+  if (isDemoImport(method, pathname)) {
+    return fileRoute(method, pathname) === "/api/v1/invoices/import" ? DEMO_IMPORT_PER_MIN : DEMO_CSV_IMPORT_PER_MIN;
+  }
   const path = segments(pathname);
   const isPdf = (method === "GET" || method === "HEAD") && path !== null && matches(path, "/api/v1/purchase-orders/*/pdf");
   return isPdf ? DEMO_PDF_PER_MIN : Infinity;
