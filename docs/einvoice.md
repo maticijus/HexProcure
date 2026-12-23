@@ -22,7 +22,7 @@ Rule ids and levels follow the EN 16931 validation artefacts, release 1.3.17 (ht
 - **By batch:** core 60 rules, calculation 43, VAT 96, code lists 7.
 - **A finding holds** the rule id, the level, a count and up to 20 file line numbers. It never holds a value from the file. The sentence of a rule is English data written in this repository; it is not a catalog key, so a language pack does not change it.
 - **Not run (17 code list rules):** BR-CL-01, BR-CL-07, BR-CL-08, BR-CL-10, BR-CL-11, BR-CL-13, BR-CL-14, BR-CL-15, BR-CL-16, BR-CL-19, BR-CL-20, BR-CL-21, BR-CL-22, BR-CL-23, BR-CL-25, BR-CL-26 and BR-CO-09. The code list files of release 1.3.17 are not in this repository, and no list is fetched at run time.
-- **Code rules that run (7):** BR-CL-03, BR-CL-04, BR-CL-05, BR-CL-06, BR-CL-17, BR-CL-18 and BR-CL-24. Their lists are written in this repository: the currencies of the running Node (162 on Node 26) plus 21 ISO 4217 codes written here (BOV, CHE, CHW, CLF, COU, MXV, USN, UYI, UYW, VED, XAG, XAU, XBA, XBB, XBC, XBD, XPD, XPT, XTS, XUA, XXX), the ten tax category codes, three date codes per syntax and six media types. The date codes and media types follow release 1.2.3 of the artefacts (Apache License 2.0).
+- **Code rules that run (7):** BR-CL-03, BR-CL-04, BR-CL-05, BR-CL-06, BR-CL-17, BR-CL-18 and BR-CL-24. Their lists are written in this repository: 177 ISO 4217 currency codes (written on 2026-12-23, they do not change with the Node version), the ten tax category codes, three date codes per syntax and six media types. The date codes and media types follow release 1.2.3 of the artefacts (Apache License 2.0).
 
 ## How the rules are proven
 

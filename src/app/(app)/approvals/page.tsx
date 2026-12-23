@@ -6,10 +6,12 @@ import { formatMoney } from "@/lib/format";
 import { enumLabel, t } from "@/lib/i18n";
 import { agentPriceLabels, agentSubmitters, requisitionSummaries } from "@/lib/services/requisition-attribution";
 import { TABLE_HEAD, PageHeader } from "@/components/ui";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 export default async function ApprovalsPage() {
+  await resolveLocale();
   const user = await getCurrentUser();
   if (!user) return null;
   const rows = (

@@ -89,4 +89,6 @@ export const admin: Messages = {
   "admin.bank_none_short": "None",
   "admin.bank_changed_by": "Changed by {name} on {at}",
   "admin.bank_column": "Treasure map",
+  "admin.col_actions": "Deeds",
+  "admin.col_select": "Pick",
 };

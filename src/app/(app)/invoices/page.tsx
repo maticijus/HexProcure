@@ -8,11 +8,13 @@ import { BILLING_NET } from "@/lib/services/reads";
 import { todayIso } from "@/lib/timezone";
 import { getCurrentUser } from "@/lib/session";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 
 export default async function InvoicesPage() {
+  await resolveLocale();
   const user = await getCurrentUser();
   const rows = (
     await db.execute(sql`

@@ -4,10 +4,12 @@ import { Card, TABLE_HEAD, PageHeader } from "@/components/ui";
 import { formatMoney } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { listApiTokens } from "@/lib/services/api-tokens";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminAgentTokensPage() {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN"]);
   if (!user) return <NoAccess title={t("agent_tokens.page_title")} who={t("admin.who_admin")} />;
   const agents = (await listApiTokens(user.id, { includeAgents: true })).filter((row) => row.kind === "agent");

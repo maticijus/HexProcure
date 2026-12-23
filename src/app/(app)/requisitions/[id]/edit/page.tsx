@@ -6,6 +6,7 @@ import { mayEdit, type LifecycleStatus } from "@/domain/requisition-lifecycle";
 import { toMajorUnitsInput } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
 import { getCurrentUser } from "@/lib/session";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ interface Header { status: LifecycleStatus; currency: string; supplier_id: strin
 interface Line { description: string; kind: "GOODS" | "SERVICE"; quantity: number; unit_price_minor: number; category_id: string | null }
 
 export default async function EditRequisitionPage({ params }: { params: Promise<{ id: string }> }) {
+  await resolveLocale();
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user || !isUuid(id)) notFound();

@@ -13,6 +13,7 @@ const PUBLIC_PATHS = [
   "/api/v1/auth/password-reset",
   "/api/v1/auth/invitations/accept",
   "/api/health",
+  "/api/v1/locale",
 ];
 const PUBLIC_API_PATHS = [
   "/api/v1/auth/login",

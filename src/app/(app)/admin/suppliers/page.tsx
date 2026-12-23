@@ -12,10 +12,12 @@ import { listSuppliers } from "@/lib/services/master-data/suppliers";
 import { DomainError } from "@/lib/services/p2p";
 import { getBankDetails, listBankDetailStatus } from "@/lib/services/supplier-bank-details";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
-const FIELDS: FieldSpec[] = [
+// A function, not a constant: a constant is filled when the module loads, before any request has a locale.
+const formFields = (): FieldSpec[] => [
   { name: "name", label: t("common.name"), kind: "text", required: true },
   { name: "email", label: t("admin.order_email"), kind: "email", hint: t("admin.order_email_hint") },
 ];
@@ -35,6 +37,7 @@ async function loadBank(supplierId: string, userId: string): Promise<BankDetails
 }
 
 export default async function AdminSuppliersPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN", "FINANCE"]);
   if (!user) return <NoAccess title={t("admin.manage_suppliers")} who={t("admin.who_admin_finance")} />;
   const { edit } = await searchParams;
@@ -52,13 +55,13 @@ export default async function AdminSuppliersPage({ searchParams }: { searchParam
           title={t("admin.edit_name", { name: editing.name })}
           path={`/api/v1/suppliers/${editing.id}`}
           method="PATCH"
-          fields={FIELDS}
+          fields={formFields()}
           initial={{ name: editing.name, email: editing.email ?? "" }}
           submitLabel={t("admin.save_changes")}
           doneHref="/admin/suppliers"
         />
       ) : (
-        <MasterDataForm title={t("admin.add_a_supplier")} path="/api/v1/suppliers" method="POST" fields={FIELDS} submitLabel={t("admin.add_supplier")} doneHref="/admin/suppliers" />
+        <MasterDataForm title={t("admin.add_a_supplier")} path="/api/v1/suppliers" method="POST" fields={formFields()} submitLabel={t("admin.add_supplier")} doneHref="/admin/suppliers" />
       )}
       {editing && (
         <SupplierBankDetails
@@ -77,7 +80,7 @@ export default async function AdminSuppliersPage({ searchParams }: { searchParam
               <th className="px-5 py-3">{t("admin.order_email")}</th>
               <th className="px-5 py-3">{t("admin.bank_column")}</th>
               <th className="px-5 py-3">{t("common.status")}</th>
-              <th className="px-5 py-3" />
+              <th className="px-5 py-3"><span className="sr-only">{t("admin.col_actions")}</span></th>
             </tr>
           </thead>
           <tbody>
