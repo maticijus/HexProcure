@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { bindEn16931 } from "@/domain/en16931/bind";
 import { evaluateRules, validateEn16931 } from "@/domain/en16931/evaluate";
+import { countWork } from "@/domain/en16931/work.test-support";
 import { EN16931_RULES } from "@/domain/en16931/rules";
 import type { EInvoiceDocument } from "@/domain/en16931/model";
 import { EInvoiceRefusal } from "@/domain/einvoice";
@@ -247,18 +248,14 @@ describe("binder cost on large repeated elements (S1 HIGH 1)", () => {
     'xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" ' +
     'xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">' +
     `<cbc:ID>1</cbc:ID><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>${inner}</Invoice>`;
-  const MIB = 1024 * 1024;
+  // Work is counted on the node tree: a binder that walks the siblings or the seen elements again for each one of them
+  // does millions of reads or writes on these files.
   const bound = (label: string, xml: string) => {
     const document = readEInvoiceXml(new TextEncoder().encode(xml));
-    const heapBefore = process.memoryUsage().heapUsed;
-    const started = performance.now();
-    const result = bindEn16931(document);
-    const ms = performance.now() - started;
-    const heapMiB = (process.memoryUsage().heapUsed - heapBefore) / MIB;
+    const { result, reads, writes } = countWork(document.node, ["name", "text"], () => bindEn16931(document));
     validateEn16931(document);
-    console.log(`binder cost, ${label}: ${xml.length} bytes, ${Math.round(ms)} ms, heap +${Math.round(heapMiB)} MiB`);
-    expect(ms, label).toBeLessThan(5000);
-    expect(heapMiB, label).toBeLessThan(256);
+    console.log(`binder work, ${label}: ${xml.length} bytes, ${reads} node reads, ${writes} map and set writes`);
+    expect(reads + writes, label).toBeLessThan(2_000_000);
     return result.doc;
   };
 

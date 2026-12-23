@@ -7,7 +7,9 @@ import {
   loadOfficialCases,
   loadOfficialDocuments,
 } from "@/lib/einvoice/en16931-official.test-support";
-import { evaluateRules, validateEn16931 } from "../evaluate";
+import { bindEn16931 } from "../bind";
+import { validateEn16931 } from "../evaluate";
+import { countWork } from "../work.test-support";
 import type { En16931Result } from "../result";
 import { CORE_RULES } from "./core";
 
@@ -182,14 +184,18 @@ describe("core batch time on large documents inside the reader limits", () => {
     "</rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>";
   const repeat = (n: number, value: (i: number) => string) =>
     Array.from({ length: n }, (_, i) => value(i)).join("");
-  const timeCore = (xml: string) => {
+  // Rules run on the bound document, so the count holds the work of the rules alone.
+  const workOfCore = (xml: string) => {
     const document = readEInvoiceXml(new TextEncoder().encode(xml));
-    const start = performance.now();
-    const result = evaluateRules(document, CORE_RULES);
-    return { ms: performance.now() - start, result };
+    const { doc } = bindEn16931(document);
+    const { result, reads, writes } = countWork(doc, ["text"], () =>
+      CORE_RULES.filter((rule) => rule.check(doc, document.format).length > 0).map((rule) => rule.id),
+    );
+    console.log(`core rules work: ${reads} text reads, ${writes} map and set writes`);
+    return { failed: result, work: reads + writes };
   };
 
-  it("BR-17: a payee and a seller with 24,000 identifiers each, none shared, in under 1 s", () => {
+  it("BR-17: a payee and a seller with 24,000 identifiers each, none shared, in linear work", () => {
     const n = 24_000;
     const xml =
       CII_OPEN +
@@ -200,12 +206,12 @@ describe("core batch time on large documents inside the reader limits", () => {
       repeat(n, (i) => `<ram:ID>P${i}</ram:ID>`) +
       "</ram:PayeeTradeParty></ram:ApplicableHeaderTradeSettlement>" +
       CII_CLOSE;
-    const { ms, result } = timeCore(xml);
-    expect(result.failed.map((f) => f.id)).not.toContain("BR-17");
-    expect(ms).toBeLessThan(1000);
+    const { failed, work } = workOfCore(xml);
+    expect(failed).not.toContain("BR-17");
+    expect(work).toBeLessThan(10 * 2 * n);
   });
 
-  it("BR-29 and BR-30: a document and a line period with 12,000 start and 12,000 end dates each, every end a day earlier, in under 1 s", () => {
+  it("BR-29 and BR-30: a document and a line period with 12,000 start and 12,000 end dates each, every end a day earlier, in linear work", () => {
     const n = 12_000;
     const dates = (day: string) =>
       repeat(
@@ -219,10 +225,8 @@ describe("core batch time on large documents inside the reader limits", () => {
       `<ram:IncludedSupplyChainTradeLineItem><ram:SpecifiedLineTradeSettlement>${period}</ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>` +
       `<ram:ApplicableHeaderTradeSettlement>${period}</ram:ApplicableHeaderTradeSettlement>` +
       CII_CLOSE;
-    const { ms, result } = timeCore(xml);
-    expect(result.failed.map((f) => f.id)).toEqual(
-      expect.arrayContaining(["BR-29", "BR-30"]),
-    );
-    expect(ms).toBeLessThan(1000);
+    const { failed, work } = workOfCore(xml);
+    expect(failed).toEqual(expect.arrayContaining(["BR-29", "BR-30"]));
+    expect(work).toBeLessThan(10 * 4 * n);
   });
 });

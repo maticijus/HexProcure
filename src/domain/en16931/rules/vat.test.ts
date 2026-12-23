@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { evaluateRules, validateEn16931 } from "@/domain/en16931/evaluate";
 import { EN16931_RULES } from "@/domain/en16931/rules";
 import { VAT_RULES } from "@/domain/en16931/rules/vat";
+import { countWork } from "@/domain/en16931/work.test-support";
 import { loadOfficialCases, loadOfficialDocuments } from "@/lib/einvoice/en16931-official.test-support";
 import { readEInvoiceXml } from "@/lib/einvoice/xml-tree";
 
@@ -74,7 +75,7 @@ describe("EN 16931 VAT category rules on own cases", () => {
 });
 
 describe("EN 16931 VAT category rules on a large document", () => {
-  it("checks 500 lines with 500 different rates in under 2 seconds", () => {
+  it("checks 500 lines with 500 different rates in linear work", () => {
     const rates = Array.from({ length: 500 }, (_, i) => `${i + 1}.5`);
     const line = (rate: string, i: number) =>
       `<cac:InvoiceLine><cbc:ID>${i + 1}</cbc:ID><cbc:LineExtensionAmount currencyID="EUR">10.00</cbc:LineExtensionAmount><cac:Item><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>${rate}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item></cac:InvoiceLine>`;
@@ -84,15 +85,14 @@ describe("EN 16931 VAT category rules on a large document", () => {
       `<?xml version="1.0" encoding="UTF-8"?><ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">` +
       `<cac:TaxTotal>${rates.map(sub).join("")}</cac:TaxTotal>${rates.map(line).join("")}</ubl:Invoice>`;
     const doc = readEInvoiceXml(new TextEncoder().encode(xml));
-    const start = performance.now();
-    const result = validateEn16931(doc);
-    const ms = performance.now() - start;
-    expect(ms).toBeLessThan(2000);
+    const { result, reads, writes } = countWork(doc.node, ["text"], () => validateEn16931(doc));
+    console.log(`vat work, 500 rates: ${reads} text reads, ${writes} map and set writes`);
+    expect(reads + writes).toBeLessThan(100_000);
     // each breakdown matches its own line, so BR-S-08 holds for every rate; BR-S-09 reports the zero tax amounts
     expect(result.failed.map((f) => f.id)).not.toContain("BR-S-08");
   });
 
-  it("checks one line with 2,000 tax categories of distinct code and rate in under 1 second", () => {
+  it("checks one line with 2,000 tax categories of distinct code and rate in linear work", () => {
     // S1 HIGH 1: the sums once grew as codes times rates of one item (1,400 categories exhausted a 512 MiB heap).
     const codes = ["S", "Z", "E", "AE", "K", "G", "O", "L", "M"];
     const cat = (i: number) =>
@@ -101,11 +101,9 @@ describe("EN 16931 VAT category rules on a large document", () => {
       `<?xml version="1.0" encoding="UTF-8"?><ubl:Invoice xmlns:ubl="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">` +
       `<cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:LineExtensionAmount currencyID="EUR">10.00</cbc:LineExtensionAmount><cac:Item>${Array.from({ length: 2000 }, (_, i) => cat(i)).join("")}</cac:Item></cac:InvoiceLine></ubl:Invoice>`;
     const doc = readEInvoiceXml(new TextEncoder().encode(xml));
-    const heap = process.memoryUsage().heapUsed;
-    const start = performance.now();
-    evaluateRules(doc, VAT_RULES);
-    expect(performance.now() - start).toBeLessThan(1000);
-    // the sums stay cached with the document, so quadratic buckets show as about 1 GiB here; linear ones as a few MiB
-    expect(process.memoryUsage().heapUsed - heap).toBeLessThan(128 * 1024 * 1024);
+    const { reads, writes } = countWork(doc.node, ["text"], () => evaluateRules(doc, VAT_RULES));
+    console.log(`vat work, 2,000 categories: ${reads} text reads, ${writes} map and set writes`);
+    // one bucket for each code and rate pair would be millions of writes
+    expect(reads + writes).toBeLessThan(100_000);
   });
 });
