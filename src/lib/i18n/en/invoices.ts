@@ -16,6 +16,7 @@ export const invoices = {
   "invoices.reject_confirm": "Confirm reject",
   "invoices.reject_cancel": "Keep it",
   "invoices.approve_blocked_entered": "You entered this invoice, so another person has to approve it.",
+  "invoices.approve_blocked_entered_credit_note": "You entered this credit note, so another person has to approve it.",
   "invoices.approve_blocked_earlier": "You decided an earlier step of this invoice, so another person has to decide this one.",
   "invoices.save_invoice": "Save invoice",
   "invoices.invoice_file_optional_fills_the": "Invoice file (optional, fills the fields below)",
