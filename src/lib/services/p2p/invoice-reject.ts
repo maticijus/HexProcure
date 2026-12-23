@@ -1,5 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { retryDeadlock } from "@/lib/db/retry";
 import { invoiceApprovals, invoices, users } from "@/lib/db/schema";
 import { mayReject } from "@/domain/invoice-approval";
 import { assertSession, audit, DomainError, type Tx } from "./shared";
@@ -38,19 +39,19 @@ async function decide(tx: Tx, invoiceId: string, invoice: Invoice | undefined, a
 }
 
 /** Closes an invoice without an order (in MATCHED), an invoice with an order or a credit note that is not approved.
- *  REJECTED is final. No budget is touched: an invoice takes its budget at the last step only, a credit note
- *  returns it at approval only.
+ *  No route reopens a rejected credit note; a rejected invoice can be resubmitted. No budget is touched: an invoice
+ *  takes its budget at the last step only, a credit note returns it at approval only.
  *  Lock order. Every refusal runs first on a read without a lock, so a refused reject holds nothing. An open INVOICE
  *  with an order then takes the purchase order lock, the one a match takes, before its own row, so a match of a sibling
  *  invoice sees the committed reject. A credit note and an invoice without an order take their own row alone: a credit
  *  note match or void locks note, credited invoice, then order, and a credited invoice is APPROVED, so it is refused
- *  before any lock. Kind and order never change and APPROVED, REJECTED, VOIDED are final, so the read picks the right
- *  locks; everything is checked again under them. */
+ *  before any lock. Kind and order never change, APPROVED and VOIDED are final, and everything read before
+ *  the lock is checked again under it, so the read picks the right locks; */
 export async function rejectInvoice(invoiceId: string, input: { reason: unknown }, actorUserId: string) {
   assertSession("An invoice can only be rejected in a signed-in session, not with an API token");
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   if (reason.length < 1 || reason.length > 500) throw new DomainError("VALIDATION", "reason must be 1 to 500 characters");
-  return db.transaction(async (tx) => {
+  return retryDeadlock(() => db.transaction(async (tx) => {
     const [actor] = await tx.select({ role: users.role }).from(users).where(eq(users.id, actorUserId));
     const actorRole = actor?.role ?? "";
     const [unlocked] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
@@ -76,5 +77,5 @@ export async function rejectInvoice(invoiceId: string, input: { reason: unknown 
       step,
     });
     return { status: "REJECTED" as const };
-  });
+  }));
 }
