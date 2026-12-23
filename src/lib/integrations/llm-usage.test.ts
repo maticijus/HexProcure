@@ -17,7 +17,7 @@ describe("recordLlmUsage", () => {
     const s = await seedOrg();
     await recordLlmUsage({
       purpose: "invoice_lines",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       inputTokens: 120,
       outputTokens: 45,
       durationMs: 830,
@@ -27,7 +27,7 @@ describe("recordLlmUsage", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       purpose: "invoice_lines",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       inputTokens: 120,
       outputTokens: 45,
       durationMs: 830,
@@ -39,7 +39,7 @@ describe("recordLlmUsage", () => {
   it("records failures with zero tokens and the error text", async () => {
     await recordLlmUsage({
       purpose: "invoice_lines",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       inputTokens: 0,
       outputTokens: 0,
       durationMs: 12,

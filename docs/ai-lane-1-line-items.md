@@ -101,7 +101,7 @@ Request shape (structured outputs, no tools, no prefill):
 
 ```ts
 const response = await client.messages.create({
-  model,                                   // default "claude-opus-5-5"
+  model,                                   // default "claude-opus-5-6"
   max_tokens: 8000,
   output_config: {
     effort: "low",
@@ -167,7 +167,7 @@ given), call provider, normalise, log usage. Response:
 ```
 # Optional: LLM line-item extraction. When set, OCR text and PO lines are sent to the Anthropic API.
 ANTHROPIC_API_KEY=
-INTEGRATION_LLM_MODEL=claude-opus-5-5
+INTEGRATION_LLM_MODEL=claude-opus-5-6
 ```
 
 README "AI functionality": one paragraph stating that with `ANTHROPIC_API_KEY` set, invoice text and PO line descriptions leave the server to Anthropic's API, and the usage table shows every call.
