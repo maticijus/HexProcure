@@ -1,3 +1,4 @@
+import { isDemo } from "@/lib/demo/mode";
 import { LocalFileStore, type FileStore } from "./file-store";
 import { S3FileStore, type S3Sender } from "./s3-file-store";
 
@@ -15,7 +16,7 @@ export interface S3Config {
 /** Returns null when S3_BUCKET is unset. Throws naming the variables, never a value. */
 export function readS3Config(env: Env): S3Config | null {
   const bucket = env.S3_BUCKET || undefined;
-  if (!bucket) return null;
+  if (!bucket || isDemo(env)) return null;
   const problems: string[] = [];
   if (!env.S3_REGION) problems.push("S3_REGION is missing");
   const accessKeyId = env.S3_ACCESS_KEY_ID || undefined;

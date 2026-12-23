@@ -6,6 +6,7 @@ import { useState } from "react";
 import { t } from "@/lib/i18n";
 import { LocaleSwitch } from "@/components/LocaleSwitch";
 import { BrandMark } from "@/components/NavIcons";
+import { DemoLogins } from "@/components/Demo";
 import { BTN_PRIMARY, INPUT } from "@/components/ui";
 
 export function LoginForm() {
@@ -81,6 +82,7 @@ export function LoginForm() {
             <Link href="/forgot-password" className="text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("login.forgot_password")}</Link>
           </p>
         </form>
+        <DemoLogins />
         <div className="mt-6">
           <LocaleSwitch />
         </div>

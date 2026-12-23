@@ -23,7 +23,10 @@ export function ForgotPasswordForm() {
     }).catch(() => null);
     setBusy(false);
     if (res?.ok) setSent(true);
-    else setError(res?.status === 429 ? t("login.too_many_requests") : t("login.request_failed"));
+    else {
+      const refused = (await res?.json().catch(() => null))?.error; // the demo says why
+      setError(refused?.code === "DEMO_MODE" ? refused.message : res?.status === 429 ? t("login.too_many_requests") : t("login.request_failed"));
+    }
   }
 
   return (

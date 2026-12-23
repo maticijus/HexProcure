@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkCsrfOrigin, limitsPerMinute } from "@/lib/api/request-guards";
 import { rateLimit } from "@/lib/api/rate-limit";
+import { demoBodyRefusal, demoLimit, isDemo, isDemoRefused } from "@/lib/demo/mode";
 
 const PUBLIC_PATHS = [
   "/login",
@@ -32,9 +33,24 @@ export async function proxy(request: NextRequest) {
     const isAuth = PUBLIC_API_PATHS.some((p) => pathname.startsWith(p));
     const limits = limitsPerMinute();
     const isRead = request.method === "GET" || request.method === "HEAD";
-    const limit = isAuth ? limits.auth : isRead ? limits.read : limits.mutation;
+    let limit = isAuth ? limits.auth : isRead ? limits.read : limits.mutation;
+    if (isDemo()) limit = Math.min(limit, demoLimit(request.method, pathname));
     const limited = await rateLimit(request, limit, 60_000, isAuth ? "auth" : "api");
     if (limited) return limited;
+  }
+
+  // before the public paths: self-registration and password reset are on the list
+  if (isDemo()) {
+    if (isDemoRefused(request.method, pathname)) {
+      return NextResponse.json(
+        { error: { code: "DEMO_MODE", message: "This action is turned off in the demo." } },
+        { status: 403 },
+      );
+    }
+    const body = demoBodyRefusal(request.method, pathname, request.headers);
+    if (body) {
+      return NextResponse.json({ error: { code: "VALIDATION", message: body.message } }, { status: body.status });
+    }
   }
 
   if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {

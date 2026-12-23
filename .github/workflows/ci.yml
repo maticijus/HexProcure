@@ -155,6 +155,40 @@ jobs:
           if [ -n "$password" ]; then echo "::add-mask::$password"; fi
           cat "$RUNNER_TEMP/install.err" || true
           docker compose logs app migrate
+      - name: Demo stack beside the install, banner, refusal, reset
+        run: |
+          count() { docker compose -p hexprocure-demo -f compose.demo.yaml --env-file .env.demo exec -T db psql -U hexprocure -d hexprocure_demo -tAc "select count(*) from $1"; }
+          url=http://localhost:3100
+          sh scripts/demo-reset.sh
+          test "$(count users)" = 4
+          seeded="$(count requisitions)"
+          test "$seeded" -gt 0
+          curl -sSf -o "$RUNNER_TEMP/demo-login.html" "$url/login"
+          grep -o 'data-testid="demo-banner"' "$RUNNER_TEMP/demo-login.html"
+          grep -o 'data-testid="demo-logins"' "$RUNNER_TEMP/demo-login.html"
+          jar="$RUNNER_TEMP/demo.jar"
+          curl -sSf -c "$jar" -o /dev/null -H "content-type: application/json" -H "origin: $url" \
+            -d '{"email":"admin@hexprocure.dev","password":"password123"}' "$url/api/v1/auth/login"
+          code="$(curl -sS -b "$jar" -o "$RUNNER_TEMP/demo-token.json" -w '%{http_code}' \
+            -H "content-type: application/json" -H "origin: $url" -d '{"name":"ci"}' "$url/api/v1/auth/tokens")"
+          echo "POST /api/v1/auth/tokens $code $(cat "$RUNNER_TEMP/demo-token.json")"
+          test "$code" = 403
+          grep -q '"code":"DEMO_MODE"' "$RUNNER_TEMP/demo-token.json"
+          # change what the reset must put back; the app user writes the marker, which also proves its rights on the volume
+          demo() { docker compose -p hexprocure-demo -f compose.demo.yaml --env-file .env.demo "$@"; }
+          demo exec -T db psql -U hexprocure -d hexprocure_demo -qc 'truncate requisitions cascade'
+          test "$(count requisitions)" = 0
+          demo exec -T app sh -c 'touch "$DATA_DIR/ci-marker" && test -f "$DATA_DIR/ci-marker"'
+          sh scripts/demo-reset.sh
+          test "$(count requisitions)" = "$seeded"
+          demo exec -T app sh -c 'test -d "$DATA_DIR" && test ! -e "$DATA_DIR/ci-marker"'
+          echo "requisitions after reset: $seeded, marker gone"
+      - name: Demo container logs
+        if: failure()
+        run: docker compose -p hexprocure-demo -f compose.demo.yaml --env-file .env.demo logs app migrate || true
+      - name: Remove the demo stack
+        if: always()
+        run: docker compose -p hexprocure-demo -f compose.demo.yaml --env-file .env.demo down -v || true
       - name: Remove the stack
         if: always()
         run: docker compose down -v
