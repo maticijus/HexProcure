@@ -195,8 +195,9 @@ export function toCreditPayload(lines: CreditDraftLine[], currency: string) {
   return toNoOrderPayload(credited.map((l) => ({ ...l, costCenterId: l.costCenterId! })), currency);
 }
 
-/** A line of the import answer; a hand-built initial line (a resubmit) may leave the category out. */
-export type ImportedLine = Omit<EInvoiceLine, "taxCategory"> & { taxCategory?: string | null };
+/** A line of the import answer. A hand-built initial line (a resubmit) may leave the category out,
+ *  and only a resubmit sets poLineId: a line of an imported file has none. */
+export type ImportedLine = Omit<EInvoiceLine, "taxCategory"> & { taxCategory?: string | null; poLineId?: string };
 
 const percent = (bps: number | null) => (bps === null ? "" : String(bps / 100));
 const matchKey = (text: string) => text.trim().toLowerCase();
@@ -212,14 +213,21 @@ export function importedNoOrderLines(draftLines: ImportedLine[], currency: strin
   }));
 }
 
-/** Exact description first, over all lines, then the item name; each file line is used once. */
-function matchFileLines(lines: { description: string }[], draftLines: ImportedLine[]) {
+/** The order line id first (resubmit only), then, for file lines, the exact description over all
+ *  lines and the item name; each line is used once. */
+function matchFileLines(lines: { description: string; poLineId: string | null }[], draftLines: ImportedLine[]) {
   const unused = new Set(draftLines);
   const hits = new Map<number, ImportedLine>();
+  lines.forEach((line, i) => {
+    const hit = [...unused].find((f) => f.poLineId !== undefined && f.poLineId === line.poLineId);
+    if (!hit) return;
+    hits.set(i, hit);
+    unused.delete(hit);
+  });
   for (const field of ["description", "name"] as const) {
     lines.forEach((line, i) => {
       if (hits.has(i) || !matchKey(line.description)) return;
-      const hit = [...unused].find((f) => matchKey(f[field] ?? "") === matchKey(line.description));
+      const hit = [...unused].find((f) => f.poLineId === undefined && matchKey(f[field] ?? "") === matchKey(line.description));
       if (!hit) return;
       hits.set(i, hit);
       unused.delete(hit);
@@ -274,7 +282,7 @@ export function resubmitOrderLines(stored: StoredLine[], orderLines: { id: strin
     const described = orderLines.find((p) => p.id === l.poLineId)?.description;
     return described === undefined
       ? []
-      : [{ description: described, quantity: l.quantity, unitPriceMinor: l.unitPriceMinor, netMinor: l.lineTotalMinor, taxRateBps: l.taxRateBps, taxCategory: l.taxCategory }];
+      : [{ poLineId: l.poLineId ?? undefined, description: described, quantity: l.quantity, unitPriceMinor: l.unitPriceMinor, netMinor: l.lineTotalMinor, taxRateBps: l.taxRateBps, taxCategory: l.taxCategory }];
   });
 }
 

@@ -1,4 +1,5 @@
 import { isValidIsoDate } from "./dates";
+import { TAX_CATEGORY_CODES } from "./en16931/codelists/lists";
 import { parsePercentToBps } from "./invoice-tax";
 import { currencyDigits, MAX_MINOR_AMOUNT, Money, parseMajorAmount } from "./money";
 
@@ -104,7 +105,7 @@ export interface EInvoiceDraft {
   warnings: EInvoiceWarning[];
 }
 
-export const TAX_CATEGORY_CODES = ["S", "Z", "E", "AE", "K", "G", "O", "L", "M", "B"] as const;
+export { TAX_CATEGORY_CODES };
 
 const all = (node: unknown): unknown[] => (node === undefined ? [] : Array.isArray(node) ? node : [node]);
 

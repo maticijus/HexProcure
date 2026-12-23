@@ -6,12 +6,14 @@ import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { RequisitionRowActions } from "@/components/RequisitionRowActions";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 
 
 export default async function RequisitionsPage() {
+  await resolveLocale();
   await getCurrentUser();
   const rows = (
     await db.execute(sql`

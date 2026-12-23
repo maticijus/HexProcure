@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import pg from "pg";
 import { db, pool } from "@/lib/db";
 import { auditEvents, invoiceLines, invoices, paymentFileItems, paymentFiles, supplierBankDetails, users } from "@/lib/db/schema";
 import { seedOrg, truncateAll } from "@/lib/testing/seed";
@@ -390,6 +391,7 @@ describe("no IBAN leaks", () => {
 
 describe("the domain predicates", () => {
   it("cancel, sent and release go through the domain predicates", async () => {
+    for (const spy of [paymentFileDomain.mayCancel, paymentFileDomain.mayMarkSent, paymentFileDomain.mayRelease]) vi.mocked(spy).mockClear();
     const o = await setup();
     const a = await exported(o, 1);
     await cancelPaymentFile(a.file.id, o.finance.id);
@@ -399,5 +401,34 @@ describe("the domain predicates", () => {
     expect(paymentFileDomain.mayMarkSent).toHaveBeenCalled();
     await releasePaymentFileItem(b.file.id, b.itemOf(b.invs[0].id).id, { reason: REASON }, o.finance.id);
     expect(paymentFileDomain.mayRelease).toHaveBeenCalled();
+  });
+});
+
+const waiting = async () =>
+  (
+    await db.execute(sql`
+      SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE NOT l.granted AND a.datname = current_database()`)
+  ).rows[0].n as number;
+
+describe("a release the file state refuses", () => {
+  it("is refused while another session holds the invoice row", async () => {
+    const o = await setup();
+    const { file, invs, itemOf } = await exported(o, 1);
+    const holder = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM invoices WHERE id = $1 FOR UPDATE", [invs[0].id]);
+      let done = false;
+      const release = refused(releasePaymentFileItem(file.id, itemOf(invs[0].id).id, { reason: REASON }, o.finance.id)).finally(() => (done = true));
+      while (!done && (await waiting()) < 1);
+      const settledUnderTheLock = done;
+      await holder.query("ROLLBACK");
+      expect(await release).toMatchObject({ details: { rule: "PAYMENT_FILE_NOT_SENT" } });
+      expect(settledUnderTheLock).toBe(true);
+    } finally {
+      await holder.end();
+    }
   });
 });

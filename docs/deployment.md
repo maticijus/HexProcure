@@ -65,6 +65,8 @@ npm run build
 | `SMTP_FROM` | w/ SMTP | Sender address, e.g. `procurement@yourcompany.com` |
 | `APP_BASE_URL` | for reset and invitation mail | Origin of the links in password reset and invitation mails, for example `https://procure.yourcompany.com`. It is never read from request headers. Without it (or without `SMTP_URL`) no reset token is created and the invitation route answers 409. |
 | `ALLOW_SELF_REGISTRATION` | first admin | In production, `POST /api/v1/auth/register` is refused unless this is exactly `true`. Set it for §3.3, then remove it. |
+| `HEXPROCURE_FIRST_ADMIN_EMAIL` | first admin | With the next variable set, the app creates one ADMIN with this email at startup, only while the `users` table is empty. The email cannot be changed later. `scripts/install.sh` (§9) writes both; without Compose they replace §3.3 steps 1 and 2. |
+| `HEXPROCURE_FIRST_ADMIN_PASSWORD` | first admin | Password of that account, 8 to 200 characters. Remove both variables after the first sign-in. |
 | `TRUST_PROXY` | behind nginx | Set to `true` only behind a proxy that appends the real client IP as the last `X-Forwarded-For` hop (see §6). The proxy headers (`X-Forwarded-For`, then `X-Real-IP`) are read only when this is `true`. Otherwise every client shares one rate-limit bucket. |
 | `HEXPROCURE_TIMEZONE` | optional | IANA time zone name (for example `Europe/Prague`) that decides what "today" is for contract status, notice deadlines and expiry alerts. Default `UTC`. An invalid name stops the app at startup. |
 | `CONTRACT_ALERT_DAYS` | optional | Days before a contract notice deadline at which it counts as expiring (1 to 3650, default 60; an invalid value falls back to 60 with a warning). |
@@ -309,7 +311,7 @@ server {
     ssl_certificate     /etc/letsencrypt/live/procure.yourcompany.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/procure.yourcompany.com/privkey.pem;
 
-    client_max_body_size 12m;          # attachments + OCR uploads (10 MB cap + headroom)
+    client_max_body_size 10304k;       # the app body cap: 10 MiB plus 64 KiB
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -324,7 +326,7 @@ server {
 certbot --nginx -d procure.yourcompany.com
 ```
 
-XML e-invoice import (`POST /api/v1/invoices/import`): the file cap is 5 MiB, inside the `client_max_body_size` above. The route needs a `Content-Length` header and answers 411 without one, so a proxy in front must not forward uploads chunked. An oversized file is refused before it is parsed, not before it is received: Next buffers the request body (up to its 10 MB default) before the route answers 411 or 413. To enforce a size limit at the edge, we recommend a request body limit at the reverse proxy.
+E-invoice import (`POST /api/v1/invoices/import`): the file cap is 5 MiB for XML and 10 MiB for a PDF, and the request body cap is 10 MiB plus 64 KiB (10,551,296 bytes). The route needs a `Content-Length` header and answers 411 without one, so a proxy in front must not forward uploads chunked. A reverse proxy should refuse a body above the cap, because the app reads the whole declared body before it answers, also for a 403 or a missing session. The `client_max_body_size 10304k;` in the example above is that cap.
 
 Cookies are `SameSite=Lax` and work over the proxied HTTPS domain unchanged.
 Set `TRUST_PROXY=true` in `.env` so rate limits apply per client IP. The app port must not be reachable except through that proxy (bind to `127.0.0.1` or firewall it): with `TRUST_PROXY=true` the app trusts the last `X-Forwarded-For` hop, so a caller who reaches the port directly can pick any value and get a fresh rate-limit budget per request, with or without Redis. Without it every client shares one bucket. With it the client is the right-most `X-Forwarded-For` hop, else `X-Real-IP`, if the value is a valid IP address. Limits per
@@ -394,47 +396,133 @@ systemctl start hexprocure
 
 **Rollback:** `git checkout <previous-tag-or-sha>`, rebuild, restart.
 Migrations are forward-only: restore the DB dump taken before the update if a
-migration must be undone.
+migration must be undone. Stop the app during a restore, and leave the two
+`HEXPROCURE_FIRST_ADMIN_` variables unset: on a database without users the app would
+create an ADMIN that collides with the users of the dump.
 
 ## 9. Alternative: Docker Compose
 
-Replaces §2 (server prep), §3 (application setup) and §5 (process management):
-one command brings up app + Postgres 16 + the OCR sidecar, with healthchecks
-and persistent volumes. You still need §4 (role model), §6 (reverse proxy,
-point it at `localhost:3000`), §7 to §8 and §10.
+Replaces §2 (server prep), §3 (application setup) and §5 (process management).
+You still need §4 (role model), §6 (reverse proxy, point it at
+`localhost:3000`), §7 to §8 and §10.
 
 ### 9.1 Prerequisites
 
-- Docker Engine and Compose v2 (`docker compose version`)
-- Port 3000 free for the app (or set `APP_PORT` in `.env` to publish another host port)
+- git
+- Docker Engine and Compose v2, in a version that has
+  `docker compose up --wait` (the script checks this)
+- Port 3000 free for the app. For another host port set `APP_PORT` in `.env`,
+  or in the shell for the install: the script then writes it to `.env`. Behind a
+  reverse proxy on the same host use `APP_PORT=127.0.0.1:3000`: the port then
+  answers on this host only
 
-### 9.2 Configuration
+### 9.2 Install
 
 ```bash
 git clone https://github.com/maticijus/hexprocure.git && cd hexprocure
-cp .env.example .env && chmod 600 .env
+sh scripts/install.sh
 ```
 
-Edit `.env`: set `AUTH_SECRET` (`openssl rand -hex 32`) and any optional
-integration variables. Ignore `DATABASE_URL` from the example: Compose
-overrides it to point at the `db` service, and wires `INTEGRATION_OCR_URL` to
-`http://ocr:8100`. Non-default Postgres credentials: set `POSTGRES_USER`,
-`POSTGRES_PASSWORD`, `POSTGRES_DB`.
+The script asks for the ADMIN email. **The email is permanent**: no page changes
+it later, and `/forgot-password` sends mail to it, so give a real address.
+Without a terminal set `HEXPROCURE_FIRST_ADMIN_EMAIL` in the shell; otherwise the
+account is `admin@example.com`, which gets no mail. The script:
 
-### 9.3 Start & verify
+- writes `AUTH_SECRET`, `HEXPROCURE_FIRST_ADMIN_EMAIL` and
+  `HEXPROCURE_FIRST_ADMIN_PASSWORD` to `.env` (mode 600). It generates the
+  secret and the password. It keeps every setting you wrote, also your own first
+  ADMIN values;
+- builds and starts Postgres, the one-shot migration and the app, then waits
+  for `/api/health` and for the account;
+- prints the URL, the email and the generated password. It prints the password
+  once; it also stays in `.env`.
+
+To choose the first password yourself, write `HEXPROCURE_FIRST_ADMIN_PASSWORD` to
+`.env` before the install; unlike the email, the script does not read it from the
+shell. It must not hold a space, `$`, `#`, a quote or a backslash, because Compose
+can change such a value.
+
+It stops with one `install:` line and changes nothing when it cannot read `.env`
+for certain, for example with two `AUTH_SECRET` lines or `export AUTH_SECRET=`.
+
+**A second run.** With an `AUTH_SECRET` in `.env` the script prints
+`already installed`, sets `.env` to mode 600 and runs
+`docker compose up -d --build --wait`. It writes no new sign-in. After a `git pull`
+this rebuilds the app and applies new migrations while the old app still runs,
+so update with the command in §9.4 instead.
+
+**A database that already has users.** No account is created, and the script
+writes no first ADMIN lines.
+
+**The first ADMIN step.** The app creates the ADMIN at startup, only while the
+`users` table is empty; deactivated users count. The step runs beside startup and
+never holds up the site. If the database does not answer, the app tries
+again every few seconds and logs `[first-admin] database error, retrying:` with
+the error code. If the email or the password is refused, it logs
+`[first-admin] no account created:` with the reason and stops trying: correct
+`.env` and run `docker compose up -d`.
+
+After the first sign-in:
+
+1. Change the password (§9.3).
+2. Delete the two `HEXPROCURE_FIRST_ADMIN_` lines from `.env` and run
+   `docker compose up -d`. Until then the password is in the environment of the
+   containers, and an emptied database gets the account again with it.
+3. Add a second user on the Users page: another person has to approve what this
+   ADMIN enters.
+
+`SMTP_URL`, `APP_BASE_URL` and other settings go into `.env` (§3.1), then run
+`docker compose up -d`. Compose sets `DATABASE_URL` itself. For non-default
+Postgres credentials set `POSTGRES_USER`, `POSTGRES_PASSWORD` and
+`POSTGRES_DB` in `.env` before the first start. Compose also sets
+`INTEGRATION_DISPATCH_INTERVAL_MS=60000`, so the dispatch cron line from §5.1
+is optional. Keep the recurring-order line and run it on the host against
+`localhost:3000` (or your `APP_PORT`).
+
+**OCR (optional).** Add both lines to `.env`, then run
+`docker compose up -d --build`:
 
 ```bash
-docker compose up -d --build   # db → one-shot migrate → app (+ OCR sidecar)
-curl -s localhost:3000/api/health   # {"status":"ok","database":true}
+COMPOSE_PROFILES=ocr
+INTEGRATION_OCR_URL=http://ocr:8100
 ```
 
-Migrations run automatically before the app starts (`_migrations` table tracks
-applied files). Register your first admin as in §3.3 (set `ALLOW_SELF_REGISTRATION=true`
-in `.env` first and recreate the app with `docker compose up -d`). Compose sets
-`INTEGRATION_DISPATCH_INTERVAL_MS=60000` for the app, so the in-process
-scheduler delivers events without any cron call. The dispatch cron line from
-§5.1 is optional. Keep the recurring-order line and run it on the host against
-`localhost:3000` (or your `APP_PORT`).
+An install that used OCR before this profile existed needs the same two lines.
+Compose no longer sets `INTEGRATION_OCR_URL` itself, so a value already in `.env`
+now reaches the app: `http://localhost:8100` from §3.1 does not work inside a
+container. If you do not want OCR any more, remove the old container once with
+`docker compose --profile ocr rm -sf ocr`.
+
+### 9.3 Change the ADMIN password
+
+The app has no page where a signed-in user changes their own password. With
+`SMTP_URL` and `APP_BASE_URL` set and a real address on the account, use
+`/forgot-password`. Without mail, run these two blocks one after the other in the
+install directory. The first reads the new password without showing it:
+
+```bash
+stty -echo; read -r NEW_PASSWORD; stty echo
+```
+
+The second stores it and signs the account out everywhere. Set `EMAIL` to the
+address of the account:
+
+```bash
+printf '%s' "$NEW_PASSWORD" | docker compose exec -T -e EMAIL=you@yourcompany.com app node -e '
+const { randomBytes, scryptSync } = require("crypto"), { Client } = require("pg");
+const password = require("fs").readFileSync(0, "utf8"), salt = randomBytes(16).toString("hex");
+if (password.length < 8 || password.length > 200) throw "The password must have 8 to 200 characters";
+const hash = `scrypt:${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+const db = new Client(process.env.DATABASE_URL);
+db.connect()
+  .then(() => db.query(`WITH u AS (UPDATE users SET password_hash = $1 WHERE email = lower($2) RETURNING id),
+    s AS (UPDATE sessions SET revoked_at = now() WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM u))
+    SELECT id FROM u`, [hash, process.env.EMAIL]))
+  .then((r) => { console.log(r.rowCount ? "Password changed" : "No user has this email"); return db.end(); });
+'; unset NEW_PASSWORD
+```
+
+It must print `Password changed`.
 
 ### 9.4 Data & lifecycle
 
@@ -449,16 +537,185 @@ git pull && docker compose build && docker compose stop app && docker compose up
 docker compose down            # keeps volumes; add -v to wipe everything
 ```
 
-Backups: `docker compose exec db pg_dump -U hexprocure hexprocure > backup.sql`
-(replaces the bare-metal pg_dump in §8).
+Backups: `docker compose exec -T db pg_dump -U hexprocure hexprocure > backup.sql`
+(replaces the bare-metal pg_dump in §8). Keep a copy of `.env` with it, in a safe
+place: `INTEGRATION_ENC_KEY` decrypts the stored integration tokens.
+
+**Restore on a new host.** Do not run `scripts/install.sh` first: it creates an
+ADMIN, and the users of the backup then collide with it or sit beside it. Clone
+the repository, copy the old `.env` and `backup.sql` into it, then start only the
+database, load the dump into the empty database and start the app:
+
+```bash
+docker compose up -d --wait db &&
+docker compose exec -T db psql -U hexprocure -d hexprocure -v ON_ERROR_STOP=1 --single-transaction -q < backup.sql &&
+docker compose up -d --build --wait
+```
+
+If `psql` reports an error, nothing was loaded and the app is not started; the usual
+cause is a database that was not empty. The app must stay stopped during a restore.
+With users in the database it creates no first ADMIN. These steps restore the
+database only: copy the attachments in the `uploads` volume separately, otherwise
+they are missing.
 
 ## 10. Security checklist before go-live
 
 - [ ] `.env` chmod 600, owned by `hexprocure`, never committed
 - [ ] `ALLOW_SELF_REGISTRATION` removed from `.env` after the users exist
+- [ ] First ADMIN password changed and both `HEXPROCURE_FIRST_ADMIN_` lines removed from `.env`
 - [ ] Strong unique `AUTH_SECRET`; separate `INTEGRATION_ENC_KEY` when QuickBooks is enabled
 - [ ] Postgres listens on localhost only (`listen_addresses = 'localhost'`)
 - [ ] ufw: only 22/80/443 open; OCR (8100) bound to 127.0.0.1; with Compose the app port is published on all interfaces, so keep `APP_PORT` closed at the network firewall
 - [ ] Demo seed data absent; demo users deleted if ever seeded on prod copy
 - [ ] Unattended-upgrades enabled; SSH key-only auth
 - [ ] Backup restore rehearsed once (a backup you haven't restored is a rumor)
+
+## Demo instance
+
+A throwaway copy with the demo data and four public logins, apart from a normal
+install on the same host: its own Compose file (`compose.demo.yaml`), project
+(`hexprocure-demo`), database and volumes. It reads no `.env` and creates no
+first ADMIN. Never put real data in it: every reset truncates every table.
+
+Start it, and later reset it, with the same command:
+
+```bash
+sh scripts/demo-reset.sh
+```
+
+The first run writes `.env.demo` with a generated `AUTH_SECRET`; every run sets
+its mode to 600. Each run builds the images, stops the app, empties the uploads
+volume, reseeds the database and starts the app. If the build fails, the running
+demo stays as it was. If the seed fails, the app stays stopped. The app answers
+on `127.0.0.1:3100`; set `HEXPROCURE_DEMO_PORT` in `.env.demo` for another port.
+Behind a reverse proxy (§6) also set `TRUST_PROXY=true` in `.env.demo`, or all
+visitors share one rate limit. Without `REDIS_URL` the limit counts each full
+address, so a visitor with an IPv6 network can get past it by changing address:
+set `REDIS_URL` too, or limit by network at the proxy.
+
+Only one run works at a time: a second one stops with a message. The lock is the
+folder `.env.demo.lock`. If a run was killed, the lock stays; the next run takes
+it over after two hours, or you remove the folder.
+
+The script refuses when containers of the project `hexprocure-demo` were made
+from another Compose file. That happens when a normal install sits in a folder
+named `hexprocure-demo`: rename that folder or give the install its own project
+name. A new name does not move the data: the volumes stay `hexprocure-demo_pgdata`
+and `hexprocure-demo_uploads`, also when that install is down, the script does not
+see them, and the demo would start on them, so back up, restore under the new name
+and remove the old volumes first.
+
+Nightly reset from cron. Keep the log outside the checkout: a file that changes
+in there makes Docker build the app again on every run.
+
+```cron
+15 3 * * * cd /path/to/hexprocure && sh scripts/demo-reset.sh >> "$HOME/hexprocure-demo-reset.log" 2>&1
+```
+
+`app` may use 1 CPU and 1 GiB of memory, `db` 1 CPU and 512 MiB, and each keeps
+at most 30 MB of logs. The size of the database is not limited: visitors can
+still add data until the next reset, so give a public demo its own disk or its
+own host. Measured with one address that used seven groups of routes at their
+limits: about 23 MB in one minute, which would be 1.4 GB an hour. More addresses
+add more.
+
+What `HEXPROCURE_DEMO=1` does:
+
+- shows a banner on every page and the four logins on the login page;
+- answers 403 `DEMO_MODE` to: attachment upload, API token creation and
+  revocation, self-registration, password reset, invitations, user changes,
+  session revocation, OCR extraction, sending a purchase order, QuickBooks
+  connect and disconnect, the integration dispatch route, and the run of due
+  recurring orders (creating a recurring order stays on);
+- turns mail, the webhook, CSV and QuickBooks connectors, OCR, LLM extraction and
+  S3 off, whatever `.env.demo` holds;
+- answers 413 to a changing API request over 32 KiB (8 KiB for a recurring order),
+  and 411 to one that is sent chunked or whose `Content-Length` is not a plain
+  number; a request without a body passes. The e-invoice import and the three CSV
+  imports keep their own caps (10 MiB and 1 MiB). An imported invoice with more
+  than about 120 lines can therefore be read but not saved in the demo, and a
+  sourcing event with 30 lines of 500 characters is too large when most of them
+  are not ASCII;
+- lets the e-invoice import through only while the visitor has made fewer than
+  10 calls to `/api/v1/invoices` in the last minute, a CSV import only after fewer
+  than 2 calls to the same group (`/api/v1/suppliers`, `/api/v1/cost-centers`,
+  `/api/v1/categories`), and the purchase order PDF only after fewer than 5 calls
+  to `/api/v1/purchase-orders`.
+
+Everything else stays on, including approval rules and budgets: a visitor can
+change them until the next reset.
+
+## Verify a release image
+
+This workflow has not published an image yet. The commands and the output
+described below have not been run against one.
+
+A release built by the release workflow (`.github/workflows/release.yml`) has
+three things: the app image `ghcr.io/maticijus/hexprocure:<version>`, a keyless
+Sigstore signature on its digest, and an SBOM in two SPDX files. Both files are
+attested to the digest and are also attached to the GitHub release. The image is
+built for linux/amd64 only. All of this covers the app image only. The OCR
+sidecar image is not published, not signed and has no SBOM here.
+
+The release workflow does not wait for `ci.yml` and does not check that the
+tagged commit is on main, so tag only a main commit with green checks. A tag
+ruleset on `v*` in the repository settings limits who can create, move or delete
+such a tag.
+
+What the two SBOM files list:
+
+- `hexprocure.spdx.json` is made by Syft from the built image. It lists the
+  Alpine packages and the npm packages that are in the image as files with their
+  own `package.json`. It does not list npm packages that Next.js bundles into
+  the server code, for example `drizzle-orm`, `fast-xml-parser` and
+  `nodemailer`.
+- `hexprocure-npm.spdx.json` is made by `npm sbom` from `package-lock.json`,
+  without dev dependencies. It lists production npm packages, bundled or not. It
+  is not made from the image, so it also lists optional packages for other
+  platforms. npm leaves out a production package that a dev dependency needs
+  too, for example `tslib` and `pg-protocol`; look for those in the first file.
+
+This was checked on 2026-12-23 against the files and the server code of a local
+build, not against a published image. In that build every npm package found in
+the server code was in one of the two files. The browser code was not checked.
+If a package is in neither file, look in `package-lock.json` of the release tag
+before you conclude that it is not used.
+
+You need [cosign](https://github.com/sigstore/cosign) 3.1.6 or newer and the
+[GitHub CLI](https://cli.github.com/) after `gh auth login`. If the registry
+refuses an anonymous pull, run `docker login ghcr.io` first with a token that
+has `read:packages`.
+
+Replace the version in both places: `0.5.0` in `IMAGE` and `0\.5\.0`, with the
+backslashes, in `SIGNER`:
+
+```bash
+IMAGE=ghcr.io/maticijus/hexprocure:0.5.0
+SIGNER='(?i)^https://github\.com/maticijus/HexProcure/\.github/workflows/release\.yml@refs/tags/v0\.5\.0$'
+
+# 1. the signature
+cosign verify "$IMAGE" \
+  --certificate-identity-regexp "$SIGNER" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+# 2. the attestations of the two SBOM files
+gh attestation verify "oci://$IMAGE" \
+  --repo maticijus/HexProcure \
+  --predicate-type https://spdx.dev/Document/v2.3 \
+  --cert-identity-regex "$SIGNER" \
+  --format json \
+  --jq '.[].verificationResult.statement.predicate.creationInfo.creators[] | select(startswith("Tool:"))'
+```
+
+The pattern accepts only a signature made by a run of the tag of that version,
+so an image of another version or of a branch does not pass.
+
+A pass exits 0. `cosign` prints `Verification for <image> --`, the list of
+checks it did (the claims, the transparency log, the certificate) and a JSON
+record. That record holds `critical.image.docker-manifest-digest`: deploy
+`ghcr.io/maticijus/hexprocure@<that digest>`, not the tag, to run exactly what
+you verified. A rerun of a release run can replace the digest behind a version
+tag, which is one more reason to deploy by digest. `gh` prints the tools that
+made the attested files: one line starts with `Tool: syft-` and one with
+`Tool: npm/cli-`. If one of the two is missing, that SBOM file is not attested,
+although `gh` still exits 0. A failure exits non-zero.

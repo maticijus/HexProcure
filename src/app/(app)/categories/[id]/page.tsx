@@ -14,10 +14,12 @@ import { getCategory, listCategorySuppliers } from "@/lib/services/master-data/c
 import { MAX_LIMIT } from "@/lib/services/reads";
 import { listRfqs } from "@/lib/services/sourcing";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 export default async function CategoryDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await resolveLocale();
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user || !isUuid(id)) notFound();

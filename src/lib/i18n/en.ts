@@ -12,6 +12,7 @@ import { dashboard } from "./en/dashboard";
 import { enums } from "./en/enums";
 import { invoices } from "./en/invoices";
 import { invoiceRules } from "./en/invoice-rules";
+import { localeSwitch } from "./en/locale";
 import { login } from "./en/login";
 import { nav } from "./en/nav";
 import { poDocument } from "./en/po-document";
@@ -40,6 +41,7 @@ export const en = {
   ...invoiceRules,
   ...login,
   ...nav,
+  ...localeSwitch,
   ...poDocument,
   ...purchaseOrders,
   ...qbo,

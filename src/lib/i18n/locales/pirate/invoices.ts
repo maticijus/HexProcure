@@ -1,6 +1,7 @@
 import type { Messages } from "../../index";
 
 export const invoices: Messages = {
+  "invoices.rule_texts_english": "Th' rule texts be shown in English.",
   "invoices.page_title": "Debts Owed (Invoices)",
   "invoices.expected_vs_actual": "Expected vs actual",
   "invoices.po_line": "Order line",
@@ -12,12 +13,14 @@ export const invoices: Messages = {
   "invoices.no_invoices_yet": "No invoices yet. No merchant has come t' collect their plunder.",
   "invoices.new_invoice_2": "+ Log a Debt",
   "invoices.approve_invoice": "Aye the invoice",
+  "invoices.approve_credit_note": "Aye the credit note",
   "invoices.match": "Tally it",
   "invoices.reject": "Cast it overboard",
   "invoices.reject_reason": "Why overboard (1 to 500 characters)",
   "invoices.reject_confirm": "Aye, overboard",
   "invoices.reject_cancel": "Keep it aboard",
   "invoices.approve_blocked_entered": "Ye entered this invoice, so another hand has to approve it.",
+  "invoices.approve_blocked_entered_credit_note": "Ye entered this credit note, so another hand has to approve it.",
   "invoices.approve_blocked_earlier": "Ye decided an earlier step of this invoice, so another hand has to decide this one.",
   "invoices.save_invoice": "Stow the invoice",
   "invoices.invoice_file_optional_fills_the": "Invoice file (optional, fills the fields below)",

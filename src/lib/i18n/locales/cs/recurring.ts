@@ -1,0 +1,25 @@
+import type { Messages } from "../../index";
+
+export const recurring: Messages = {
+  "recurring.create_template": "Vytvořit šablonu",
+  "recurring.unit_price": "Jednotková cena (€)",
+  "recurring.line_description": "Popis položky",
+  "recurring.first_run": "První spuštění",
+  "recurring.yearly": "ROČNĚ",
+  "recurring.quarterly": "ČTVRTLETNĚ",
+  "recurring.monthly": "MĚSÍČNĚ",
+  "recurring.cadence": "Četnost",
+  "recurring.saas_renewals": "Prodloužení SaaS",
+  "recurring.new_template": "Nová šablona",
+  "recurring.run_due_templates_now": "Spustit teď šablony, u nichž nastal termín",
+  "recurring.no_templates_yet": "Zatím žádné šablony",
+  "recurring.recurring_orders": "Opakované objednávky",
+  "recurring.schedule_line": "{cadence} · další spuštění {date}",
+  "recurring.active": "AKTIVNÍ",
+  "recurring.paused": "POZASTAVENO",
+  "recurring.template_created": "Šablona vytvořena ✓",
+  "recurring.creation_failed": "Vytvoření se nezdařilo",
+  "recurring.confirm_run": "Vygenerovat teď požadavky ve stavu KONCEPT pro všechny šablony, u nichž nastal termín?",
+  "recurring.generated": "Vygenerované koncepty požadavků: {count}",
+  "recurring.run_failed": "Spuštění se nezdařilo",
+};

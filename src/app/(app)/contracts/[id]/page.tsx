@@ -13,6 +13,7 @@ import { contractView } from "@/domain/contracts";
 import { getContract, type ContractView } from "@/lib/services/contracts";
 import { getCurrentUser } from "@/lib/session";
 import { enumLabel, t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,7 @@ function Restricted() {
 }
 
 export default async function ContractDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await resolveLocale();
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user || !isUuid(id)) notFound();

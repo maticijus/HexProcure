@@ -3,6 +3,7 @@ import { getAuthSecret } from "@/lib/auth-secret";
 import { verifyOAuthState, clearStateCookie } from "@/lib/integrations/oauth-state";
 import { upsertQboConnection } from "@/lib/integrations/qbo-connection";
 import { errorToResponse } from "@/lib/api/helpers";
+import { isDemo } from "@/lib/demo/mode";
 
 const TOKEN_URL = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
 
@@ -21,7 +22,7 @@ export async function GET(request: Request) {
       );
     }
 
-    if (!process.env.QBO_CLIENT_ID || !process.env.QBO_CLIENT_SECRET) {
+    if (isDemo() || !process.env.QBO_CLIENT_ID || !process.env.QBO_CLIENT_SECRET) {
       return NextResponse.json(
         { error: { code: "NOT_CONFIGURED", message: "QBO client credentials missing" } },
         { status: 501 },

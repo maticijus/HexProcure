@@ -10,8 +10,7 @@ import {
   requisitionLines,
 } from "@/lib/db/schema";
 
-/** Leaf-to-root order so FKs never block; must cover EVERY table in the
- *  schema or tests leak state across runs (see seed.test.ts guard). */
+/** Must cover EVERY table in the schema or tests leak state across runs (see seed.test.ts guard). */
 export const TRUNCATE_TABLES = [
   "payment_file_items",
   "payment_files",
@@ -55,10 +54,10 @@ export const TRUNCATE_TABLES = [
   "users",
 ];
 
+// One statement: every call locks in the same order, so a call left running by a timed-out hook
+// makes the next one wait instead of deadlocking. It also rewrites each table once, not once per cascade.
 export async function truncateAll() {
-  for (const table of TRUNCATE_TABLES) {
-    await db.execute(sql.raw(`TRUNCATE ${table} CASCADE`));
-  }
+  await db.execute(sql.raw(`TRUNCATE ${TRUNCATE_TABLES.join(", ")} CASCADE`));
 }
 
 const uniqueEmail = (prefix: string) => `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@hex.test`;

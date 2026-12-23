@@ -5,6 +5,7 @@ import {
   NoopLlmProvider,
   createAnthropicClient,
   getLlmProvider,
+  DEFAULT_LLM_MODEL,
   type LlmExtractInput,
 } from "./llm-provider";
 import { DomainError } from "@/lib/services/p2p";
@@ -36,13 +37,14 @@ function fakeClient(result: unknown | Error) {
 }
 
 const okResponse = (body: unknown) => ({
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
+  stop_reason: "end_turn",
   content: [{ type: "text", text: JSON.stringify(body) }],
   usage: { input_tokens: 11, output_tokens: 7 },
 });
 
 function provider(client: ReturnType<typeof fakeClient>) {
-  return new AnthropicLlmProvider({ apiKey: "test-key", model: "claude-opus-5-5", clientFactory: client.factory });
+  return new AnthropicLlmProvider({ apiKey: "test-key", model: "claude-opus-5-6", clientFactory: client.factory });
 }
 
 describe("AnthropicLlmProvider", () => {
@@ -112,8 +114,19 @@ describe("AnthropicLlmProvider", () => {
   it("parses a valid response and reports usage", async () => {
     const result = await provider(fakeClient(okResponse(validLines))).extractInvoiceLines(input);
     expect(result.lines).toEqual(validLines.lines);
-    expect(result.usage).toEqual({ inputTokens: 11, outputTokens: 7, model: "claude-opus-5-5" });
+    expect(result.usage).toEqual({ inputTokens: 11, outputTokens: 7, model: "claude-opus-5-6" });
   });
+
+  it.each(["schema_enforcement_failed", "refusal", "max_tokens", "model_context_window_exceeded"])(
+    "discards an answer that stopped with %s",
+    async (stopReason) => {
+      const c = fakeClient({ ...okResponse(validLines), stop_reason: stopReason });
+      await expect(provider(c).extractInvoiceLines(input)).rejects.toMatchObject({
+        code: "LLM_UNAVAILABLE",
+        message: `LLM answer discarded (stop reason ${stopReason})`,
+      });
+    },
+  );
 
   it("rejects JSON without a lines array", async () => {
     await expect(provider(fakeClient(okResponse({ items: [] }))).extractInvoiceLines(input)).rejects.toMatchObject({
@@ -167,6 +180,10 @@ describe("NoopLlmProvider", () => {
 });
 
 describe("getLlmProvider", () => {
+  it("defaults to Claude Opus 5.6", () => {
+    expect(DEFAULT_LLM_MODEL).toBe("claude-opus-5-6");
+  });
+
   it("is Noop without ANTHROPIC_API_KEY", () => {
     expect(getLlmProvider({})).toBeInstanceOf(NoopLlmProvider);
   });

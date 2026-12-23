@@ -6,13 +6,15 @@ import { SUPPORTED_CURRENCIES, formatMoney, toMajorUnitsInput } from "@/lib/form
 import { listBudgets } from "@/lib/services/master-data/budgets";
 import { listCostCenters } from "@/lib/services/master-data/cost-centers";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 const CURRENCY_OPTIONS = SUPPORTED_CURRENCIES.map((c) => ({ value: c, label: c }));
-const AMOUNT: FieldSpec = { name: "budgetedMinor", label: t("admin.amount"), kind: "money", required: true };
+const amountField = (label: string): FieldSpec => ({ name: "budgetedMinor", label, kind: "money", required: true });
 
 export default async function AdminBudgetsPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN", "FINANCE"]);
   if (!user) return <NoAccess title={t("admin.manage_budgets")} who={t("admin.who_admin_finance")} />;
   const { edit } = await searchParams;
@@ -31,7 +33,7 @@ export default async function AdminBudgetsPage({ searchParams }: { searchParams:
       options: costCenters.filter((c) => !c.archivedAt).map((c) => ({ value: c.id, label: c.name })),
     },
     { name: "yearMonth", label: t("analytics.month"), kind: "month", required: true },
-    AMOUNT,
+    amountField(t("admin.amount")),
     { name: "currency", label: t("common.currency"), kind: "select", required: true, options: CURRENCY_OPTIONS },
   ];
 
@@ -44,7 +46,7 @@ export default async function AdminBudgetsPage({ searchParams }: { searchParams:
           title={t("admin.change_budget", { month: editing.yearMonth, costCenter: ccName.get(editing.costCenterId) ?? t("admin.this_cost_center") })}
           path={`/api/v1/budgets/${editing.id}`}
           method="PATCH"
-          fields={[{ ...AMOUNT, label: t("admin.amount_currency", { currency: editing.currency }) }]}
+          fields={[amountField(t("admin.amount_currency", { currency: editing.currency }))]}
           initial={{ budgetedMinor: toMajorUnitsInput(editing.budgetedMinor, editing.currency), currency: editing.currency }}
           submitLabel={t("admin.save_changes")}
           doneHref="/admin/budgets"
@@ -68,7 +70,7 @@ export default async function AdminBudgetsPage({ searchParams }: { searchParams:
               <th className="px-5 py-3">{t("admin.month")}</th>
               <th className="px-5 py-3">{t("admin.amount")}</th>
               <th className="px-5 py-3">{t("common.status")}</th>
-              <th className="px-5 py-3" />
+              <th className="px-5 py-3"><span className="sr-only">{t("admin.col_actions")}</span></th>
             </tr>
           </thead>
           <tbody>

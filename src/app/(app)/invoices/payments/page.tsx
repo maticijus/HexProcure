@@ -6,10 +6,12 @@ import { listExportableInvoices, listPaymentFileItems, listPaymentFiles } from "
 import { todayIso } from "@/lib/timezone";
 import { t } from "@/lib/i18n";
 import { PaymentExport } from "./PaymentExport";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 export default async function PaymentsPage() {
+  await resolveLocale();
   const user = await getCurrentUser();
   if (!user || (user.role !== "FINANCE" && user.role !== "ADMIN")) {
     return (

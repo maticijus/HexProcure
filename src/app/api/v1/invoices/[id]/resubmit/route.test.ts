@@ -84,4 +84,33 @@ describe("POST /invoices/:id/resubmit", () => {
       expect(row.status).toBe("REJECTED");
     }
   });
+
+  it("refuses 501 lines, takes 500, and says that a numeric number must be a string", async () => {
+    const { inv, body, fionaCookie } = await rejectedInvoice();
+    const lines = (count: number) => Array.from({ length: count }, () => body("NP-2").lines[0]);
+    const send = (patch: Record<string, unknown>) => POST(apiRequest(fionaCookie, "POST", { ...body("NP-2"), ...patch }), idParams(inv.id));
+    const over = await send({ lines: lines(501) });
+    expect(over.status).toBe(400);
+    expect((await over.json()).error.message).toBe("an invoice takes at most 500 lines");
+    const numeric = await send({ number: 5 });
+    expect((await numeric.json()).error.message).toBe("number must be a string");
+    expect((await send({ lines: lines(500) })).status).toBe(200);
+  });
+
+  it("does not report another unique violation as a taken number", async () => {
+    const { inv, body, fionaCookie } = await rejectedInvoice();
+    const other = await runWithToken(null, async () => {
+      const [row] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
+      return createInvoice({ ...body("NP-OTHER"), statedTaxMinor: 7 }, row.createdByUserId!);
+    });
+    await pool.query("CREATE UNIQUE INDEX t4_probe_uq ON invoices (stated_tax_minor)");
+    try {
+      const res = await POST(apiRequest(fionaCookie, "POST", { ...body("NP-2"), statedTaxMinor: other.statedTaxMinor }), idParams(inv.id));
+      expect((await res.json()).error.code).toBe("INTERNAL");
+    } finally {
+      await pool.query("DROP INDEX t4_probe_uq");
+    }
+    const taken = await POST(apiRequest(fionaCookie, "POST", body("NP-OTHER")), idParams(inv.id));
+    expect((await taken.json()).error.message).toBe("Another open document of this supplier has this number");
+  });
 });

@@ -195,13 +195,17 @@ async function loadDecidableApproval(tx: Tx, approvalId: string, actorUserId: st
   const [approval] = await tx.select().from(approvals).where(eq(approvals.id, approvalId));
   if (!approval) throw new DomainError("NOT_FOUND", "Approval not found");
 
+  const wrongRole = () => new DomainError("FORBIDDEN", `Requires ${approval.approverRole} role`);
+  // The role does not depend on the requisition, so a wrong role is refused before its row lock.
+  const byRole = requisitionDecision({ requesterId: "", approverRole: approval.approverRole }, { id: actor.id, role: actor.role }, decision);
+  if (!byRole.ok && byRole.reason === "WRONG_ROLE") throw wrongRole();
+
   const [req] = await tx.select().from(requisitions).where(eq(requisitions.id, approval.requisitionId)).for("update");
   const verdict = requisitionDecision(
     { requesterId: req?.requesterId ?? "", approverRole: approval.approverRole },
     { id: actor.id, role: actor.role },
     decision,
   );
-  if (!verdict.ok && verdict.reason === "WRONG_ROLE") throw new DomainError("FORBIDDEN", `Requires ${approval.approverRole} role`);
   const [fresh] = await tx.select().from(approvals).where(eq(approvals.id, approvalId));
   if (fresh.supersededAt) {
     throw new DomainError("INVALID_STATE", "This approval belongs to an earlier round");

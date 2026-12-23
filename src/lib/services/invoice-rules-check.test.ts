@@ -104,12 +104,13 @@ describe("the rule check in the flow", () => {
 
   it("a BLOCK rule stops the approval of an invoice with an order", async () => {
     const a = await admin();
-    const { s, invoice } = await orderInvoice();
+    const { invoice } = await orderInvoice();
+    const second = await financeTwo();
     await applyRuleTemplate("uk", { replace: false }, a.id);
     await setLevel(a.id, "uk.due_date", "BLOCK");
-    expect(await code(approveInvoice(invoice.id, s.finance.id))).toBe("INVALID_STATE:true");
+    expect(await code(approveInvoice(invoice.id, second.id))).toBe("INVALID_STATE:true");
     expect((await db.select().from(invoices).where(eq(invoices.id, invoice.id)))[0].status).toBe("MATCHED");
-    await expect(approveInvoice(invoice.id, s.finance.id)).rejects.toMatchObject({ details: { rule: "INVOICE_RULE_BLOCK", ruleKeys: ["uk.due_date"] } });
+    await expect(approveInvoice(invoice.id, second.id)).rejects.toMatchObject({ details: { rule: "INVOICE_RULE_BLOCK", ruleKeys: ["uk.due_date"] } });
   });
 
   it("the approval goes through after the due date is filled", async () => {

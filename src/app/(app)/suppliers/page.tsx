@@ -4,8 +4,10 @@ import { db } from "@/lib/db";
 import { ActivePill, BTN_SECONDARY, TABLE_HEAD, PageHeader } from "@/components/ui";
 import { getCurrentUser } from "@/lib/session";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export default async function SuppliersPage() {
+  await resolveLocale();
   const user = await getCurrentUser();
   const canManage = user?.role === "ADMIN" || user?.role === "FINANCE";
   const rows = (await db.execute(sql`SELECT id, name, email, archived_at FROM suppliers ORDER BY name`)).rows as {

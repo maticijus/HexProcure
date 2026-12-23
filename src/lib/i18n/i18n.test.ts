@@ -84,14 +84,6 @@ describe("registered locales", () => {
 });
 
 describe("pirate locale", () => {
-  it("translates every English key", () => {
-    const pack = locales.pirate;
-    expect(pack, "pirate is registered").toBeDefined();
-    expect(pack.lang).toBe("en-x-pirate");
-    const missing = Object.keys(en).filter((key) => !(key in pack.messages));
-    expect(missing).toEqual([]);
-  });
-
   it("shows bracketed English only in page H1 keys", () => {
     const h1 = new Set([
       "dashboard.welcome", "purchaseOrders.purchase_orders_2", "approvals.approval_inbox", "analytics.analytics",
@@ -106,10 +98,22 @@ describe("pirate locale", () => {
       .map(([k]) => k);
     expect(bracketed).toEqual([]);
   });
+});
 
-  it("uses no em dash and no curly apostrophe", () => {
-    const bad = Object.entries(locales.pirate?.messages ?? {}).filter(([, v]) => /[\u2014\u2019]/.test(v ?? ""));
-    expect(bad).toEqual([]);
+describe("every registered locale", () => {
+  it("is complete: the same keys, the same placeholders, no em dash and no curly apostrophe", () => {
+    expect(Object.keys(locales)).toContain("pirate");
+    for (const [name, pack] of Object.entries(locales)) {
+      expect(Object.keys(pack.messages).sort(), name).toEqual(Object.keys(en).sort());
+      expect(packProblems(pack.messages), name).toEqual([]);
+      const bad = Object.entries(pack.messages).filter(([, v]) => /[\u2014\u2019]/.test(v ?? ""));
+      expect(bad, name).toEqual([]);
+    }
+  });
+
+  it("has a lang and keeps the pirate tag", () => {
+    expect(locales.pirate.lang).toBe("en-x-pirate");
+    for (const pack of Object.values(locales)) expect(pack.lang).not.toBe("");
   });
 });
 

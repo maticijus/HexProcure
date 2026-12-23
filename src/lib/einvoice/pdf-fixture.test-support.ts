@@ -337,6 +337,30 @@ export function pdfWithUpdate(first: AttachSpec, replacement: Uint8Array): Uint8
   return b.toBytes();
 }
 
+/**
+ * Adds streams whose byte ranges overlap, for the tests that every byte given to the inflater is charged.
+ * The shared bytes are blanks. `dict` gets the offsets of all streams.
+ */
+export function addOverlappingStreams(
+  b: PdfBuilder,
+  streams: Array<{ num: number; dict: (offsets: string[]) => string; data: Uint8Array }>,
+  shared: number,
+): void {
+  const pad = (n: number) => String(n).padStart(8, "0");
+  const blank = streams.map(() => pad(0));
+  const open = (s: (typeof streams)[number], offsets: string[], length: number) =>
+    concat(latin1(`${s.num} 0 obj\n<< ${s.dict(offsets)} /Length ${pad(length)} >>\nstream\n`), s.data);
+  const sizes = streams.map((s) => open(s, blank, 0).length);
+  const end = b.position + sizes.reduce((sum, n) => sum + n, 0) + shared;
+  let at = b.position;
+  const starts = sizes.map((size) => (at += size) - size);
+  streams.forEach((s, k) => {
+    b.offsets.set(s.num, starts[k]);
+    b.raw(open(s, starts.map(pad), end - starts[k] - sizes[k] + s.data.length));
+  });
+  b.raw(new Uint8Array(shared).fill(0x20)).raw("\nendstream\nendobj\n");
+}
+
 const readFixture = (name: string): Uint8Array => new Uint8Array(readFileSync(join(FIXTURE_DIR, name)));
 export const xmlFixture = readFixture;
 export const PNG_BYTES = Uint8Array.of(
@@ -483,6 +507,45 @@ export const PDF_FIXTURES: Record<string, () => Uint8Array> = {
       },
     ]),
   "attacks/no-attachment.pdf": () => pdfWithAttachments([]),
+  // 64 object streams whose headers each declare and hold 50,000 pairs; a tree of 64 kids loads every one
+  "attacks/object-stream-pairs.pdf": () => {
+    const b = new PdfBuilder();
+    b.obj(1, catalogOf([{ name: "factur-x.xml", data: new Uint8Array(0) }], { af: false }))
+      .obj(2, PAGES)
+      .obj(3, PAGE)
+      .obj(4, `<< /Kids [${Array.from({ length: 64 }, (_, k) => `${100 + k} 0 R`).join(" ")}] >>`);
+    const entries = new Array<XrefEntry>(601).fill(FREE);
+    for (let k = 0; k < 64; k++) {
+      const head = `${100 + k} 0 0 0 `;
+      const header = head + "0 0 ".repeat(49_998);
+      // a fixed Huffman block: the head as literals, then copies from 4 bytes back, so no zlib version changes a byte
+      const w = new BitWriter();
+      const literals = (text: string) => latin1(text).forEach((c) => w.code(0x30 + c, 8));
+      w.bits(1, 1);
+      w.bits(1, 2);
+      literals(head);
+      for (let left = header.length - head.length; left > 0; ) {
+        const len = left >= 261 || left <= 258 ? Math.min(258, left) : left - 3;
+        let i = LENGTH_BASE.length - 1;
+        while (LENGTH_BASE[i] > len) i--;
+        if (i < 23) w.code(i + 1, 7);
+        else w.code(0xc0 + i - 23, 8);
+        w.bits(len - LENGTH_BASE[i], LENGTH_EXTRA[i]);
+        w.code(3, 5);
+        left -= len;
+      }
+      literals("<< >>");
+      w.code(0, 7);
+      const data = concat(Uint8Array.of(0x78, 0x01), w.finish(), be(adler32(latin1(`${header}<< >>`)), 4));
+      b.obj(500 + k, stream(`/Type /ObjStm /N 50000 /First ${header.length} /Filter /FlateDecode`, data));
+      entries[500 + k] = { type: 1, f2: b.offsets.get(500 + k)!, f3: 0 };
+      entries[100 + k] = { type: 2, f2: 500 + k, f3: 0 };
+    }
+    for (const n of [1, 2, 3, 4]) entries[n] = { type: 1, f2: b.offsets.get(n)!, f3: 0 };
+    entries[600] = { type: 1, f2: b.position, f3: 0 };
+    b.xrefStream(600, entries, "/Root 1 0 R");
+    return b.toBytes();
+  },
   "attacks/truncated.pdf": () => {
     const whole = pdfWithAttachments([{ name: "factur-x.xml", data: xmlFixture("cii-invoice.xml") }]);
     return whole.subarray(0, Math.floor(whole.length * 0.7));

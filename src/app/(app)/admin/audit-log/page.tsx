@@ -7,6 +7,7 @@ import { auditEvents, users } from "@/lib/db/schema";
 import { enumLabel, t } from "@/lib/i18n";
 import { listAuditLog, parseAuditLogQuery } from "@/lib/services/audit-log";
 import { DomainError } from "@/lib/services/p2p/shared";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,7 @@ function toSearchParams(params: Params) {
 }
 
 export default async function AdminAuditLogPage({ searchParams }: { searchParams: Promise<Params> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN"]);
   if (!user) return <NoAccess title={t("audit_log.title")} who={t("admin.who_admin")} />;
 

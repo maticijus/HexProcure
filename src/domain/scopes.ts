@@ -75,6 +75,7 @@ export const ROUTE_SCOPES: readonly RouteEntry[] = [
   R("GET", "/attachments/:id", null),
   R("DELETE", "/attachments/:id", null),
   R("POST", "/auth/login", null),
+  R("POST", "/locale", null),
   R("POST", "/auth/logout", null),
   R("POST", "/auth/register", null),
   R("POST", "/auth/password-reset", null),

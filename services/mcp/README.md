@@ -1,8 +1,9 @@
 # hexprocure-mcp
 
 [MCP](https://modelcontextprotocol.io) server (stdio) for
-[HexProcure](https://hexenkraft.cz/hexprocure.html), the open-source,
-self-hosted procure-to-pay app. It lets an agent such as Claude Desktop,
+[HexProcure](https://hexenkraft.cz/hexprocure.html), the open-core,
+self-hosted procure-to-pay app (the core is Apache-2.0, `ee/` is under the
+HexProcure Commercial Licence, and nothing is gated yet). It lets an agent such as Claude Desktop,
 Claude Code or Cursor read procurement state and place orders through the
 HexProcure REST API.
 
@@ -47,6 +48,8 @@ Amounts come back as minor units plus a formatted string in the row currency. Ev
 | `HEXPROCURE_ALLOW_INSECURE` | Set to `1` to allow a plain `http://` URL for a host other than localhost or 127.0.0.1 (trusted network only). Without it the token is only sent over https. Redirects are never followed |
 
 ## Mint a token
+
+The owner of an agent token is the requester of what the agent raises and cannot approve it.
 
 **Mint a token for an ordering agent** (ADMIN session, `POST /api/v1/auth/tokens`):
 

@@ -41,7 +41,7 @@ test("fiona approves an invoice, credits part of it and reads the open amount", 
   await page.context().clearCookies();
   await login(page, "admin@hexprocure.dev");
   await page.goto(noteUrl);
-  await page.getByRole("button", { name: "Approve invoice" }).click();
+  await page.getByRole("button", { name: "Approve credit note" }).click();
   await expect(page.getByTestId("status")).toHaveText("APPROVED");
   await page.context().clearCookies();
   await login(page, "fiona@hexprocure.dev");

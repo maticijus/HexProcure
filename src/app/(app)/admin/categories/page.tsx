@@ -11,6 +11,7 @@ import { users } from "@/lib/db/schema";
 import { listAllCategorySuppliers, listCategories, type Category } from "@/lib/services/master-data/categories";
 import { listSuppliers } from "@/lib/services/master-data/suppliers";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ function fieldsFor(parents: Category[], owners: { id: string; name: string }[], 
 }
 
 export default async function AdminCategoriesPage({ searchParams }: { searchParams: Promise<Params> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN"]);
   if (!user) return <NoAccess title={t("categories.manage")} who={t("admin.who_admin")} />;
   const { edit, suppliers: supplierFor } = await searchParams;
@@ -112,7 +114,7 @@ export default async function AdminCategoriesPage({ searchParams }: { searchPara
               <th className="px-5 py-3">{t("categories.owner")}</th>
               <th className="px-5 py-3">{t("categories.suppliers")}</th>
               <th className="px-5 py-3">{t("common.status")}</th>
-              <th className="px-5 py-3" />
+              <th className="px-5 py-3"><span className="sr-only">{t("admin.col_actions")}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -127,9 +129,9 @@ export default async function AdminCategoriesPage({ searchParams }: { searchPara
                   {links.filter((l) => l.categoryId === c.id).map((l) => (l.preferred ? `${l.name} (${t("categories.preferred_marker")})` : l.name)).join(", ")}
                 </td>
                 <td className="px-5 py-3"><ActivePill archived={!!c.archivedAt} /></td>
-                <td className="px-5 py-3 text-right space-x-4">
-                  {!c.archivedAt && <a href={`/admin/categories?edit=${c.id}`} className="text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("admin.edit")}</a>}
-                  {!c.archivedAt && <a href={`/admin/categories?suppliers=${c.id}`} className="text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("categories.suppliers")}</a>}
+                <td className="px-5 py-3 text-right space-x-4 whitespace-nowrap">
+                  {!c.archivedAt && <a href={`/admin/categories?edit=${c.id}`} className="inline-block py-1 text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("admin.edit")}</a>}
+                  {!c.archivedAt && <a href={`/admin/categories?suppliers=${c.id}`} className="inline-block py-1 text-[13px] font-semibold text-[var(--brand)] hover:underline">{t("categories.suppliers")}</a>}
                   {!c.archivedAt && <ArchiveButton path={`/api/v1/categories/${c.id}/archive`} />}
                 </td>
               </tr>

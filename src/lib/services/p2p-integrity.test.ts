@@ -171,9 +171,10 @@ describe("B1 requisition can be ordered once", () => {
 describe("B2 invoice approval is idempotent under concurrency", () => {
   it("two concurrent approvals emit exactly one INVOICE_APPROVED event", async () => {
     const { invoice } = await matchedGoodsInvoice();
+    const [first, second] = [await financeTwo(), await financeTwo()];
     const results = await Promise.allSettled([
-      approveInvoice(invoice.id, (await financeTwo()).id),
-      approveInvoice(invoice.id, (await financeTwo()).id),
+      approveInvoice(invoice.id, first.id),
+      approveInvoice(invoice.id, second.id),
     ]);
 
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);

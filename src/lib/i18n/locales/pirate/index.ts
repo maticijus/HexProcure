@@ -13,6 +13,7 @@ import { dashboard } from "./dashboard";
 import { enums } from "./enums";
 import { invoices } from "./invoices";
 import { invoiceRules } from "./invoice-rules";
+import { localeSwitch } from "./locale";
 import { login } from "./login";
 import { nav } from "./nav";
 import { poDocument } from "./po-document";
@@ -47,4 +48,5 @@ export const pirate = definePack("en-x-pirate", {
   ...requisitions,
   ...sourcing,
   ...suppliers,
-});
+  ...localeSwitch,
+}, "Pirate English");

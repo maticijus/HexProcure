@@ -1,3 +1,4 @@
+import { isDemo } from "@/lib/demo/mode";
 import { createCsvConnector } from "./csv";
 import { clearConnectors, registerConnector } from "./dispatch";
 import { createEmailConnector } from "./email";
@@ -8,6 +9,7 @@ import { createWebhookConnector } from "./webhook";
  *  the route and the scheduler can both call it on every run. */
 export function registerConfiguredConnectors(): void {
   clearConnectors();
+  if (isDemo()) return registerConnector(createEmailConnector()); // log only: no transport in the demo
   const csvDir = process.env.INTEGRATION_CSV_DIR;
   if (csvDir) registerConnector(createCsvConnector({ dir: csvDir }));
   registerConnector(createEmailConnector());

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createInvoice } from "@/lib/services/p2p";
+import { retryDeadlock } from "@/lib/db/retry";
 import { withIdempotency } from "@/lib/api/idempotency";
 import { errorToResponse, getActor, readJson } from "@/lib/api/helpers";
 import { db } from "@/lib/db";
@@ -38,6 +39,9 @@ export async function POST(request: Request) {
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         return NextResponse.json({ error: { code: "VALIDATION", message: "the body must be a JSON object" } }, { status: 400 });
       }
+      if (body.number != null && typeof body.number !== "string") {
+        return NextResponse.json({ error: { code: "VALIDATION", message: "number must be a string" } }, { status: 400 });
+      }
       if (!body.supplierId || typeof body.number !== "string" || !body.number.trim()) {
         return NextResponse.json(
           { error: { code: "VALIDATION", message: "supplierId and number are required" } },
@@ -50,7 +54,8 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-      const invoice = await createInvoice(
+      const invoice = await retryDeadlock(
+        createInvoice,
         {
           kind: body.kind,
           creditedInvoiceId: body.creditedInvoiceId,

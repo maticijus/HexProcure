@@ -19,7 +19,8 @@ import { getInvoice } from "@/lib/services/reads";
 import { ruleFieldsByKey } from "@/lib/services/einvoice-check-read";
 import { DomainError } from "@/lib/services/p2p";
 import { todayIso } from "@/lib/timezone";
-import { enumLabel, t } from "@/lib/i18n";
+import { currentLocaleName, enumLabel, t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,7 @@ async function load(id: string) {
 }
 
 export default async function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await resolveLocale();
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user || !isUuid(id)) notFound();
@@ -193,6 +195,9 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           </table>
         </Card>
       )}
+      {invoice.einvoiceCheck && currentLocaleName() !== "en" && (
+        <p data-testid="rule-texts-english" className="mb-2 text-xs text-gray-500">{t("invoices.rule_texts_english")}</p>
+      )}
       <InvoiceRuleCheck ruleCheck={invoice.ruleCheck} einvoiceCheck={invoice.einvoiceCheck} ruleFields={ruleFields} />
       {exceptions.length > 0 && (
         <Card title={t("invoices.match_exceptions")}>
@@ -215,7 +220,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         </Card>
       )}
       <CreditNoteVoid invoiceId={id} facts={{ kind: invoice.kind as "INVOICE" | "CREDIT_NOTE", status: invoice.status as InvoiceStatusValue, approvedById: invoice.approvedBy?.id ?? null }} viewer={{ id: user.id, role: user.role }} />
-      <InvoiceActions invoiceId={id} actions={actions} />
+      <InvoiceActions invoiceId={id} actions={actions} creditNote={creditNote} />
     </div>
   );
 }

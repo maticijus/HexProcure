@@ -365,3 +365,17 @@ describe("resubmit lines keep the tax category of the stored line", () => {
     expect(toNoOrderPayload(lines.map((l) => ({ ...l, costCenterId: "c1" })), "EUR")?.map((l) => l.taxCategory ?? null)).toEqual(["AE", null]);
   });
 });
+
+describe("resubmit of two order lines with one description", () => {
+  const line = (poLineId: string, quantity: number, unitPriceMinor: number) => ({
+    poLineId, description: "Gasket", costCenterId: null, quantity, unitPriceMinor, lineTotalMinor: quantity * unitPriceMinor, taxRateBps: null, taxCategory: null,
+  });
+
+  it("fills each order line with its own stored values, whatever the stored order", async () => {
+    const { resubmitOrderLines } = await import("./invoice-draft");
+    const orderLines = [{ ...goods, id: "g1", description: "Gasket" }, { ...goods, id: "g2", description: "Gasket" }];
+    const initial = resubmitOrderLines([line("g2", 3, 5000), line("g1", 2, 10000)], orderLines);
+    const applied = applyImportedLines(prefillLines(orderLines, "EUR"), initial, "EUR").lines;
+    expect(applied.map((l) => [l.poLineId, l.quantity, l.unitPrice])).toEqual([["g1", "2", "100.00"], ["g2", "3", "50.00"]]);
+  });
+});

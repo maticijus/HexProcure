@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/lib/session";
 import { QboStatusCard } from "@/components/QboStatusCard";
 import { ContractsAttentionCard } from "@/components/ContractsAttentionCard";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ const initials = (name: string) =>
 const TD = "px-4 first:pl-5 last:pr-5 text-[13px] whitespace-nowrap";
 
 export default async function DashboardPage() {
+  await resolveLocale();
   const user = await getCurrentUser();
   if (!user) return null;
 
@@ -73,7 +75,7 @@ export default async function DashboardPage() {
           {t("common.new_requisition")}
         </Link>
       </PageHeader>
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6" data-testid="dashboard">
 
       <div className="grid grid-cols-1 min-[960px]:grid-cols-2 min-[1180px]:grid-cols-4 gap-5 max-[960px]:gap-4">
         {cards.map((c, i) => (

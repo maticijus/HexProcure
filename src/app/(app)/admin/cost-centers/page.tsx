@@ -5,12 +5,15 @@ import { NoAccess, userWithRole } from "@/components/admin/AdminFrame";
 import { ActivePill, Card, TABLE_HEAD, PageHeader } from "@/components/ui";
 import { listCostCenters } from "@/lib/services/master-data/cost-centers";
 import { t } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
-const FIELDS: FieldSpec[] = [{ name: "name", label: t("common.name"), kind: "text", required: true }];
+// A function, not a constant: a constant is filled when the module loads, before any request has a locale.
+const formFields = (): FieldSpec[] => [{ name: "name", label: t("common.name"), kind: "text", required: true }];
 
 export default async function AdminCostCentersPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  await resolveLocale();
   const user = await userWithRole(["ADMIN"]);
   if (!user) return <NoAccess title={t("admin.manage_cost_centers")} who={t("admin.who_admin")} />;
   const { edit } = await searchParams;
@@ -26,13 +29,13 @@ export default async function AdminCostCentersPage({ searchParams }: { searchPar
           title={t("admin.rename_name", { name: editing.name })}
           path={`/api/v1/cost-centers/${editing.id}`}
           method="PATCH"
-          fields={FIELDS}
+          fields={formFields()}
           initial={{ name: editing.name }}
           submitLabel={t("admin.save_changes")}
           doneHref="/admin/cost-centers"
         />
       ) : (
-        <MasterDataForm title={t("admin.add_a_cost_center")} path="/api/v1/cost-centers" method="POST" fields={FIELDS} submitLabel={t("admin.add_cost_center")} doneHref="/admin/cost-centers" />
+        <MasterDataForm title={t("admin.add_a_cost_center")} path="/api/v1/cost-centers" method="POST" fields={formFields()} submitLabel={t("admin.add_cost_center")} doneHref="/admin/cost-centers" />
       )}
       <CsvUpload path="/api/v1/cost-centers/import" header="name" />
       <Card title={t("admin.cost_centers")}>
@@ -41,7 +44,7 @@ export default async function AdminCostCentersPage({ searchParams }: { searchPar
             <tr className={TABLE_HEAD}>
               <th className="px-5 py-3">{t("common.name")}</th>
               <th className="px-5 py-3">{t("common.status")}</th>
-              <th className="px-5 py-3" />
+              <th className="px-5 py-3"><span className="sr-only">{t("admin.col_actions")}</span></th>
             </tr>
           </thead>
           <tbody>

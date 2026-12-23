@@ -7,10 +7,12 @@ import { contractFormOptions } from "@/lib/services/contract-options";
 import { getCurrentUser } from "@/lib/session";
 import { t } from "@/lib/i18n";
 import { PageHeader } from "@/components/ui";
+import { resolveLocale } from "@/lib/i18n/request";
 
 export const dynamic = "force-dynamic";
 
 export default async function EditContractPage({ params }: { params: Promise<{ id: string }> }) {
+  await resolveLocale();
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user || !isUuid(id) || (user.role !== "ADMIN" && user.role !== "FINANCE")) notFound();

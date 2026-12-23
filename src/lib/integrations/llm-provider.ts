@@ -1,3 +1,4 @@
+import { isDemo } from "@/lib/demo/mode";
 import Anthropic from "@anthropic-ai/sdk";
 import type { PoLineContext, RawExtractedLine } from "@/domain/invoice-lines";
 import { DomainError } from "@/lib/services/p2p";
@@ -19,7 +20,7 @@ export interface LlmProvider {
   extractInvoiceLines(input: LlmExtractInput): Promise<LlmExtractResult>;
 }
 
-export const DEFAULT_LLM_MODEL = "claude-opus-5-5";
+export const DEFAULT_LLM_MODEL = "claude-opus-5-6";
 
 const nullable = (type: string) => ({ anyOf: [{ type }, { type: "null" }] });
 
@@ -160,6 +161,10 @@ export class AnthropicLlmProvider implements LlmProvider {
         },
         { signal: AbortSignal.timeout(LLM_DEADLINE_MS) },
       );
+      // A refusal, a cut-off or a schema failure can still carry JSON that parses.
+      if (response.stop_reason !== "end_turn") {
+        throw new DomainError("LLM_UNAVAILABLE", `LLM answer discarded (stop reason ${response.stop_reason})`);
+      }
       const block = response.content.find((b) => b.type === "text");
       if (!block || block.type !== "text") {
         throw new DomainError("LLM_UNAVAILABLE", "LLM returned no text output");
@@ -206,6 +211,6 @@ export class NoopLlmProvider implements LlmProvider {
 
 export function getLlmProvider(env: Record<string, string | undefined> = process.env): LlmProvider {
   const apiKey = env.ANTHROPIC_API_KEY;
-  if (!apiKey) return new NoopLlmProvider();
+  if (!apiKey || isDemo(env)) return new NoopLlmProvider();
   return new AnthropicLlmProvider({ apiKey, model: env.INTEGRATION_LLM_MODEL || DEFAULT_LLM_MODEL });
 }

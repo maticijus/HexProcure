@@ -24,4 +24,7 @@ export const login: Messages = {
   "login.new_password_hint": "At least 8 characters.",
   "login.set_password": "Set secret word",
   "login.link_incomplete": "This link be incomplete or already used. Open the link from yer mail again, or ask fer a new one.",
+  "login.demo_title": "Demo crew logins",
+  "login.demo_password": "Secret word fer all four:",
+  "login.demo_shared": "All hands see what ye enter. Use no real data.",
 };

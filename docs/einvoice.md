@@ -22,7 +22,7 @@ Rule ids and levels follow the EN 16931 validation artefacts, release 1.3.17 (ht
 - **By batch:** core 60 rules, calculation 43, VAT 96, code lists 7.
 - **A finding holds** the rule id, the level, a count and up to 20 file line numbers. It never holds a value from the file. The sentence of a rule is English data written in this repository; it is not a catalog key, so a language pack does not change it.
 - **Not run (17 code list rules):** BR-CL-01, BR-CL-07, BR-CL-08, BR-CL-10, BR-CL-11, BR-CL-13, BR-CL-14, BR-CL-15, BR-CL-16, BR-CL-19, BR-CL-20, BR-CL-21, BR-CL-22, BR-CL-23, BR-CL-25, BR-CL-26 and BR-CO-09. The code list files of release 1.3.17 are not in this repository, and no list is fetched at run time.
-- **Code rules that run (7):** BR-CL-03, BR-CL-04, BR-CL-05, BR-CL-06, BR-CL-17, BR-CL-18 and BR-CL-24. Their lists are written in this repository: the currencies of the running Node (162 on Node 26) plus 21 ISO 4217 codes written here (BOV, CHE, CHW, CLF, COU, MXV, USN, UYI, UYW, VED, XAG, XAU, XBA, XBB, XBC, XBD, XPD, XPT, XTS, XUA, XXX), the ten tax category codes, three date codes per syntax and six media types. The date codes and media types follow release 1.2.3 of the artefacts (Apache License 2.0).
+- **Code rules that run (7):** BR-CL-03, BR-CL-04, BR-CL-05, BR-CL-06, BR-CL-17, BR-CL-18 and BR-CL-24. Their lists are written in this repository: 177 ISO 4217 currency codes (written on 2026-12-23, they do not change with the Node version), the ten tax category codes, three date codes per syntax and six media types. The date codes and media types follow release 1.2.3 of the artefacts (Apache License 2.0).
 
 ## How the rules are proven
 
@@ -67,9 +67,11 @@ The rules number of a count line is the rules with an official case for core, an
 | One PDF, parsed | 16 MiB of bytes scanned, 100,000 parsed values, 64 KiB per token, 5,000 cross-reference subsections, a chain of 16 references, a name tree of depth 8 with 256 nodes |
 | Line numbers per finding | 20 |
 
+Compressed bytes given to the decoder and entries of a name array count against the 16 MiB scanned, and the header pairs of an object stream count against the parsed values.
+
 A PDF over a limit of the rows "One PDF, decoded" and "One PDF, parsed", or with an XML inside over 5 MiB, answers `PDF_LIMIT`.
 
-- **A reverse proxy is the place to refuse early.** Every POST route reads the whole declared body before it answers, also for a 403. A limit in front of the app refuses a large body before it reaches the server.
+- **A reverse proxy is the place to refuse early.** Every POST route reads the whole declared body before it answers, also for a 403. A limit in front of the app refuses a large body before it reaches the server. Behind a proxy with the limit of the body cap, a larger body gets the 413 of the proxy, not the JSON answer of the app.
 - A PDF over its cap answers 413 with the PDF sentence: "The PDF is larger than 10 MiB." An XML over its cap answers 413 "The file is larger than 5 MiB."
 - A request with no `Content-Length` header, or one that is not a number, answers 411.
 
@@ -112,7 +114,7 @@ A refused file answers 400 `VALIDATION` with one of these sentences. `details.ru
 
 ## Stored result
 
-When a file is attached to an invoice, the server reads the uploaded bytes (never a form field) and stores one summary on the attachment row: the artefact release, the syntax, the container, the number of rules run, the failed rules with level, count and line numbers, and the two structure counts. No text of the file is stored. `GET /api/v1/invoices/:id` returns the summary of the newest invoice attachment that has one as `einvoiceCheck`, with the sentences joined by rule id and a `source` that names the file, its uploader and the upload time. The invoice page shows the same card and says the file check does not block approval.
+When a file is attached to an invoice, the server reads the uploaded bytes (never a form field) and stores one summary on the attachment row: the artefact release, the syntax, the container, the number of rules run, the failed rules with level, count and line numbers, and the two structure counts. No text of the file is stored. `GET /api/v1/invoices/:id` returns the summary of the newest invoice attachment that has one as `einvoiceCheck`, with the sentences joined by rule id and a `source` that names the file, its uploader (null in an answer to an API token) and the upload time. The invoice page shows the same card and says the file check does not block approval.
 
 ## Licence of the files and rules
 

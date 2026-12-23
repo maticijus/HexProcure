@@ -1,5 +1,5 @@
 import type { En16931Result } from "@/domain/en16931/result";
-import { t } from "@/lib/i18n";
+import { currentLocaleName, t } from "@/lib/i18n";
 
 /** The rule check of the file. Every value is text: React escapes it, nothing here is markup. */
 export function EInvoiceValidation({ validation }: { validation: En16931Result }) {
@@ -14,6 +14,9 @@ export function EInvoiceValidation({ validation }: { validation: En16931Result }
           failed: validation.failed.length,
         })}
       </p>
+      {validation.failed.length > 0 && currentLocaleName() !== "en" && (
+        <p data-testid="rule-texts-english" className="text-xs text-gray-500">{t("invoices.rule_texts_english")}</p>
+      )}
       {validation.failed.length > 0 && (
         <ul className="space-y-1">
           {validation.failed.map((rule) => (

@@ -1,0 +1,90 @@
+# The demo stack, apart from the normal one: own project name, database and volumes, no .env,
+# no OCR, no first ADMIN. Start and reset it with `sh scripts/demo-reset.sh` (docs/deployment.md, "Demo instance").
+name: hexprocure-demo
+
+x-database: &database
+  DATABASE_URL: postgres://hexprocure:hexprocure@db:5432/hexprocure_demo
+
+# The host may run a normal install beside this public stack, so one visitor must not use it up.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    logging: *logging
+    environment:
+      POSTGRES_USER: hexprocure
+      POSTGRES_PASSWORD: hexprocure
+      POSTGRES_DB: hexprocure_demo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U hexprocure -d hexprocure_demo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build: .
+    command: ["node", "scripts/migrate.mjs"]
+    environment: *database
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    build: .
+    restart: unless-stopped
+    mem_limit: 1024m
+    cpus: 1.0
+    logging: *logging
+    ports:
+      - "127.0.0.1:${HEXPROCURE_DEMO_PORT:-3100}:3000"
+    env_file:
+      - path: .env.demo # AUTH_SECRET, written by scripts/demo-reset.sh
+        required: false
+    environment:
+      <<: *database
+      HEXPROCURE_DEMO: "1"
+      HEXPROCURE_FIRST_ADMIN_EMAIL: ""
+      HEXPROCURE_FIRST_ADMIN_PASSWORD: ""
+    volumes:
+      - uploads:/app/.data/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # One shot, run by scripts/demo-reset.sh. The builder stage has tsx and src/, the app image has neither.
+  seed:
+    build:
+      context: .
+      target: builder
+    profiles: ["seed"]
+    env_file:
+      - path: .env.demo
+        required: false
+    environment:
+      <<: *database
+      HEXPROCURE_DEMO: "1"
+      HEXPROCURE_DEMO_SEED: "1"
+      HEXPROCURE_DEMO_PASSWORD: "" # the public one that the login page shows
+      DATA_DIR: /app/.data/uploads
+    volumes:
+      - uploads:/app/.data/uploads
+    # The seed prints an agent token: discard its output. The files are written as root, the app is another user.
+    command: ["sh", "-c", 'find "$$DATA_DIR" -mindepth 1 -delete && npx tsx scripts/seed-demo.ts >/dev/null && chmod -R a+rwX "$$DATA_DIR"']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  uploads:
