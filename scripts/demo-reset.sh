@@ -13,10 +13,10 @@ CDPATH='' cd -- "$(dirname -- "$0")/.."
 # The project and the files are fixed here: COMPOSE_PROJECT_NAME and COMPOSE_FILE cannot move them.
 demo() { docker compose -p hexprocure-demo -f compose.demo.yaml --env-file .env.demo "$@"; }
 
-if [ ! -s .env.demo ]; then
+if ! grep -qs "^AUTH_SECRET=." .env.demo; then
   secret=$(od -An -tx1 -N 32 /dev/urandom | tr -d ' \n')
   [ ${#secret} -eq 64 ] || die "could not generate a secret"
-  echo "AUTH_SECRET=$secret" > .env.demo
+  echo "AUTH_SECRET=$secret" >> .env.demo
 fi
 
 # The seed truncates every table, so check what it is about to hit.
