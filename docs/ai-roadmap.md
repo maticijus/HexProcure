@@ -152,7 +152,7 @@ What a small procurement team still lacks, checked against the code on the Decem
 
 ## Provider and model
 
-Default provider is the Claude API through `@anthropic-ai/sdk`, model `claude-opus-5-6` (configurable). Structured outputs via `output_config.format` guarantee schema-valid JSON. No thinking parameter is set in code. Effort is `low` for extraction (shipped) and planned as `low` for classification and `medium` for triage text. Prompt caching (`cache_control`) is set on the system prompt only. The key is `ANTHROPIC_API_KEY`, the model override is `INTEGRATION_LLM_MODEL`, and every call is logged to the `llm_usage` table. A self-hosted provider (OpenAI-compatible endpoint such as Ollama or vLLM) is a second implementation of the same interface for operators who must keep documents in-house; it is not in lane 1.
+Default provider is the Claude API through `@anthropic-ai/sdk`, model `claude-opus-5-6` (configurable). Structured outputs via `output_config.format` request JSON that follows the schema; a refusal, a cut-off answer or a schema failure can break that, so the provider accepts only an answer with stop reason `end_turn`. No thinking parameter is set in code. Effort is `low` for extraction (shipped) and planned as `low` for classification and `medium` for triage text. Prompt caching (`cache_control`) is set on the system prompt only. The key is `ANTHROPIC_API_KEY`, the model override is `INTEGRATION_LLM_MODEL`, and every call is logged to the `llm_usage` table. A self-hosted provider (OpenAI-compatible endpoint such as Ollama or vLLM) is a second implementation of the same interface for operators who must keep documents in-house; it is not in lane 1.
 
 ## Open decisions for the founder
 

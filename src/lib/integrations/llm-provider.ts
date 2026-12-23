@@ -160,6 +160,10 @@ export class AnthropicLlmProvider implements LlmProvider {
         },
         { signal: AbortSignal.timeout(LLM_DEADLINE_MS) },
       );
+      // A refusal, a cut-off or a schema failure can still carry JSON that parses.
+      if (response.stop_reason !== "end_turn") {
+        throw new DomainError("LLM_UNAVAILABLE", `LLM answer discarded (stop reason ${response.stop_reason})`);
+      }
       const block = response.content.find((b) => b.type === "text");
       if (!block || block.type !== "text") {
         throw new DomainError("LLM_UNAVAILABLE", "LLM returned no text output");
