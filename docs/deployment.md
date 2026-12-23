@@ -396,7 +396,9 @@ systemctl start hexprocure
 
 **Rollback:** `git checkout <previous-tag-or-sha>`, rebuild, restart.
 Migrations are forward-only: restore the DB dump taken before the update if a
-migration must be undone.
+migration must be undone. Stop the app during a restore, and leave the two
+`HEXPROCURE_FIRST_ADMIN_` variables unset: on a database without users the app would
+create an ADMIN that collides with the users of the dump.
 
 ## 9. Alternative: Docker Compose
 
@@ -410,7 +412,9 @@ You still need §4 (role model), §6 (reverse proxy, point it at
 - Docker Engine and Compose v2, in a version that has
   `docker compose up --wait` (the script checks this)
 - Port 3000 free for the app. For another host port set `APP_PORT` in `.env`,
-  or in the shell for the install: the script then writes it to `.env`
+  or in the shell for the install: the script then writes it to `.env`. Behind a
+  reverse proxy on the same host use `APP_PORT=127.0.0.1:3000`: the port then
+  answers on this host only
 
 ### 9.2 Install
 
@@ -433,6 +437,11 @@ account is `admin@example.com`, which gets no mail. The script:
 - prints the URL, the email and the generated password. It prints the password
   once; it also stays in `.env`.
 
+To choose the first password yourself, write `HEXPROCURE_FIRST_ADMIN_PASSWORD` to
+`.env` before the install; unlike the email, the script does not read it from the
+shell. It must not hold a space, `$`, `#`, a quote or a backslash, because Compose
+can change such a value.
+
 It stops with one `install:` line and changes nothing when it cannot read `.env`
 for certain, for example with two `AUTH_SECRET` lines or `export AUTH_SECRET=`.
 
@@ -443,7 +452,7 @@ this rebuilds the app and applies new migrations while the old app still runs,
 so update with the command in §9.4 instead.
 
 **A database that already has users.** No account is created, and the script
-removes the first ADMIN lines it wrote.
+writes no first ADMIN lines.
 
 **The first ADMIN step.** The app creates the ADMIN at startup, only while the
 `users` table is empty; deactivated users count. The step runs beside startup and
@@ -538,13 +547,16 @@ the repository, copy the old `.env` and `backup.sql` into it, then start only th
 database, load the dump into the empty database and start the app:
 
 ```bash
-docker compose up -d --wait db
-docker compose exec -T db psql -U hexprocure -d hexprocure -v ON_ERROR_STOP=1 --single-transaction -q < backup.sql
+docker compose up -d --wait db &&
+docker compose exec -T db psql -U hexprocure -d hexprocure -v ON_ERROR_STOP=1 --single-transaction -q < backup.sql &&
 docker compose up -d --build --wait
 ```
 
-If `psql` reports an error, nothing was loaded: the database was not empty. With
-users in the database the app creates no first ADMIN.
+If `psql` reports an error, nothing was loaded and the app is not started; the usual
+cause is a database that was not empty. The app must stay stopped during a restore.
+With users in the database it creates no first ADMIN. These steps restore the
+database only: copy the attachments in the `uploads` volume separately, otherwise
+they are missing.
 
 ## 10. Security checklist before go-live
 
