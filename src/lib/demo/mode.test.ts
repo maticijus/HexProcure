@@ -11,7 +11,11 @@ import { getLlmProvider, NoopLlmProvider } from "@/lib/integrations/llm-provider
 import { registerConfiguredConnectors } from "@/lib/integrations/registry";
 import { defaultMailTransport } from "@/lib/services/po-document";
 import { readS3Config } from "@/lib/storage/create-file-store";
-import { isDemo, isDemoImport, isDemoRefused } from "./mode";
+import { MAX_IMPORT_BYTES } from "@/lib/services/master-data/csv-import";
+import { createOAuthState } from "@/lib/integrations/oauth-state";
+import { getAuthSecret } from "@/lib/auth-secret";
+import nextConfig from "../../../next.config";
+import { DEMO_FILE_BODY_BYTES, isDemo, isDemoImport, isDemoRefused } from "./mode";
 
 vi.mock("@/lib/api/helpers", async (original) => ({
   ...(await original<typeof import("@/lib/api/helpers")>()),
@@ -47,6 +51,19 @@ describe("isDemoRefused", () => {
   it("knows the e-invoice import in any spelling", () => {
     expect(isDemoImport("POST", "/api/v1/Invoices/%69mport/")).toBe(true);
     expect(isDemoImport("POST", "/api/v1/invoices")).toBe(false);
+  });
+});
+
+describe("demo body caps", () => {
+  // mode.ts reaches the browser, so it holds the numbers itself instead of importing the services
+  it("equal the caps the import routes have", () => {
+    const eInvoice = nextConfig.experimental?.proxyClientMaxBodySize; // equal to MAX_BODY_BYTES of the route, see next.config.ts
+    expect(DEMO_FILE_BODY_BYTES).toEqual({
+      "/api/v1/invoices/import": eInvoice,
+      "/api/v1/suppliers/import": MAX_IMPORT_BYTES,
+      "/api/v1/cost-centers/import": MAX_IMPORT_BYTES,
+      "/api/v1/categories/import": MAX_IMPORT_BYTES,
+    });
   });
 });
 
@@ -109,5 +126,13 @@ describe("outbound integrations in the demo, whatever the environment holds", ()
     const res = await POST(new Request("http://localhost/api/v1/invoices/extract", { method: "POST" }));
     expect(res.status).toBe(501);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("exchanges no QuickBooks code, even with a valid state", async () => {
+    const { GET } = await import("@/app/api/v1/integrations/qbo/callback/route");
+    const { state, cookie } = createOAuthState(getAuthSecret());
+    const res = await GET(new Request(`http://localhost/api/v1/integrations/qbo/callback?code=c&realmId=1&state=${state}`, { headers: { cookie } }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(501);
   });
 });

@@ -81,6 +81,9 @@ POST suppliers
 PATCH suppliers/*
 `.trim().split("\n").map((line) => line.replace(" ", " /api/v1/"));
 
+// GET routes that do more than read. The table cannot tell from the outside, so a new one is written here by hand.
+const GET_WITH_EFFECT = ["GET /api/v1/integrations/qbo/connect", "GET /api/v1/integrations/qbo/callback"];
+
 const files = readdirSync(API, { recursive: true, encoding: "utf8" }).filter((f) => /(^|\/)route\.tsx?$/.test(f));
 
 async function routes() {
@@ -88,7 +91,7 @@ async function routes() {
   for (const file of files) {
     const route = (await import(/* @vite-ignore */ path.join(API, file))) as Record<string, unknown>;
     const url = `/api/v1/${path.dirname(file)}`.replace(/\[[^\]]+\]/g, "*");
-    found.push(...Object.keys(route).filter((k) => [...MUTATING, "GET"].includes(k)).map((method) => `${method} ${url}`));
+    found.push(...Object.keys(route).filter((k) => [...MUTATING, "GET", "HEAD", "OPTIONS"].includes(k)).map((method) => `${method} ${url}`));
   }
   return found;
 }
@@ -97,6 +100,7 @@ const denied = DEMO_DENY.map(([method, url]) => `${method} ${url}`);
 
 describe("demo deny list against the route files", () => {
   it("every mutating route is refused or written down as allowed", async () => {
+    // an exported HEAD or OPTIONS handler is on neither list, so it fails here too
     const mutating = (await routes()).filter((r) => !r.startsWith("GET "));
     expect(mutating.length).toBeGreaterThan(50);
     expect(mutating.filter((r) => !denied.includes(r) && !ALLOW.includes(r))).toEqual([]);
@@ -106,5 +110,9 @@ describe("demo deny list against the route files", () => {
     const all = await routes();
     expect(denied.filter((r) => !all.includes(r))).toEqual([]);
     expect(denied.filter((r) => ALLOW.includes(r))).toEqual([]);
+  });
+
+  it("refuses every GET that does more than read", () => {
+    expect(denied.filter((r) => r.startsWith("GET ")).sort()).toEqual([...GET_WITH_EFFECT].sort());
   });
 });
