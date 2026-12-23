@@ -647,6 +647,9 @@ change them until the next reset.
 
 ## Verify a release image
 
+This workflow has not published an image yet. The commands and the output
+described below have not been run against one.
+
 A release built by the release workflow (`.github/workflows/release.yml`) has
 three things: the app image `ghcr.io/maticijus/hexprocure:<version>`, a keyless
 Sigstore signature on its digest, and an SBOM in two SPDX files. Both files are

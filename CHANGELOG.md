@@ -36,7 +36,6 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 - Invoice create, approve and reject run once more after a database deadlock instead of answering 500.
 - Resubmitting an invoice whose order has two lines with the same description no longer swaps their quantities and prices.
 - A credit note says "credit note" when the person who entered it cannot approve it, and its button says "Approve credit note".
-- `openGrossMinor` of a `PAID` invoice with unknown tax is 0, not null.
 - MCP server: an unknown requisition status is printed as `unknown`; the texts on resubmit and token owner changed. No tool was added or removed.
 - The test setup and the Playwright suite refuse a database that is not named as a test database.
 
