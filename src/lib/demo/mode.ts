@@ -58,9 +58,45 @@ export function isDemoRefused(method: string, pathname: string): boolean {
   return DEMO_DENY.some(([m, pattern]) => m === verb && matches(path, pattern));
 }
 
-/** The e-invoice import stays on. It reads the file synchronously, so the demo limits it harder. */
-export function isDemoImport(method: string, pathname: string): boolean {
+/** Largest body of a mutating request in the demo, so that a visitor cannot fill the disk with one login. */
+export const DEMO_MAX_BODY_BYTES = 64 * 1024;
+
+/** The four routes that take a file, each with the cap it has itself. This file reaches the browser, so the
+ *  numbers are written here and mode.test.ts compares them with the routes. */
+export const DEMO_FILE_BODY_BYTES: Record<string, number> = {
+  "/api/v1/invoices/import": 10 * 1024 * 1024 + 64 * 1024,
+  "/api/v1/suppliers/import": 1024 * 1024,
+  "/api/v1/cost-centers/import": 1024 * 1024,
+  "/api/v1/categories/import": 1024 * 1024,
+};
+
+const fileRoute = (method: string, pathname: string) => {
   const path = segments(pathname);
-  return method === "POST" && path !== null && matches(path, "/api/v1/invoices/import");
+  return method === "POST" && path ? Object.keys(DEMO_FILE_BODY_BYTES).find((route) => matches(path, route)) : undefined;
+};
+
+/** Refuses a body by its headers, before anything reads it. A request with neither header has no body. */
+export function demoBodyRefusal(method: string, pathname: string, headers: Headers): { status: number; message: string } | null {
+  if (["GET", "HEAD", "OPTIONS"].includes(method)) return null;
+  const length = headers.get("content-length");
+  if (headers.has("transfer-encoding") || (length !== null && !/^\d+$/.test(length))) {
+    return { status: 411, message: "Content-Length is required" };
+  }
+  const route = fileRoute(method, pathname);
+  const cap = route ? DEMO_FILE_BODY_BYTES[route] : DEMO_MAX_BODY_BYTES;
+  return Number(length) > cap ? { status: 413, message: `The demo takes at most ${cap / 1024} KiB in this request` } : null;
 }
+
+/** The file imports stay on, and so does the purchase order PDF. Both keep the one process busy
+ *  (and a CSV import writes up to 2000 rows), so the demo limits them harder. */
+export const isDemoImport = (method: string, pathname: string): boolean => fileRoute(method, pathname) !== undefined;
 export const DEMO_IMPORT_PER_MIN = 10;
+export const DEMO_PDF_PER_MIN = 5;
+
+/** Calls a minute the demo allows on a route, at most. */
+export function demoLimit(method: string, pathname: string): number {
+  if (isDemoImport(method, pathname)) return DEMO_IMPORT_PER_MIN;
+  const path = segments(pathname);
+  const isPdf = (method === "GET" || method === "HEAD") && path !== null && matches(path, "/api/v1/purchase-orders/*/pdf");
+  return isPdf ? DEMO_PDF_PER_MIN : Infinity;
+}

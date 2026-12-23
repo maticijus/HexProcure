@@ -36,6 +36,7 @@ export function DemoLogins() {
       <p className="mt-2">
         {t("login.demo_password")} <code className="select-all">{DEMO_PASSWORD}</code>
       </p>
+      <p className="mt-2">{t("login.demo_shared")}</p>
     </section>
   );
 }

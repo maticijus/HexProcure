@@ -24,4 +24,5 @@ export const login = {
   "login.link_incomplete": "This link is incomplete or already used. Open the link from your mail again, or ask for a new one.",
   "login.demo_title": "Demo logins",
   "login.demo_password": "Password for all four:",
+  "login.demo_shared": "Everyone sees what you enter. Do not use real data.",
 } as const;
