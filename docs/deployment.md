@@ -515,7 +515,7 @@ gh attestation verify "oci://$IMAGE" \
   --predicate-type https://spdx.dev/Document/v2.3 \
   --cert-identity-regex "$SIGNER" \
   --format json \
-  --jq '.[].verificationResult.statement.predicate.creationInfo.creators[]'
+  --jq '.[].verificationResult.statement.predicate.creationInfo.creators[] | select(startswith("Tool:"))'
 ```
 
 The pattern accepts only a signature made by a run of the tag of that version,
