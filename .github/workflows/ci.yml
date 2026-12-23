@@ -129,8 +129,12 @@ jobs:
               -H "origin: http://localhost:3000" --data-binary @- http://localhost:3000/api/v1/auth/login
           curl -sSf -b "$jar" -o "$RUNNER_TEMP/dashboard.html" http://localhost:3000/dashboard
           grep -o 'data-testid="dashboard"' "$RUNNER_TEMP/dashboard.html"
-          rm -f "$out" "$jar"
-      - name: A second run changes nothing
+          logs="$RUNNER_TEMP/containers.log"
+          docker compose logs --no-color > "$logs"
+          test -s "$logs"
+          if printf '%s' "$password" | grep -qFf - "$logs"; then echo "a container log holds the password"; exit 1; fi
+          rm -f "$out" "$jar" "$logs"
+      - name: A second run and a restart add no user
         run: |
           users() { docker compose exec -T db psql -U hexprocure -d hexprocure -tAc 'select count(*) from users'; }
           test "$(users)" = 1
@@ -139,9 +143,15 @@ jobs:
           test "$(users)" = 1
           grep -x 'already installed' "$out"
           if grep -q '^Password:' "$out"; then echo "the second run printed a password"; exit 1; fi
+          docker compose restart app
+          docker compose up -d --wait app
+          test "$(users)" = 1
       - name: App container logs
         if: failure()
-        run: docker compose logs app migrate
+        run: |
+          password="$(sed -n 's/^HEXPROCURE_FIRST_ADMIN_PASSWORD=//p' .env || true)"
+          if [ -n "$password" ]; then echo "::add-mask::$password"; fi
+          docker compose logs app migrate
       - name: Remove the stack
         if: always()
         run: docker compose down -v
