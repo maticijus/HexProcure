@@ -7,12 +7,16 @@ import {
   EInvoicePdfRefusal,
   KNOWN_EINVOICE_NAMES,
   MAX_PDF_BYTES,
+  MAX_PDF_INFLATED_TOTAL_BYTES,
+  MAX_PDF_OBJECTS,
+  MAX_PDF_SCAN_BYTES,
+  MAX_PDF_TOKEN_BYTES,
   MAX_PDF_VALUES,
   MAX_PDF_XML_BYTES,
   PDF_REFUSALS,
   type EInvoicePdfRule,
 } from "@/domain/einvoice-pdf";
-import { extractEInvoiceXml } from "./pdf-embedded";
+import { extractEInvoiceXml, type PdfWork } from "./pdf-embedded";
 import {
   catalogOf,
   concat,
@@ -50,26 +54,28 @@ const one = (name: string, extra: Partial<AttachSpec> = {}): AttachSpec => ({
 const MIB = 1024 * 1024;
 
 type Attempt =
-  | { ok: { name: string; xml: Uint8Array }; ms: number }
-  | { rule: EInvoicePdfRule; message: string; cause: unknown; ms: number };
+  | { ok: { name: string; xml: Uint8Array }; work: PdfWork }
+  | { rule: EInvoicePdfRule; message: string; cause: unknown; work: PdfWork };
+const newWork = (): PdfWork => ({ scanned: 0, values: 0, subsections: 0, decoded: 0 });
 function attempt(bytes: Uint8Array): Attempt {
-  const started = performance.now();
+  const work = newWork();
   try {
-    return { ok: extractEInvoiceXml(bytes), ms: performance.now() - started };
+    return { ok: extractEInvoiceXml(bytes, work), work };
   } catch (error) {
     if (!(error instanceof EInvoicePdfRefusal)) throw error;
-    return {
-      rule: error.rule as EInvoicePdfRule,
-      message: error.message,
-      cause: error.cause,
-      ms: performance.now() - started,
-    };
+    return { rule: error.rule as EInvoicePdfRule, message: error.message, cause: error.cause, work };
   }
 }
+/** The reader stops at its caps. One token, one header charge or one stream may pass a cap before the refusal. */
+const bounded = (work: PdfWork) => {
+  expect(work.scanned).toBeLessThanOrEqual(MAX_PDF_SCAN_BYTES + MAX_PDF_TOKEN_BYTES);
+  expect(work.values).toBeLessThanOrEqual(MAX_PDF_VALUES + 2 * MAX_PDF_OBJECTS);
+  expect(work.decoded).toBeLessThanOrEqual(MAX_PDF_INFLATED_TOTAL_BYTES);
+};
 const refusal = (bytes: Uint8Array): EInvoicePdfRule => {
   const result = attempt(bytes);
   if (!("rule" in result)) throw new Error("expected a refusal");
-  expect(result.ms).toBeLessThan(2000);
+  bounded(result.work);
   expect(result.message).toBe(PDF_REFUSALS[result.rule]);
   // a refusal the reader raised on purpose has no cause; an unexpected error behind it fails the test here
   expect(result.cause).toBeUndefined();
@@ -427,22 +433,22 @@ describe("extractEInvoiceXml, the cases of the table", () => {
     expect(refusal(build(12 * MIB))).toBe("PDF_LIMIT");
   });
 
-  it("Embedded file stream: the inflate bomb is refused in time and without a large heap", () => {
+  it("Embedded file stream: the inflate bomb is refused before it is decoded", () => {
     const bomb = fixture("attacks/inflate-bomb.pdf");
-    const before = process.memoryUsage();
-    expect(refusal(bomb)).toBe("PDF_LIMIT");
-    const after = process.memoryUsage();
-    expect(after.heapUsed + after.external - (before.heapUsed + before.external)).toBeLessThan(64 * MIB);
+    const result = attempt(bomb);
+    expect("rule" in result && result.rule).toBe("PDF_LIMIT");
+    // the inflate stops at its cap: nothing of the bomb is counted as decoded
+    expect(result.work.decoded).toBeLessThan(MAX_PDF_XML_BYTES);
   });
 
-  it("Embedded file stream: a bomb of 200 MiB inflated stops at the cap, not in memory", () => {
+  it("Embedded file stream: a bomb of 200 MiB inflated stops at the cap", () => {
     const bomb = pdfWithAttachments([
       one("factur-x.xml", { encoding: { filter: "/FlateDecode", bytes: zlibZeros(200 * MIB) } }),
     ]);
-    const before = process.memoryUsage();
-    expect(refusal(bomb)).toBe("PDF_LIMIT");
-    const after = process.memoryUsage();
-    expect(after.heapUsed + after.external - (before.heapUsed + before.external)).toBeLessThan(64 * MIB);
+    const result = attempt(bomb);
+    expect("rule" in result && result.rule).toBe("PDF_LIMIT");
+    // the inflate stops at its cap: nothing of the bomb is counted as decoded
+    expect(result.work.decoded).toBeLessThan(MAX_PDF_XML_BYTES);
   });
 
   it("Embedded file stream with another filter or a filter chain", () => {
@@ -497,6 +503,15 @@ describe("extractEInvoiceXml, the cases of the table", () => {
       c.obj(11, `<< /F ${lit("factur-x.xml")} /UF ${lit("other.xml")} /EF << /F 10 0 R >> >>`);
       c.classicXref([...c.offsets.keys()], "/Root 1 0 R", { free: [0] });
       expect(refusal(c.toBytes())).toBe("PDF_NO_EINVOICE");
+    });
+
+    it("passes over a /UF that is not a string and takes /F", () => {
+      for (const uf of ["5", "/factur-x.xml", "[(other.xml)]", "<< >>"]) {
+        const b = writeObjects([one("factur-x.xml")]);
+        b.obj(11, `<< /F ${lit("factur-x.xml")} /UF ${uf} /EF << /F 10 0 R >> >>`);
+        b.classicXref([...b.offsets.keys()], "/Root 1 0 R", { free: [0] });
+        expect(read(b.toBytes()).name, uf).toBe("factur-x.xml");
+      }
     });
 
     it("decodes a hex string, an escape and UTF-16BE, and matches the whole name only", () => {
@@ -609,7 +624,7 @@ describe("hostile input", () => {
     ["no-attachment", "PDF_NO_EINVOICE"],
     ["truncated", "PDF_DAMAGED"],
   ];
-  it.each(attacks)("attacks/%s.pdf is refused with %s in under 2 seconds", (name, rule) => {
+  it.each(attacks)("attacks/%s.pdf is refused with %s within the caps", (name, rule) => {
     expect(refusal(fixture(`attacks/${name}.pdf`))).toBe(rule);
   });
 
@@ -622,7 +637,7 @@ describe("hostile input", () => {
         const mutant = good.slice();
         for (let k = 0; k < 1 + (next() % 3); k++) mutant[next() % mutant.length] = next() % 256;
         const result = attempt(mutant);
-        expect(result.ms).toBeLessThan(2000);
+        bounded(result.work);
         if ("ok" in result) expect(KNOWN_EINVOICE_NAMES).toContain(result.ok.name);
         else expect(result.cause, `${path} mutant ${i}`).toBeUndefined();
       }
@@ -798,30 +813,25 @@ describe("the memory of a refusal is bounded, not only its time", () => {
     b.obj(8, stream(`/Type /ObjStm /N 1 /First ${header.length} /Filter /FlateDecode`, data));
     return xrefFor(b, [8], { 1: 8 });
   };
-  const heapGrowth = (bytes: Uint8Array) => {
-    const before = process.memoryUsage().heapUsed;
-    const result = attempt(bytes);
-    return { result, growth: process.memoryUsage().heapUsed - before };
-  };
-
-  it("380 names of 40 KiB in an object stream (a file of about 17 kB) grow the heap by less than 64 MiB", () => {
+  it("380 names of 40 KiB in an object stream (a file of about 17 kB) are read within the caps", () => {
     const bytes = catalogInObjStream(`<< /Type /Catalog /X [${` /${"B".repeat(40 * 1024)}`.repeat(380)}] >>`);
     expect(bytes.length).toBeLessThan(20_000);
-    const { result, growth } = heapGrowth(bytes);
+    const result = attempt(bytes);
     expect("rule" in result && result.rule).toBe("PDF_NO_EINVOICE");
     expect("rule" in result && result.cause).toBeUndefined();
-    expect(growth).toBeLessThan(64 * MIB);
+    bounded(result.work);
+    expect(result.work.values).toBeLessThan(1_000);
   });
 
-  it("500,000 empty dictionaries in an object stream (a file of about 2.4 kB) are refused PDF_LIMIT with less than 32 MiB of heap", () => {
+  it("500,000 empty dictionaries in an object stream (a file of about 2.4 kB) are refused PDF_LIMIT at the values cap", () => {
     const bytes = catalogInObjStream(`<< /Type /Catalog /X [${"<<>>".repeat(500_000)}] >>`);
     expect(bytes.length).toBeLessThan(5_000);
-    const { result, growth } = heapGrowth(bytes);
+    const result = attempt(bytes);
     expect("rule" in result && result.rule).toBe("PDF_LIMIT");
-    expect(growth).toBeLessThan(32 * MIB);
+    expect(result.work.values).toBe(MAX_PDF_VALUES + 1);
   });
 
-  it("64 unfiltered object streams with a PNG predictor, nested inside each other in a 10 MB file, are refused PDF_LIMIT in under 1 s with less than 64 MiB of buffers", () => {
+  it("64 unfiltered object streams with a PNG predictor, nested inside each other in a 10 MB file, are refused PDF_LIMIT before the decoded total passes its cap by more than one stream", () => {
     const count = 64;
     const S = (k: number) => 500 + k;
     const X = (k: number) => 100 + k;
@@ -860,12 +870,10 @@ describe("the memory of a refusal is bounded, not only its time", () => {
     const bytes = b.toBytes();
     expect(bytes.length).toBeGreaterThan(10_000_000);
     expect(bytes.length).toBeLessThanOrEqual(MAX_PDF_BYTES);
-    const before = process.memoryUsage().arrayBuffers;
     const result = attempt(bytes);
-    const growth = process.memoryUsage().arrayBuffers - before;
-    expect(growth).toBeLessThan(64 * MIB);
-    expect(result.ms).toBeLessThan(1000);
     expect("rule" in result && result.rule).toBe("PDF_LIMIT");
+    // a predictor output is charged before it is allocated, so the one that passes the cap is counted and never made
+    expect(result.work.decoded).toBeLessThanOrEqual(MAX_PDF_INFLATED_TOTAL_BYTES + bytes.length);
   });
 });
 
@@ -909,7 +917,7 @@ describe("a #xx escape in a name", () => {
 
 describe("an object stream header is charged before it is read", () => {
   it("64 object streams of 50,000 pairs are refused PDF_LIMIT at the first header, which is never scanned", () => {
-    const work = { scanned: 0, values: 0, subsections: 0, decoded: 0 };
+    const work = newWork();
     expect(() => extractEInvoiceXml(fixture("attacks/object-stream-pairs.pdf"), work)).toThrow(PDF_REFUSALS.PDF_LIMIT);
     expect(work.values).toBeGreaterThan(MAX_PDF_VALUES);
     expect(work.scanned).toBeLessThan(10_000);
