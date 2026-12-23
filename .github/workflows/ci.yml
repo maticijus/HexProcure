@@ -174,9 +174,15 @@ jobs:
           echo "POST /api/v1/auth/tokens $code $(cat "$RUNNER_TEMP/demo-token.json")"
           test "$code" = 403
           grep -q '"code":"DEMO_MODE"' "$RUNNER_TEMP/demo-token.json"
+          # change what the reset must put back; the app user writes the marker, which also proves its rights on the volume
+          demo() { docker compose -p hexprocure-demo -f compose.demo.yaml --env-file .env.demo "$@"; }
+          demo exec -T db psql -U hexprocure -d hexprocure_demo -qc 'truncate requisitions cascade'
+          test "$(count requisitions)" = 0
+          demo exec -T app sh -c 'touch "$DATA_DIR/ci-marker" && test -f "$DATA_DIR/ci-marker"'
           sh scripts/demo-reset.sh
           test "$(count requisitions)" = "$seeded"
-          echo "requisitions after reset: $seeded"
+          demo exec -T app sh -c 'test -d "$DATA_DIR" && test ! -e "$DATA_DIR/ci-marker"'
+          echo "requisitions after reset: $seeded, marker gone"
       - name: Demo container logs
         if: failure()
         run: docker compose -p hexprocure-demo -f compose.demo.yaml --env-file .env.demo logs app migrate || true

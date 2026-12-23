@@ -583,18 +583,34 @@ Start it, and later reset it, with the same command:
 sh scripts/demo-reset.sh
 ```
 
-The first run writes `.env.demo` (mode 600) with a generated `AUTH_SECRET`. Each
-run stops the app, empties the uploads volume, reseeds the database and starts
-the app. If the seed fails, the app stays stopped. The app answers on
-`127.0.0.1:3100`; set `HEXPROCURE_DEMO_PORT` in `.env.demo` for another port.
+The first run writes `.env.demo` with a generated `AUTH_SECRET`; every run sets
+its mode to 600. Each run builds the images, stops the app, empties the uploads
+volume, reseeds the database and starts the app. If the build fails, the running
+demo stays as it was. If the seed fails, the app stays stopped. The app answers
+on `127.0.0.1:3100`; set `HEXPROCURE_DEMO_PORT` in `.env.demo` for another port.
 Behind a reverse proxy (§6) also set `TRUST_PROXY=true` in `.env.demo`, or all
 visitors share one rate limit.
 
-Nightly reset from cron:
+Only one run works at a time: a second one stops with a message. The lock is the
+folder `.env.demo.lock`. If a run was killed, the lock stays; the next run takes
+it over after two hours, or you remove the folder.
+
+The script refuses when containers of the project `hexprocure-demo` were made
+from another Compose file. That happens when a normal install sits in a folder
+named `hexprocure-demo`: rename that folder or give the install its own project
+name.
+
+Nightly reset from cron. Keep the log outside the checkout: a file that changes
+in there makes Docker build the app again on every run.
 
 ```cron
-15 3 * * * cd /path/to/hexprocure && sh scripts/demo-reset.sh >> demo-reset.log 2>&1
+15 3 * * * cd /path/to/hexprocure && sh scripts/demo-reset.sh >> "$HOME/hexprocure-demo-reset.log" 2>&1
 ```
+
+`app` may use 1 CPU and 1 GiB of memory, `db` 1 CPU and 512 MiB, and each keeps
+at most 30 MB of logs. The size of the database is not limited: visitors can
+still add data until the next reset, so give a public demo its own disk or its
+own host.
 
 What `HEXPROCURE_DEMO=1` does:
 
@@ -605,8 +621,14 @@ What `HEXPROCURE_DEMO=1` does:
   connect and disconnect, and the integration dispatch route;
 - turns mail, the webhook, CSV and QuickBooks connectors, OCR, LLM extraction and
   S3 off, whatever `.env.demo` holds;
-- lets the e-invoice import through only while the visitor has made fewer than
-  10 invoice calls in the last minute.
+- answers 413 to a changing API request over 64 KiB, and 411 to one that does not
+  state its length. The e-invoice import and the three CSV imports keep their own
+  caps (10 MiB and 1 MiB). An imported invoice with several hundred lines can
+  therefore be read but not saved in the demo;
+- lets the e-invoice import and the CSV imports through only while the visitor has
+  made fewer than 10 calls to the same group (`/api/v1/invoices`, `/api/v1/suppliers`
+  and so on) in the last minute, and the purchase order PDF only after fewer than
+  5 calls to `/api/v1/purchase-orders`.
 
 Everything else stays on, including approval rules and budgets: a visitor can
 change them until the next reset.
