@@ -7,8 +7,8 @@ const DL = `${TX}/ram:ApplicableHeaderTradeDelivery`;
 const ST = `${TX}/ram:ApplicableHeaderTradeSettlement`;
 const SUM = `${ST}/ram:SpecifiedTradeSettlementHeaderMonetarySummation`;
 const LINE_ST = "ram:SpecifiedLineTradeSettlement";
-const ALLOWANCE = "[ram:ChargeIndicator/udt:Indicator=false]";
-const CHARGE = "[ram:ChargeIndicator/udt:Indicator=true]";
+const ALLOWANCE = "[ram:ChargeIndicator/udt:Indicator=false|0]";
+const CHARGE = "[ram:ChargeIndicator/udt:Indicator=true|1]";
 const VAT_ID = "ram:SpecifiedTaxRegistration/ram:ID[@schemeID=VA]";
 const OTHER_ID = "ram:SpecifiedTaxRegistration/ram:ID[@schemeID=FC]";
 // The Schematron compares the tax type code after upper-casing it.
