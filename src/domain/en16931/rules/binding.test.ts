@@ -50,3 +50,13 @@ describe("CII charge indicator", () => {
     expect(ids).not.toContain("BR-36");
   });
 });
+
+describe("CII charge indicator 0 in the totals", () => {
+  it("leaves the entry out of the sum of allowances", () => {
+    const xml = cii(
+      "<ram:SpecifiedTradeAllowanceCharge><ram:ChargeIndicator><udt:Indicator>0</udt:Indicator></ram:ChargeIndicator><ram:ActualAmount>5.00</ram:ActualAmount></ram:SpecifiedTradeAllowanceCharge>" +
+        "<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:AllowanceTotalAmount>5.00</ram:AllowanceTotalAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>",
+    );
+    expect(failed(xml)).toContain("BR-CO-11");
+  });
+});

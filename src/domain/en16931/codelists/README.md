@@ -20,4 +20,4 @@ The lists here are small and written into `lists.ts`:
 - `MIME_CODES`: six media types, fixed strings. Source: release 1.2.3 of the EN 16931 validation artefacts (Apache License 2.0),
   where the set is identical. Not a list from release 1.3.17.
 
-A list is a `Set` built once when the module loads. A lookup never scans.
+A list the code rules look up is a `Set` built once when the module loads (`codes.ts` builds the one of the tax categories). A lookup never scans.

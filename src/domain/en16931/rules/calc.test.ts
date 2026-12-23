@@ -63,14 +63,18 @@ describe("calc batch rules", () => {
   });
 
   it("a value the decimal type cannot parse fails the rule and never throws", () => {
-    // The line sum matches the total, so only the unreadable text can make BR-CO-10 fail.
-    const good = readFileSync(join(OWN, "BR-DEC-09.ubl.pass.xml"), "utf8").replace(
-      "</Invoice>",
-      '<cac:InvoiceLine><cbc:LineExtensionAmount currencyID="EUR">10.00</cbc:LineExtensionAmount></cac:InvoiceLine></Invoice>',
-    );
-    const failedOn = (text: string) => failedIds(new TextEncoder().encode(text));
-    expect(failedOn(good)).not.toContain("BR-CO-10");
-    const bad = good.replace("10.00", "abc");
-    expect(failedOn(bad)).toEqual(expect.arrayContaining(["BR-CO-10", "BR-DEC-09"]));
+    // Two lines, 10.00 and 0.00, match the total. An unreadable line amount that was skipped or read as 0 would still
+    // match, so only the handling of the unreadable text can make BR-CO-10 fail.
+    const line = (amount: string) =>
+      `<cac:InvoiceLine><cbc:LineExtensionAmount currencyID="EUR">${amount}</cbc:LineExtensionAmount></cac:InvoiceLine>`;
+    const failedWith = (second: string) => {
+      const text = readFileSync(join(OWN, "BR-DEC-09.ubl.pass.xml"), "utf8").replace(
+        "</Invoice>",
+        `${line("10.00")}${line(second)}</Invoice>`,
+      );
+      return failedIds(new TextEncoder().encode(text));
+    };
+    expect(failedWith("0.00")).not.toContain("BR-CO-10");
+    expect(failedWith("abc")).toEqual(expect.arrayContaining(["BR-CO-10", "BR-DEC-23"]));
   });
 });
