@@ -472,6 +472,11 @@ attested to the digest and are also attached to the GitHub release. The image is
 built for linux/amd64 only. All of this covers the app image only. The OCR
 sidecar image is not published, not signed and has no SBOM here.
 
+The release workflow does not wait for `ci.yml` and does not check that the
+tagged commit is on main, so tag only a main commit with green checks. A tag
+ruleset on `v*` in the repository settings limits who can create, move or delete
+such a tag.
+
 What the two SBOM files list:
 
 - `hexprocure.spdx.json` is made by Syft from the built image. It lists the
