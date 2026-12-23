@@ -63,12 +63,21 @@ const startsWith = (b: Uint8Array, at: number, word: string): boolean => {
 
 /** What one read has spent against the caps. A caller can pass its own to see it. */
 export interface PdfWork {
+  /** Bytes the reader goes over: tokens and blanks, the input of every inflate, the entries of a name array per visit. */
   scanned: number;
   values: number;
   subsections: number;
   /** Every byte a stream decodes to, unfiltered streams and predictor output included. */
   decoded: number;
+  /** Object streams opened, counted before they are loaded. */
+  objectStreams: number;
+  /** Bytes made into flat strings, for the tests: a name built in another way does not count here. */
+  text: number;
 }
+const scan = (work: PdfWork, n: number): void => {
+  work.scanned += n;
+  if (work.scanned > MAX_PDF_SCAN_BYTES) fail("PDF_LIMIT");
+};
 
 class Scanner {
   pos: number;
@@ -80,8 +89,11 @@ class Scanner {
     this.pos = pos;
   }
   private tick(n = 1): void {
-    this.work.scanned += n;
-    if (this.work.scanned > MAX_PDF_SCAN_BYTES) fail("PDF_LIMIT");
+    scan(this.work, n);
+  }
+  private text(b: Uint8Array, start: number, end: number): string {
+    this.work.text += end - start;
+    return latin1(b, start, end);
   }
   skipWs(): void {
     while (this.pos < this.b.length) {
@@ -114,7 +126,7 @@ class Scanner {
     }
     this.tick(this.pos - start);
     if (this.pos === start) fail("PDF_DAMAGED");
-    return latin1(this.b, start, this.pos);
+    return this.text(this.b, start, this.pos);
   }
   expect(word: string): void {
     if (this.token() !== word) fail("PDF_DAMAGED");
@@ -186,7 +198,7 @@ class Scanner {
         i += 2;
       }
     }
-    return { t: "name", v: latin1(out, 0, n) };
+    return { t: "name", v: this.text(out, 0, n) };
   }
   private literal(): Str {
     this.pos++;
@@ -557,7 +569,8 @@ class PdfReader {
     let holder = this.objStreams.get(stm);
     if (!holder) {
       if (this.entries.get(stm)?.t !== "off") return fail("PDF_DAMAGED");
-      if (this.objStreams.size >= MAX_PDF_OBJECT_STREAMS) fail("PDF_LIMIT");
+      // counted when it is opened: opening one can need another, for its /Length or its /Filter
+      if (++this.work.objectStreams > MAX_PDF_OBJECT_STREAMS) fail("PDF_LIMIT");
       const obj = this.load(stm);
       if (!isDict(obj.value) || obj.data === undefined) return fail("PDF_DAMAGED");
       const n = obj.value.get("N");
@@ -632,6 +645,8 @@ class PdfReader {
       opts.ratio ? raw.length * MAX_PDF_INFLATE_RATIO : Infinity,
     );
     if (cap < 1) fail("PDF_LIMIT");
+    // the input costs time even when nothing comes out, and streams may overlap in the file: charged before the inflate
+    scan(this.work, raw.length);
     let out: Uint8Array;
     try {
       out = inflateSync(raw, { maxOutputLength: cap });
@@ -705,7 +720,11 @@ class PdfReader {
     const dict = this.resolve(node);
     if (!isDict(dict)) return fail("PDF_DAMAGED");
     const leaves = this.resolve(dict.get("Names"));
-    if (Array.isArray(leaves)) for (let i = 1; i < leaves.length; i += 2) add(leaves[i]);
+    if (Array.isArray(leaves)) {
+      // parsed once, but walked again for every node that shares it
+      scan(this.work, leaves.length);
+      for (let i = 1; i < leaves.length; i += 2) add(leaves[i]);
+    }
     const kids = this.resolve(dict.get("Kids"));
     if (Array.isArray(kids)) {
       if (kids.length > MAX_PDF_NAME_TREE_NODES) fail("PDF_LIMIT");
@@ -717,7 +736,7 @@ class PdfReader {
 /** Returns the XML bytes of the attached invoice and the known file name that matched. Never parses the XML. */
 export function extractEInvoiceXml(
   bytes: Uint8Array,
-  work: PdfWork = { scanned: 0, values: 0, subsections: 0, decoded: 0 },
+  work: PdfWork = { scanned: 0, values: 0, subsections: 0, decoded: 0, objectStreams: 0, text: 0 },
 ): { name: string; xml: Uint8Array } {
   if (bytes.length > MAX_PDF_BYTES) throw new EInvoicePdfRefusal("PDF_TOO_LARGE");
   if (!startsWith(bytes, 0, "%PDF-")) throw new EInvoicePdfRefusal("PDF_NOT_A_PDF");
