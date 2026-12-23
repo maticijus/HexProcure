@@ -51,7 +51,8 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-      const invoice = await retryDeadlock(() => createInvoice(
+      const invoice = await retryDeadlock(
+        createInvoice,
         {
           kind: body.kind,
           creditedInvoiceId: body.creditedInvoiceId,
@@ -75,7 +76,7 @@ export async function POST(request: Request) {
           })),
         },
         actor.id,
-      ));
+      );
       return NextResponse.json(
         { id: invoice.id, status: invoice.status, number: invoice.number, ruleCheck: !actor.token || tokenAllows(actor.token.scopes, "GET", `/invoices/${invoice.id}`) ? await ruleCheckForInvoice(db, invoice) : null },
         { status: 201 },
