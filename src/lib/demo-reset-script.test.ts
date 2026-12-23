@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 case "$*" in
-  *" config") printf '%s\\n' "$FAKE_CONFIG" ;;
+  *" --profile seed config") printf '%s\\n' "$FAKE_CONFIG" ;;
   *" run "*) exit "\${FAKE_SEED:-0}" ;;
 esac
 `;
@@ -48,7 +48,7 @@ describe("scripts/demo-reset.sh", () => {
     const calls = log();
     for (const call of calls) expect(call).toMatch(/^compose -p hexprocure-demo -f compose\.demo\.yaml --env-file \.env\.demo /);
     const steps = calls.map((c) => c.split(".env.demo ")[1]);
-    expect(steps).toEqual(["config", "stop app", "run --rm --build -T seed", "up -d --build --wait app"]);
+    expect(steps).toEqual(["--profile seed config", "stop app", "run --rm --build -T seed", "up -d --build --wait app"]);
   });
 
   it("writes .env.demo once, mode 600, with a generated secret that it never prints", () => {
@@ -65,12 +65,13 @@ describe("scripts/demo-reset.sh", () => {
   it.each([
     ["another project name", DEMO_CONFIG.replace("name: hexprocure-demo", "name: hexprocure")],
     ["a database without demo in its name", DEMO_CONFIG.replace("/hexprocure_demo", "/hexprocure")],
+    ["only one service pointing elsewhere", `${DEMO_CONFIG}\n  seed:\n    environment:\n      DATABASE_URL: postgres://hexprocure:hexprocure@db:5432/hexprocure`],
     ["the switch off", DEMO_CONFIG.replace('HEXPROCURE_DEMO: "1"', 'HEXPROCURE_DEMO: "0"')],
   ])("refuses a target with %s and changes nothing", (_, config) => {
     const { code, err } = run({ FAKE_CONFIG: config });
     expect(code).not.toBe(0);
     expect(err).toContain("demo-reset:");
-    expect(log().map((c) => c.split(".env.demo ")[1])).toEqual(["config"]);
+    expect(log().map((c) => c.split(".env.demo ")[1])).toEqual(["--profile seed config"]);
   });
 
   it("refuses arguments and leaves the app stopped when the seed fails", () => {

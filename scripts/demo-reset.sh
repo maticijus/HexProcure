@@ -19,8 +19,8 @@ if ! grep -qs "^AUTH_SECRET=." .env.demo; then
   echo "AUTH_SECRET=$secret" >> .env.demo
 fi
 
-# The seed truncates every table, so check what it is about to hit.
-config=$(demo config) || die "cannot read compose.demo.yaml"
+# The seed truncates every table, so check what it is about to hit. It sits behind a profile.
+config=$(demo --profile seed config) || die "cannot read compose.demo.yaml"
 require() { printf '%s\n' "$config" | grep -qE "$1" || die "the target is not the demo stack: $2"; }
 require '^name: hexprocure-demo$' "project name"
 require 'DATABASE_URL: [^ ]*/[A-Za-z0-9_]*demo[A-Za-z0-9_]*$' "database name"

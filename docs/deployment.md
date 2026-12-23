@@ -605,7 +605,8 @@ What `HEXPROCURE_DEMO=1` does:
   connect and disconnect, and the integration dispatch route;
 - turns mail, the webhook, CSV and QuickBooks connectors, OCR, LLM extraction and
   S3 off, whatever `.env.demo` holds;
-- limits the e-invoice import to 10 a minute.
+- lets the e-invoice import through only while the visitor has made fewer than
+  10 invoice calls in the last minute.
 
 Everything else stays on, including approval rules and budgets: a visitor can
 change them until the next reset.
