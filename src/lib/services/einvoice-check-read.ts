@@ -1,12 +1,15 @@
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { attachments, invoiceRuleSets, users } from "@/lib/db/schema";
-import type { FactField, Rule } from "@/domain/invoice-rules/model";
+import type { FactField } from "@/domain/invoice-rules/model";
+import { currentTokenAttribution } from "./actor-context";
+import { parseStoredRules } from "./invoice-rules-check";
 import { joinSentences, type StoredEInvoiceCheck, type StoredEInvoiceCheckWithSentences } from "./einvoice-check";
 
 /** Which attachment a result comes from: anyone who may attach to an invoice can set it, so the page names it. */
 export interface EInvoiceCheckSource {
   filename: string;
+  /** Null for an API token: a person's name is shown in a session only. */
   uploadedBy: string | null;
   uploadedAt: Date;
 }
@@ -23,11 +26,11 @@ export async function newestEInvoiceCheck(invoiceId: string): Promise<InvoiceEIn
     .orderBy(desc(attachments.createdAt), desc(attachments.id))
     .limit(1);
   if (!row?.check) return null;
-  return { ...joinSentences(row.check as StoredEInvoiceCheck), source: { filename: row.filename, uploadedBy: row.uploadedBy, uploadedAt: row.uploadedAt } };
+  return { ...joinSentences(row.check as StoredEInvoiceCheck), source: { filename: row.filename, uploadedBy: currentTokenAttribution() ? null : row.uploadedBy, uploadedAt: row.uploadedAt } };
 }
 
 /** The fields each rule of the active rule set reads, by rule key: the link to the file check needs them. */
 export async function ruleFieldsByKey(ruleSetId: string): Promise<Record<string, FactField[]>> {
   const [row] = await db.select({ rules: invoiceRuleSets.rules }).from(invoiceRuleSets).where(eq(invoiceRuleSets.id, ruleSetId));
-  return Object.fromEntries(((row?.rules ?? []) as Rule[]).map((r) => [r.key, r.check.fields]));
+  return Object.fromEntries((parseStoredRules(row?.rules) ?? []).map((r) => [r.key, r.check.fields]));
 }

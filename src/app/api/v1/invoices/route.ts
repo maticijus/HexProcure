@@ -38,6 +38,9 @@ export async function POST(request: Request) {
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         return NextResponse.json({ error: { code: "VALIDATION", message: "the body must be a JSON object" } }, { status: 400 });
       }
+      if (body.number != null && typeof body.number !== "string") {
+        return NextResponse.json({ error: { code: "VALIDATION", message: "number must be a string" } }, { status: 400 });
+      }
       if (!body.supplierId || typeof body.number !== "string" || !body.number.trim()) {
         return NextResponse.json(
           { error: { code: "VALIDATION", message: "supplierId and number are required" } },

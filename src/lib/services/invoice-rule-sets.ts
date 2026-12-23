@@ -4,6 +4,7 @@ import { invoiceRuleSets, users } from "@/lib/db/schema";
 import { INVOICE_RULE_TEMPLATES } from "@/domain/invoice-rules/templates";
 import type { Rule, RuleLevel, RuleTemplate } from "@/domain/invoice-rules/model";
 import { applyTemplate, diffFromTemplate, maxLevel, parseRuleEdit, resetAll, resetRule as resetRuleIn, type TemplateDiff } from "@/domain/invoice-rules/rule-set";
+import { requireStoredRules } from "./invoice-rules-check";
 import { assertSession, audit, DomainError, type Tx } from "./p2p/shared";
 
 const SESSION_ONLY = "The invoice rule set can only be read or changed in a signed-in session, not with an API token";
@@ -26,7 +27,7 @@ export interface RuleSetView {
 }
 
 const isTemplateKey = (k: unknown): k is TemplateKey => typeof k === "string" && Object.hasOwn(INVOICE_RULE_TEMPLATES, k);
-const stored = (row: Row) => row.rules as Rule[];
+const stored = (row: Row) => requireStoredRules(row.rules);
 
 function present(row: Row): RuleSetView {
   const rules = stored(row);

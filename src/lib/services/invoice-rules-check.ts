@@ -3,7 +3,9 @@ import { db } from "@/lib/db";
 import { invoiceLines, invoiceRuleSets, invoices, poLines } from "@/lib/db/schema";
 import { billingNetMinor } from "@/domain/invoice-tax";
 import { evaluateRules } from "@/domain/invoice-rules/evaluate";
-import type { InvoiceFacts, InvoiceLineFacts, Rule } from "@/domain/invoice-rules/model";
+import { FACT_FIELDS, type InvoiceFacts, type InvoiceLineFacts, type Rule } from "@/domain/invoice-rules/model";
+import { CHECKS } from "@/domain/invoice-rules/checks";
+import { parseRuleEdit } from "@/domain/invoice-rules/rule-set";
 import { todayIso } from "@/lib/timezone";
 import { DomainError, type Tx } from "./p2p/shared";
 
@@ -13,6 +15,32 @@ export interface RuleCheck {
   ruleSet: { id: string; templateKey: string; templateVersion: number };
   blocked: boolean;
   results: { key: string; level: "WARN" | "BLOCK"; label: string; lines?: number[] }[];
+}
+
+export const MALFORMED_RULES =
+  "The stored invoice rules cannot be read. An administrator must turn the rule set off or apply a template again.";
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function isRule(v: unknown): v is Rule {
+  if (!isRecord(v) || typeof v.key !== "string" || !["OFF", "WARN", "BLOCK"].includes(v.level as string)) return false;
+  const { check, source } = v;
+  if (!isRecord(check) || !Object.hasOwn(CHECKS, check.kind as string) || !isRecord(source) || typeof source.kind !== "string") return false;
+  const { fields } = check;
+  if (!Array.isArray(fields) || fields.length === 0 || !fields.every((f) => Object.hasOwn(FACT_FIELDS, f))) return false;
+  // params by the rules an edit has to pass; a template label may be longer than an edited one may be
+  return typeof v.label === "string" && parseRuleEdit({ params: v.params }, v as unknown as Rule).ok;
+}
+
+/** The `rules` column is jsonb: null when it does not hold a list of rules. */
+export function parseStoredRules(value: unknown): Rule[] | null {
+  return Array.isArray(value) && value.every(isRule) ? value : null;
+}
+
+export function requireStoredRules(value: unknown): Rule[] {
+  const rules = parseStoredRules(value);
+  if (!rules) throw new DomainError("INVALID_STATE", MALFORMED_RULES, { rule: "INVOICE_RULES_MALFORMED" });
+  return rules;
 }
 
 /** The invoice columns the facts need. */
@@ -54,8 +82,11 @@ export async function ruleCheckFor(
   if (invoice.kind !== "INVOICE" || ["APPROVED", "REJECTED", "VOIDED"].includes(invoice.status)) return null;
   const set = await loadActiveRules(executor);
   if (!set) return null;
+  // Display only: a broken set must not make a read, or the answer to a committed write, fail. Approval refuses it.
+  const rules = parseStoredRules(set.rules);
+  if (!rules) return null;
   const facts = toInvoiceFacts(invoice, typeof lines === "function" ? await lines() : lines, today);
-  const { failed, blocked } = evaluateRules(set.rules as Rule[], facts);
+  const { failed, blocked } = evaluateRules(rules, facts);
   return {
     ruleSet: { id: set.id, templateKey: set.templateKey, templateVersion: set.templateVersion },
     blocked,
@@ -96,7 +127,7 @@ export async function ruleCheckForInvoiceId(executor: Executor, id: string) {
 export async function assertNotBlocked(tx: Tx, invoice: CheckedInvoice & { id: string }) {
   const set = await loadActiveRules(tx);
   if (!set) return;
-  const { failed, blocked } = evaluateRules(set.rules as Rule[], toInvoiceFacts(invoice, await loadLines(tx, invoice.id), todayIso()));
+  const { failed, blocked } = evaluateRules(requireStoredRules(set.rules), toInvoiceFacts(invoice, await loadLines(tx, invoice.id), todayIso()));
   if (!blocked) return;
   const hit = failed.filter((f) => f.level === "BLOCK");
   throw new DomainError("INVALID_STATE", `INVOICE_RULE_BLOCK: ${hit.map((h) => `${h.key} (${h.label})`).join("; ")}`, {

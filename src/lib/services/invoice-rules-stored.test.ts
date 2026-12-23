@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { invoiceRuleSets, users } from "@/lib/db/schema";
+import { invoiceRuleSets, invoices, users } from "@/lib/db/schema";
 import { INVOICE_RULE_TEMPLATES } from "@/domain/invoice-rules/templates";
 import { applyTemplate } from "@/domain/invoice-rules/rule-set";
 import { truncateAll } from "@/lib/testing/seed";
@@ -40,6 +40,7 @@ describe("stored rules", () => {
 
   it("a malformed row makes the approval refuse with 409 and a sentence", async () => {
     const { f } = await brokenSet();
+    await db.update(invoices).set({ status: "MATCHED" }).where(eq(invoices.id, f.invoice.id));
     const res = await approve(apiRequest(await sessionCookie("ADMIN"), "POST", {}), idParams(f.invoice.id));
     expect(res.status).toBe(409);
     expect((await res.json()).error.message).toBe(SENTENCE);

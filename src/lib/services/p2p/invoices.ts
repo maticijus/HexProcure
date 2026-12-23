@@ -8,7 +8,7 @@ import { guard as budgetGuard } from "@/domain/budget";
 import { MAX_MINOR_AMOUNT, Money } from "@/domain/money";
 import { resolvePaymentTerms, type PaymentTerms } from "@/domain/dates";
 import { isUuid } from "@/lib/ids";
-import { TAX_CATEGORY_CODES } from "@/domain/einvoice";
+import { MAX_EINVOICE_LINES, TAX_CATEGORY_CODES } from "@/domain/einvoice";
 import { currentTokenAttribution } from "@/lib/services/actor-context";
 import { assertFinanceOrAdmin } from "./invoice-payment";
 import { countEligibleApprovers } from "./eligible-approvers";
@@ -60,6 +60,13 @@ function validateInvoiceLine(line: InvoiceInputLine, i: number) {
     if (typeof description !== "string" || description.trim().length < 1 || description.trim().length > 500) {
       throw new DomainError("VALIDATION", `line ${i}: description must be 1 to 500 characters`);
     }
+  }
+}
+
+/** Runs before any database work: a very long list would fail in the driver as a 500. The cap of the e-invoice reader. */
+export function assertLineCap(lines: unknown) {
+  if (Array.isArray(lines) && lines.length > MAX_EINVOICE_LINES) {
+    throw new DomainError("VALIDATION", `an invoice takes at most ${MAX_EINVOICE_LINES} lines`);
   }
 }
 
@@ -263,6 +270,7 @@ async function createWithoutOrder(
 }
 
 export async function createInvoice(input: CreateInvoiceInput, actorUserId: string) {
+  assertLineCap(input.lines);
   const kind = validateKind(input);
   const number = validateInvoiceInput(input);
   const withoutOrder = kind === "CREDIT_NOTE" || input.purchaseOrderId ? null : validateWithoutOrder(input);
