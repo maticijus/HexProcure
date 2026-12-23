@@ -1,3 +1,4 @@
+import { isDemo } from "@/lib/demo/mode";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -44,7 +45,7 @@ async function loadPoContext(purchaseOrderId: string): Promise<{ currency: strin
 export async function POST(request: Request) {
   try {
     const actor = await getActor(request);
-    const ocrUrl = process.env.INTEGRATION_OCR_URL;
+    const ocrUrl = isDemo() ? undefined : process.env.INTEGRATION_OCR_URL;
     if (!ocrUrl) {
       return NextResponse.json(
         { error: { code: "NOT_CONFIGURED", message: "Set INTEGRATION_OCR_URL to enable OCR intake" } },

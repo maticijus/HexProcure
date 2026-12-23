@@ -1,3 +1,4 @@
+import { isDemo } from "@/lib/demo/mode";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import React from "react";
@@ -203,7 +204,7 @@ export type MailTransportLike = (message: {
 
 export function defaultMailTransport(): MailTransportLike | null {
   const smtpUrl = process.env.SMTP_URL;
-  if (!smtpUrl) return null;
+  if (!smtpUrl || isDemo()) return null;
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- see note in integrations/email.ts
   const nodemailer = require("nodemailer") as {
     createTransport: (url: string) => { sendMail: (m: unknown) => Promise<unknown> };

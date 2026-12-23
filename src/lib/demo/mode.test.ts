@@ -80,7 +80,7 @@ describe("outbound integrations in the demo, whatever the environment holds", ()
 
   it("registers no webhook, CSV or QuickBooks connector", async () => {
     await db.insert(integrationEvents).values({
-      type: "INVOICE_APPROVED",
+      eventType: "INVOICE_APPROVED",
       payload: { invoiceId: "i1", invoiceNumber: "N1", supplier: "S", currency: "EUR", totalMinor: 100 },
     });
     registerConfiguredConnectors();

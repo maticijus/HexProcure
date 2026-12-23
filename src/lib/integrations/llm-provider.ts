@@ -1,3 +1,4 @@
+import { isDemo } from "@/lib/demo/mode";
 import Anthropic from "@anthropic-ai/sdk";
 import type { PoLineContext, RawExtractedLine } from "@/domain/invoice-lines";
 import { DomainError } from "@/lib/services/p2p";
@@ -210,6 +211,6 @@ export class NoopLlmProvider implements LlmProvider {
 
 export function getLlmProvider(env: Record<string, string | undefined> = process.env): LlmProvider {
   const apiKey = env.ANTHROPIC_API_KEY;
-  if (!apiKey) return new NoopLlmProvider();
+  if (!apiKey || isDemo(env)) return new NoopLlmProvider();
   return new AnthropicLlmProvider({ apiKey, model: env.INTEGRATION_LLM_MODEL || DEFAULT_LLM_MODEL });
 }

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkCsrfOrigin, limitsPerMinute } from "@/lib/api/request-guards";
 import { rateLimit } from "@/lib/api/rate-limit";
+import { DEMO_IMPORT_PER_MIN, isDemo, isDemoImport, isDemoRefused } from "@/lib/demo/mode";
 
 const PUBLIC_PATHS = [
   "/login",
@@ -31,9 +32,18 @@ export async function proxy(request: NextRequest) {
     const isAuth = PUBLIC_API_PATHS.some((p) => pathname.startsWith(p));
     const limits = limitsPerMinute();
     const isRead = request.method === "GET" || request.method === "HEAD";
-    const limit = isAuth ? limits.auth : isRead ? limits.read : limits.mutation;
+    let limit = isAuth ? limits.auth : isRead ? limits.read : limits.mutation;
+    if (isDemo() && isDemoImport(request.method, pathname)) limit = Math.min(limit, DEMO_IMPORT_PER_MIN);
     const limited = await rateLimit(request, limit, 60_000, isAuth ? "auth" : "api");
     if (limited) return limited;
+  }
+
+  // before the public paths: self-registration and password reset are on the list
+  if (isDemo() && isDemoRefused(request.method, pathname)) {
+    return NextResponse.json(
+      { error: { code: "DEMO_MODE", message: "This action is turned off in the demo." } },
+      { status: 403 },
+    );
   }
 
   if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {

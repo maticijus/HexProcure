@@ -1,3 +1,4 @@
+import { isDemo } from "@/lib/demo/mode";
 import { formatMoney } from "@/lib/format";
 import type { Connector, IntegrationEvent } from "./types";
 
@@ -128,7 +129,7 @@ import nodemailer from "nodemailer";
 
 function defaultTransport(): MailTransport | null {
   const smtpUrl = process.env.SMTP_URL;
-  if (!smtpUrl) return null;
+  if (!smtpUrl || isDemo()) return null;
   const sender = nodemailer.createTransport(smtpUrl);
   return (message) =>
     sender.sendMail({ ...message, from: process.env.SMTP_FROM } as MailMessage & {

@@ -64,6 +64,21 @@ POST suppliers/*/archive
 PUT suppliers/*/bank-details
 POST suppliers/*/bank-details/confirm
 POST suppliers/import
+POST approval-rules
+PATCH approval-rules/*
+POST budgets
+PATCH budgets/*
+PATCH categories/*
+POST contracts
+PATCH contracts/*
+DELETE contracts/*
+POST contracts/*/activate
+POST contracts/*/renew
+POST contracts/*/terminate
+POST cost-centers
+PATCH cost-centers/*
+POST suppliers
+PATCH suppliers/*
 `.trim().split("\n").map((line) => line.replace(" ", " /api/v1/"));
 
 const files = readdirSync(API, { recursive: true, encoding: "utf8" }).filter((f) => /(^|\/)route\.tsx?$/.test(f));
