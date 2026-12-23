@@ -13,6 +13,10 @@ export async function register() {
     );
   }
   appTimeZone();
+  if (process.env.HEXPROCURE_FIRST_ADMIN_EMAIL && process.env.HEXPROCURE_FIRST_ADMIN_PASSWORD) {
+    const { createFirstAdmin } = await import("@/lib/services/first-admin");
+    await createFirstAdmin();
+  }
 
   const intervalMs = Number(process.env.INTEGRATION_DISPATCH_INTERVAL_MS);
   if (!Number.isInteger(intervalMs) || intervalMs <= 0) return;
