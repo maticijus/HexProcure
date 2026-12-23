@@ -63,7 +63,7 @@ export const invoiceRules: Messages = {
   "invoice_rules.param.currency": "Währung",
   "invoice_rules.param.toleranceMinor": "Toleranz in kleinsten Währungseinheiten",
   "invoice_rules.param.maxAgeDays": "Ältestes Ausstellungsdatum in Tagen",
-  "invoice_rules.param.maxFutureDays": "Spätestes Ausstellungsdatum in Tagen im Voraus",
+  "invoice_rules.param.maxFutureDays": "Spätestes Ausstellungsdatum, Tage in der Zukunft",
   "invoice_rules.param.prefixes": "Zulässige Präfixe, durch Kommas getrennt",
   "invoice_rules.param.prefixLetters": "Präfixbuchstaben",
   "invoice_rules.param.digits": "Ziffern",
@@ -75,6 +75,6 @@ export const invoiceRules: Messages = {
   "invoice_rules.set.apply_another_confirm": "Den aktiven Satz durch die Vorlage {title} ersetzen? Ihre Änderungen am aktiven Satz gehen verloren.",
   "invoice_rules.err.stale": "Der Regelsatz wurde inzwischen geändert. Die Seite zeigt jetzt den neuen Stand.",
   "invoice_rules.err.amount": "Geben Sie einen Betrag wie 1000.00 und eine Währung ein.",
-  "invoice_rules.err.rates": "Geben Sie Sätze in Prozent ein, zum Beispiel 20, 5, 0.",
+  "invoice_rules.err.rates": "Geben Sie Steuersätze in Prozent ein, zum Beispiel 20, 5, 0.",
   "invoice_rules.err.number": "Geben Sie eine ganze Zahl ein.",
 };

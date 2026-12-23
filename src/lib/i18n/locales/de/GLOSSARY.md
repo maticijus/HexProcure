@@ -19,6 +19,8 @@ German of Germany, formal address ("Sie"). No gender characters inside words. On
 | Credit note | Gutschrift | Gutschrift des Lieferanten (Rechnungskorrektur), nicht die Gutschrift nach § 14 Abs. 2 UStG; record it with "erfassen" |
 | Billed, invoiced | berechnet | |
 | Computed | errechnet | |
+| VAT | Umsatzsteuer | the directive keeps its name, Mehrwertsteuerrichtlinie |
+| Category code | Code | |
 | Received not invoiced | geliefert, noch nicht in Rechnung gestellt | |
 | Credited invoice | Rechnung zur Gutschrift | |
 | Request (failed action) | Vorgang | "Anfrage" is the RFQ |
