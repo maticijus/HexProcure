@@ -28,4 +28,11 @@ describe("German locale", () => {
     const bad = Object.entries(de()).filter(([, v]) => /\p{L}[*:_](in|innen)\b|\p{Ll}Innen\b|[\u2013\u2014\u2019]/u.test(v));
     expect(bad).toEqual([]);
   });
+
+  // Wordings a review found wrong or doubled; GLOSSARY.md has the term to use.
+  it("uses no retired wording", () => {
+    const retired =
+      /Leser\b|Prüfprotokoll|(?<![Bb]estell)[Aa]nforderung|UNGÜLTIG|für ungültig|Gutschrift erstellen|ganze Menge|Läuft aus|Speichern(\.\.\.|…)|Fatal|Kürzel/;
+    expect(Object.entries(de()).filter(([, v]) => retired.test(v))).toEqual([]);
+  });
 });
