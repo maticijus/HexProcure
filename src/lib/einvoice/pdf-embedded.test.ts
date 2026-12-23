@@ -7,6 +7,7 @@ import {
   EInvoicePdfRefusal,
   KNOWN_EINVOICE_NAMES,
   MAX_PDF_BYTES,
+  MAX_PDF_VALUES,
   MAX_PDF_XML_BYTES,
   PDF_REFUSALS,
   type EInvoicePdfRule,
@@ -903,5 +904,14 @@ describe("a #xx escape in a name", () => {
     expect(refusal(b.toBytes())).toBe("PDF_ENCRYPTED");
     const escaped = pdfWithAttachments([one("factur-x.xml", { encoding: { filter: "/Flate#44ecode", bytes: zlibStored(CII) } })]);
     expect(Buffer.from(read(escaped).xml).equals(Buffer.from(CII))).toBe(true);
+  });
+});
+
+describe("an object stream header is charged before it is read", () => {
+  it("64 object streams of 50,000 pairs are refused PDF_LIMIT at the first header, which is never scanned", () => {
+    const work = { scanned: 0, values: 0, subsections: 0, decoded: 0 };
+    expect(() => extractEInvoiceXml(fixture("attacks/object-stream-pairs.pdf"), work)).toThrow(PDF_REFUSALS.PDF_LIMIT);
+    expect(work.values).toBeGreaterThan(MAX_PDF_VALUES);
+    expect(work.scanned).toBeLessThan(10_000);
   });
 });
