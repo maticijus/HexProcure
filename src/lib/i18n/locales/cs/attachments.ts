@@ -6,7 +6,7 @@ export const attachments: Messages = {
   "attachments.recent_attachments": "Nedávné přílohy",
   "attachments.file_pdf_png_jpeg_webp": "Soubor (pdf/png/jpeg/webp/txt/zip · max. 10\u00a0MB)",
   "attachments.attach_to": "Připojit k",
-  "attachments.document_type": "Typ dokladu",
+  "attachments.document_type": "Typ dokumentu",
   "attachments.attachments": "Přílohy",
   "attachments.type_requisition": "Požadavek na nákup",
   "attachments.type_purchase_order": "Objednávka",

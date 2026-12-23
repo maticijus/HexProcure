@@ -24,7 +24,7 @@ export const login: Messages = {
   "login.new_password_hint": "Alespoň 8 znaků.",
   "login.set_password": "Nastavit heslo",
   "login.link_incomplete": "Tento odkaz je neúplný nebo už použitý. Otevřete znovu odkaz z e-mailu, nebo si vyžádejte nový.",
-  "login.demo_title": "Demo přihlášení",
+  "login.demo_title": "Demo účty",
   "login.demo_password": "Heslo pro všechny čtyři:",
   "login.demo_shared": "Vše, co zadáte, vidí všichni. Nepoužívejte skutečné údaje.",
 };

@@ -6,7 +6,7 @@ export const dashboard: Messages = {
   "dashboard.open_requisitions": "Otevřené požadavky",
   "dashboard.monthly_budget": "Měsíční rozpočet",
   "dashboard.reserved_this_month": "Rezervováno tento měsíc",
-  "dashboard.invoice_exceptions": "Nesoulady faktur",
+  "dashboard.invoice_exceptions": "Faktury s nesouladem",
   "dashboard.welcome": "Vítejte zpět, {name}",
   "dashboard.spend_overview": "Přehled výdajů, {month}",
   "dashboard.budget_title": "Čerpání rozpočtu",

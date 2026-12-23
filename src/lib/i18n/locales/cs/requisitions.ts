@@ -32,7 +32,7 @@ export const requisitions: Messages = {
   "requisitions.pending": "čeká",
   "requisitions.submitting": "Předkládání...",
   "requisitions.create_requisition": "Vytvořit požadavek",
-  "requisitions.withdraw": "Stáhnout",
+  "requisitions.withdraw": "Vzít zpět",
   "requisitions.edit": "Upravit",
   "requisitions.cancel": "Zrušit požadavek",
   "requisitions.confirm_cancel": "Zrušit tento požadavek? Tuto akci nelze vrátit zpět.",

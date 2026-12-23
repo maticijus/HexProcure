@@ -6,7 +6,7 @@ export const agentTokens: Messages = {
   "agent_tokens.create_title": "Vytvořit token agenta",
   "agent_tokens.name": "Název tokenu",
   "agent_tokens.label": "Jméno agenta zobrazené v auditním protokolu",
-  "agent_tokens.scopes": "Oprávnění (agent nikdy nesmí víc, než dovoluje role jeho vlastníka)",
+  "agent_tokens.scopes": "Oprávnění (agent nikdy nemůže udělat víc, než dovoluje role jeho vlastníka)",
   "agent_tokens.limits": "Limity pro automatické schválení (nechte prázdné, aby každá objednávka prošla běžným schvalováním)",
   "agent_tokens.per_order": "Na jednu objednávku",
   "agent_tokens.per_day": "Za 24 hodin, všechny objednávky dohromady",

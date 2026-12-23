@@ -23,6 +23,9 @@ Formal address (vykání). Buttons and actions use the infinitive ("Uložit"). I
 | Quote | nabídka | |
 | Sourcing | poptávky | navigation and page title |
 | Attachment | příloha | |
+| Document type | typ dokumentu | "doklad" stays for accounting documents |
+| Accruals | dohadné položky | open orders in the same view are no accrual; say "objednáno a nepřijato" |
+| Aging | stáří závazků | never "stáří" alone, which reads as old age |
 | Audit log | auditní protokol | |
 | Agent token | token agenta | |
 | Template (orders, rules) | šablona | |
@@ -38,7 +41,7 @@ The English says "tax", so the Czech says "daň". "DPH" appears only where the E
 | Net | bez daně |
 | Gross | s daní |
 | Tax id, tax number | daňové číslo |
-| Supply date | datum dodání |
+| Supply date | datum dodání nebo poskytnutí služby |
 | Due date (invoice) | datum splatnosti |
 | Due (RFQ) | termín |
 | Open amount | neuhrazená částka |
@@ -47,20 +50,22 @@ The English says "tax", so the Czech says "daň". "DPH" appears only where the E
 
 | English | Czech | Meaning |
 |---|---|---|
-| Cancel | Zrušit | close a dialog, or cancel an order, requisition, RFQ, payment file. English uses one word too, and each button or question names its object or sits inside its dialog |
+| Cancel | Zrušit | close a dialog, or cancel an order, requisition, RFQ, payment file. English uses one word too, and each button or question names its object or sits inside its dialog. In the contract forms the close button is "Zpět", because "Ukončit smlouvu" stands beside it |
 | Void | Stornovat | credit note |
 | Reject | Zamítnout | approval decision, invoice |
-| Withdraw | Stáhnout | own requisition, a quote |
-| Revoke | Odvolat | token |
+| Withdraw | Vzít zpět | own requisition, a quote. Never "stáhnout", which is Download |
+| Download | Stáhnout | |
+| Revoke | Odvolat | token. Sessions are ended: "Přihlášení ukončena" |
 | Release | Uvolnit | an invoice from a payment file |
 | Terminate | Ukončit | contract |
 | Close | Uzavřít | quoting, a record |
 | Undo (payment) | Vrátit zpět záznam platby | removes the record; "vrátit platbu" would read as a refund |
-| Reset (a rule) | Vrátit podle šablony | "Obnovit" is only restore and password reset |
-| Renew, renewal (contract) | Prodloužit, prodloužení | |
+| Reset (a rule) | Obnovit podle šablony | "Obnovit" alone is restore and password reset |
+| Extend end date (contract) | Posunout datum ukončení | a date is moved |
+| Renew, renewal (contract) | Prodloužit, prodloužení | automatic renewal and the audit entry |
 | Payables | závazky | open invoices |
-| Commitment | příslib | ordered, not yet received |
-| Payment terms | platební podmínky | |
+| Commitment | objednáno, nepřijato | ordered, not yet received. Not "příslib" |
+| Payment terms (days) | splatnost | |
 | Delete | Smazat | |
 | Remove | Odebrat | a line |
 | Submit | Předložit | requisition, invoice again |
@@ -92,7 +97,7 @@ Upper case where the English is upper case. A sentence that names a status uses 
 | SENT | ODESLÁNO |
 | AWARDED | PŘIDĚLENO |
 | RECEIVED (quote) | DORUČENO |
-| WITHDRAWN | STAŽENO |
+| WITHDRAWN | VZATO ZPĚT |
 | UNPAID | NEZAPLACENO |
 | PAID | ZAPLACENO |
 | SCHEDULED | NAPLÁNOVÁNO |

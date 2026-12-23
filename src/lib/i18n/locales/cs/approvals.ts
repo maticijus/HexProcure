@@ -9,6 +9,6 @@ export const approvals: Messages = {
   "approvals.created_by_agent": "Vytvořil agent {label}",
   "approvals.submitted_by_agent": "Předložil agent {label}",
   "approvals.and_more": "a další: {count}",
-  "approvals.waiting": "Položky čekající na vaši akci v roli {role}",
+  "approvals.waiting": "Položky čekající na vaši akci, role: {role}",
   "approvals.own_request_note": "Tento požadavek pochází od vás, proto jej schvaluje jiná osoba",
 };
