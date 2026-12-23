@@ -39,7 +39,6 @@ POST invoices/*/void
 POST invoices/import
 POST locale
 POST order-templates
-POST order-templates/run
 POST payment-files
 POST payment-files/*/cancel
 POST payment-files/*/items/*/release

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -116,6 +116,17 @@ describe("scripts/demo-reset.sh", () => {
     expect(code).not.toBe(0);
     expect(err).toContain("demo-reset:");
     expect(out + err).not.toContain("invented-value");
+  });
+
+  it("names docker when it is not on the PATH, and leaves nothing behind", () => {
+    const bare = path.join(dir, "bare"); // a CI runner has docker in /usr/bin, so the PATH holds the shell alone
+    mkdirSync(bare);
+    symlinkSync("/bin/sh", path.join(bare, "sh"));
+    const { code, err } = run({ PATH: bare });
+    expect(code).not.toBe(0);
+    expect(err).toBe("demo-reset: docker is not on the PATH\n");
+    expect(existsSync(envFile())).toBe(false);
+    expect(existsSync(lock())).toBe(false);
   });
 
   it("takes a lock, releases it on every exit, and refuses while another run holds it", () => {

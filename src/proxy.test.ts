@@ -129,9 +129,9 @@ describe("demo mode", () => {
   it("limits a CSV import and a purchase order PDF too, only with the switch", async () => {
     const pdf = "/api/v1/purchase-orders/6b0e8c3e-1d5a-4a57-9a8a-3f5f1d2b7c11/pdf";
     for (const [method, path, limit] of [
-      ["POST", "/api/v1/suppliers/import", 10],
-      ["POST", "/api/v1/cost-centers/import", 10],
-      ["POST", "/api/v1/categories/import", 10],
+      ["POST", "/api/v1/suppliers/import", 2],
+      ["POST", "/api/v1/cost-centers/import", 2],
+      ["POST", "/api/v1/categories/import", 2],
       ["GET", pdf, DEMO_PDF_PER_MIN],
       ["HEAD", pdf, DEMO_PDF_PER_MIN],
     ] as const) {
@@ -169,6 +169,29 @@ describe("demo mode", () => {
       vi.stubEnv("HEXPROCURE_DEMO", "");
       expect((await call(method, path, `10.1.0.${i}`, headers)).status, `${label} without`).toBe(200);
     }
+  });
+
+  it("caps a normal body at 32 KiB and a recurring order template at 8 KiB, only with the switch", async () => {
+    const cases = [
+      ["POST", "/api/v1/requisitions", 32 * 1024],
+      ["POST", "/api/v1/order-templates", 8 * 1024],
+      ["POST", "/API/v1/order%2Dtemplates/", 8 * 1024],
+      ["PATCH", "/api/v1/order-templates/x", 8 * 1024], // no such route today; one that edits a template is covered when it comes
+    ] as const;
+    for (const [i, [method, path, cap]] of cases.entries()) {
+      const send = async (length: number) => (await call(method, path, `10.3.0.${i}`, { "content-length": String(length) })).status;
+      vi.stubEnv("HEXPROCURE_DEMO", "1");
+      expect(await send(cap), `${method} ${path}`).toBe(200);
+      expect(await send(cap + 1), `${method} ${path} over the cap`).toBe(413);
+      vi.stubEnv("HEXPROCURE_DEMO", "");
+      expect(await send(cap + 1), `${method} ${path} without`).toBe(200);
+    }
+  });
+
+  it("refuses to run the recurring templates, and still takes a new template", async () => {
+    vi.stubEnv("HEXPROCURE_DEMO", "1");
+    expect((await call("POST", "/api/v1/order-templates/run")).status).toBe(403);
+    expect((await call("POST", "/api/v1/order-templates")).status).toBe(200);
   });
 
   it("gives the four file imports their own cap, by exact route and method", async () => {
