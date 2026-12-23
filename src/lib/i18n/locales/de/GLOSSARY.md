@@ -21,7 +21,7 @@ German of Germany, formal address ("Sie"). No gender characters inside words. On
 | Computed | errechnet | |
 | VAT | Umsatzsteuer | the directive keeps its name, Mehrwertsteuerrichtlinie |
 | Category code | Code | |
-| Received not invoiced | geliefert, noch nicht in Rechnung gestellt | |
+| Received not invoiced | erhalten, noch nicht in Rechnung gestellt | goods and services |
 | Credited invoice | Rechnung zur Gutschrift | |
 | Request (failed action) | Vorgang | "Anfrage" is the RFQ |
 | Approval, approve, reject | Genehmigung, genehmigen, ablehnen | "freigeben" is not used |

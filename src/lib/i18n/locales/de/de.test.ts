@@ -32,7 +32,7 @@ describe("German locale", () => {
   // Wordings a review found wrong or doubled; GLOSSARY.md has the term to use.
   it("uses no retired wording", () => {
     const retired =
-      /Leser\b|Prüfprotokoll|(?<![Bb]estell)[Aa]nforderung|UNGÜLTIG|für ungültig|Gutschrift erstellen|ganze Menge|Läuft aus|Speichern(\.\.\.|…)|Fatal|Kürzel/;
+      /Leser\b|Prüfprotokoll|(?<![Bb]estell)[Aa]nforderung|UNGÜLTIG|für ungültig|Gutschrift erstellen|ganzer? Menge|E-Mail erreicht|Läuft aus|Speichern(\.\.\.|…)|Fatal|Kürzel/;
     expect(Object.entries(de()).filter(([, v]) => retired.test(v))).toEqual([]);
   });
 });
