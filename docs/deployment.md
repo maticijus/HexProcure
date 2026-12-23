@@ -589,7 +589,9 @@ volume, reseeds the database and starts the app. If the build fails, the running
 demo stays as it was. If the seed fails, the app stays stopped. The app answers
 on `127.0.0.1:3100`; set `HEXPROCURE_DEMO_PORT` in `.env.demo` for another port.
 Behind a reverse proxy (§6) also set `TRUST_PROXY=true` in `.env.demo`, or all
-visitors share one rate limit.
+visitors share one rate limit. Without `REDIS_URL` the limit counts each full
+address, so a visitor with an IPv6 network can get past it by changing address:
+set `REDIS_URL` too, or limit by network at the proxy.
 
 Only one run works at a time: a second one stops with a message. The lock is the
 folder `.env.demo.lock`. If a run was killed, the lock stays; the next run takes
@@ -598,7 +600,9 @@ it over after two hours, or you remove the folder.
 The script refuses when containers of the project `hexprocure-demo` were made
 from another Compose file. That happens when a normal install sits in a folder
 named `hexprocure-demo`: rename that folder or give the install its own project
-name.
+name. Do that also for an install that is down: its volumes keep the names
+`hexprocure-demo_pgdata` and `hexprocure-demo_uploads`, the script does not see
+them, and the demo would start on them.
 
 Nightly reset from cron. Keep the log outside the checkout: a file that changes
 in there makes Docker build the app again on every run.
@@ -610,7 +614,9 @@ in there makes Docker build the app again on every run.
 `app` may use 1 CPU and 1 GiB of memory, `db` 1 CPU and 512 MiB, and each keeps
 at most 30 MB of logs. The size of the database is not limited: visitors can
 still add data until the next reset, so give a public demo its own disk or its
-own host.
+own host. Measured with one address that used seven groups of routes at their
+limits: about 23 MB in one minute, which would be 1.4 GB an hour. More addresses
+add more.
 
 What `HEXPROCURE_DEMO=1` does:
 
@@ -618,17 +624,22 @@ What `HEXPROCURE_DEMO=1` does:
 - answers 403 `DEMO_MODE` to: attachment upload, API token creation and
   revocation, self-registration, password reset, invitations, user changes,
   session revocation, OCR extraction, sending a purchase order, QuickBooks
-  connect and disconnect, and the integration dispatch route;
+  connect and disconnect, the integration dispatch route, and the run of due
+  recurring orders (creating a recurring order stays on);
 - turns mail, the webhook, CSV and QuickBooks connectors, OCR, LLM extraction and
   S3 off, whatever `.env.demo` holds;
-- answers 413 to a changing API request over 64 KiB, and 411 to one that is sent
-  chunked; a request without a body passes. The e-invoice import and the three CSV
-  imports keep their own caps (10 MiB and 1 MiB). An imported invoice with several
-  hundred lines can therefore be read but not saved in the demo;
-- lets the e-invoice import and the CSV imports through only while the visitor has
-  made fewer than 10 calls to the same group (`/api/v1/invoices`, `/api/v1/suppliers`
-  and so on) in the last minute, and the purchase order PDF only after fewer than
-  5 calls to `/api/v1/purchase-orders`.
+- answers 413 to a changing API request over 32 KiB (8 KiB for a recurring order),
+  and 411 to one that is sent chunked or whose `Content-Length` is not a plain
+  number; a request without a body passes. The e-invoice import and the three CSV
+  imports keep their own caps (10 MiB and 1 MiB). An imported invoice with more
+  than about 120 lines can therefore be read but not saved in the demo, and a
+  sourcing event with 30 lines of 500 characters is too large when most of them
+  are not ASCII;
+- lets the e-invoice import through only while the visitor has made fewer than
+  10 calls to `/api/v1/invoices` in the last minute, a CSV import only after fewer
+  than 2 calls to the same group (`/api/v1/suppliers`, `/api/v1/cost-centers`,
+  `/api/v1/categories`), and the purchase order PDF only after fewer than 5 calls
+  to `/api/v1/purchase-orders`.
 
 Everything else stays on, including approval rules and budgets: a visitor can
 change them until the next reset.
