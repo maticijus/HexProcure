@@ -195,9 +195,11 @@ test("a second tab keeps its typed text at the switch and loads anew at its next
   await expect(tab.getByLabel("Name", { exact: true })).toHaveValue("Typed before");
   expect(await sameDocument()).toBe(true);
 
-  // A link.
+  // A link. Page code must not run while the tab reloads, so wait for that load (registered before the click).
+  const afterLink = tab.waitForEvent("load");
   await tab.getByRole("link", { name: en["nav.suppliers"], exact: true }).click();
-  await expect(tab.locator("html")).toHaveAttribute("lang", "en-x-pirate");
+  await afterLink;
+  expect(await tab.locator("html").getAttribute("lang")).toBe("en-x-pirate");
   await expect(tab.getByRole("link", { name: pirate.messages["nav.suppliers"]!, exact: true })).toBeVisible();
   expect(new URL(tab.url()).pathname).toBe("/suppliers");
   expect(await sameDocument()).toBe(false);
@@ -209,9 +211,12 @@ test("a second tab keeps its typed text at the switch and loads anew at its next
   await mark();
   await switchTo("English", "en");
   expect(await sameDocument()).toBe(true);
+  const afterSave = tab.waitForEvent("load");
   await tab.getByRole("button", { name: pirate.messages["admin.save_changes"]! }).click();
-  await tab.waitForURL((url) => url.pathname === "/admin/cost-centers" && url.search === "");
-  await expect(tab.locator("html")).toHaveAttribute("lang", "en");
-  await expect.poll(sameDocument).toBe(false);
+  await afterSave;
+  const { pathname, search } = new URL(tab.url());
+  expect({ pathname, search }).toEqual({ pathname: "/admin/cost-centers", search: "" });
+  expect(await tab.locator("html").getAttribute("lang")).toBe("en");
+  expect(await sameDocument()).toBe(false);
   await context.close();
 });
