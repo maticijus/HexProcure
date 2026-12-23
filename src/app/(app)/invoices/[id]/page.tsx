@@ -215,7 +215,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         </Card>
       )}
       <CreditNoteVoid invoiceId={id} facts={{ kind: invoice.kind as "INVOICE" | "CREDIT_NOTE", status: invoice.status as InvoiceStatusValue, approvedById: invoice.approvedBy?.id ?? null }} viewer={{ id: user.id, role: user.role }} />
-      <InvoiceActions invoiceId={id} actions={actions} />
+      <InvoiceActions invoiceId={id} actions={actions} creditNote={creditNote} />
     </div>
   );
 }

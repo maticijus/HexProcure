@@ -42,6 +42,7 @@ This page is the exact reference for how each feature behaves at its edges. The 
 
 - Second person: the person who requested a requisition cannot approve it, and the person who entered an invoice (with or without an order) or a credit note cannot approve it; no person decides two steps of one invoice without an order. An ADMIN is bound by all of these rules. A reject is not bound by them: the requester can reject their own requisition, and the role of the current step or an ADMIN can reject an invoice they entered. An ADMIN can add a second ADMIN account in `/admin/users` and use it as the second person; no control stops that.
 - An invoice entered with an API token counts as entered by the token's owner, so that user cannot approve it in a session.
+- An ADMIN can mint an agent token owned by another user, enter an invoice through that token and approve it in their own session, because the invoice counts as entered by the other user; no control stops that.
 - An install where only one active user holds the role that must approve (or ADMIN) cannot approve what that user requested or entered. The refusal is 403 and the message names the role ("No other active user holds the role ... add one to approve this ...").
 - A row from before migration 0029 that has no recorded creator or approver (no audit row `CREATED` or `APPROVED` to fill it from) is not held by the person rules: the rule that needs the missing fact is skipped, and the audit row of the approval says `enteredByUnknown`, the one of a void `approverUnknown`.
 

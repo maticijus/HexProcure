@@ -100,7 +100,7 @@ async function resolveConflict(client: ApiClient, id: string, error: ApiError) {
     return uncertain(id, "An earlier attempt with this request_id never reported back. The requisition is still a DRAFT. Check get_request_status once more; submitting is guarded by the requisition's state, so one further submit cannot double-order.");
   }
   if (error.code === "IDEMPOTENCY_UNCERTAIN") {
-    return uncertain(id, `An earlier attempt with this request_id never reported back, and the status read is ${typeof state === "string" ? state : "unknown"}. Call get_request_status before doing anything else; do not submit again.`);
+    return uncertain(id, `An earlier attempt with this request_id never reported back, and the status read is unknown. Call get_request_status before doing anything else; do not submit again.`);
   }
   const rejected = { outcome: "REJECTED", requisition_id: id, reason: { code: error.code, message: error.message }, message: describeError(error, { write: true }) };
   return { isError: true, content: [{ type: "text" as const, text: json(rejected) }] };
@@ -139,7 +139,7 @@ export function registerRequisitionTools(server: McpServer, client: ApiClient) {
     { requisition_id: uuid },
     async (a) => {
       const status = (await client.get(`/requisitions/${a.requisition_id}/status`)) as { nextAction?: string };
-      const known = status.nextAction !== undefined && status.nextAction in NEXT_ACTION_HINT;
+      const known = status.nextAction !== undefined && Object.hasOwn(NEXT_ACTION_HINT, status.nextAction);
       return ok({ ...status, next_action: known ? status.nextAction : "UNKNOWN", next_action_hint: known ? NEXT_ACTION_HINT[status.nextAction!] : undefined });
     },
   );

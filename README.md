@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/banner.jpg" alt="HexProcure banner: a hexagon mark and the line Open-source procure-to-pay for small business, beside a cartoon of three colleagues in an office with parcels"></p>
+<p align="center"><img src="docs/assets/banner.jpg" alt="HexProcure banner: a hexagon mark and the line Open-core procure-to-pay for small business, beside a cartoon of three colleagues in an office with parcels"></p>
 
 # HexProcure
 

@@ -9,12 +9,19 @@ import { t } from "@/lib/i18n";
 
 const BUTTON = BTN_PRIMARY;
 
-export function InvoiceActions({ invoiceId, actions }: { invoiceId: string; actions: Actions }) {
+export function InvoiceActions({ invoiceId, actions, creditNote }: { invoiceId: string; actions: Actions; creditNote: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
+
+  const blockedKey =
+    actions.approveBlockedBy !== "ENTERED_BY_ACTOR"
+      ? "invoices.approve_blocked_earlier"
+      : creditNote
+        ? "invoices.approve_blocked_entered_credit_note"
+        : "invoices.approve_blocked_entered";
 
   async function run(action: "match" | "approve" | "reject", body?: unknown) {
     setBusy(true);
@@ -31,7 +38,7 @@ export function InvoiceActions({ invoiceId, actions }: { invoiceId: string; acti
       {actions.canApprove && <button onClick={() => run("approve")} disabled={busy} className={BUTTON}>{t("invoices.approve_invoice")}</button>}
       {actions.approveBlockedBy && (
         <p data-testid="approve-blocked" className="text-sm text-gray-600">
-          {t(actions.approveBlockedBy === "ENTERED_BY_ACTOR" ? "invoices.approve_blocked_entered" : "invoices.approve_blocked_earlier")}
+          {t(blockedKey)}
         </p>
       )}
       {actions.canReject && !rejecting && (
