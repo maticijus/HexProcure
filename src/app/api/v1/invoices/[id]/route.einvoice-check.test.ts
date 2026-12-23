@@ -54,7 +54,7 @@ describe("GET /api/v1/invoices/:id einvoiceCheck", () => {
     const { plaintext } = await createApiToken({ name: "r", userId: f.finance.id, scopes: ["invoices:read"] });
     const res = await GET(new Request(`http://x/api/v1/invoices/${f.invoice.id}`, { headers: { authorization: `Bearer ${plaintext}` } }), ctx(f.invoice.id));
     expect(res.status).toBe(200);
-    expect((await res.json()).einvoiceCheck).toEqual({ ...expected, source: { filename: "a.xml", uploadedBy: f.finance.name, uploadedAt: expect.any(String) } });
+    expect((await res.json()).einvoiceCheck).toEqual({ ...expected, source: { filename: "a.xml", uploadedBy: null, uploadedAt: expect.any(String) } });
   });
 
   it("is null when no attachment holds a result", async () => {

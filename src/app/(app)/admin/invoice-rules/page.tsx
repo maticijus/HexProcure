@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { getActiveRuleSet, listRuleTemplates } from "@/lib/services/invoice-rule-sets";
 import { t } from "@/lib/i18n";
+import { DomainError } from "@/lib/services/p2p/shared";
 import { ReadOnlyRule } from "./ReadOnlyRule";
 import { newKeys } from "./newKeys";
 import { RuleRow } from "./RuleRow";
@@ -54,12 +55,37 @@ function LeftToUser({ items }: { items: Template["leftToUser"] }) {
   );
 }
 
+/** The stored set cannot be parsed: say so, and give an admin the two ways out. */
+function Unreadable({ title, message, templates }: { title: string; message: string; templates: Template[] | null }) {
+  return (
+    <div>
+      <PageHeader title={title} />
+      <p data-testid="rules-unreadable" role="alert" className="rounded-lg bg-red-50 text-red-900 text-[13px] px-4 py-3 mb-4">
+        {message}
+      </p>
+      {templates && (
+        <div className="flex flex-wrap gap-3 mb-6">
+          <SetButton kind="turn_off" />
+          {templates.map((x) => (
+            <SetButton key={x.key} kind="replace" templateKey={x.key} title={x.title} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default async function InvoiceRulesPage() {
   const user = await userWithRole(["ADMIN", "FINANCE"]);
   const title = t("nav.invoice_rules");
   if (!user) return <NoAccess title={title} who={t("admin.who_admin_finance")} />;
   const admin = user.role === "ADMIN";
-  const [templates, set] = await Promise.all([listRuleTemplates(user.id), getActiveRuleSet(user.id)]);
+  const templates = await listRuleTemplates(user.id);
+  const set = await getActiveRuleSet(user.id).catch((error: unknown) => {
+    if (error instanceof DomainError && error.code === "INVALID_STATE") return error;
+    throw error;
+  });
+  if (set instanceof DomainError) return <Unreadable title={title} message={set.message} templates={admin ? templates : null} />;
   const tpl = set ? templates.find((x) => x.key === set.templateKey) : undefined;
   const changed = new Map(set?.diff.changed.map((c) => [c.key, c.members]));
   const applier = set?.appliedByUserId

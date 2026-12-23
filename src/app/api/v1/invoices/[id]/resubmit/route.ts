@@ -16,6 +16,9 @@ export async function POST(
     const { id } = await params;
     assertUuid(id);
     const body = await readJson<Partial<CreateInvoiceInput> | null>(request);
+    if (body?.number != null && typeof body.number !== "string") {
+      throw new DomainError("VALIDATION", "number must be a string");
+    }
     if (!body || typeof body !== "object" || !body.supplierId || typeof body.number !== "string" || !body.number.trim() || !Array.isArray(body.lines) || body.lines.length === 0) {
       throw new DomainError("VALIDATION", "supplierId, number and at least one invoice line are required");
     }

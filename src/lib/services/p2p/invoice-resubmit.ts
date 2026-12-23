@@ -3,11 +3,11 @@ import { db } from "@/lib/db";
 import { invoiceApprovals, invoiceLines, invoices } from "@/lib/db/schema";
 import { mayResubmit } from "@/domain/invoice-resubmit";
 import { resolvePaymentTerms } from "@/domain/dates";
-import { assertSession, audit, DomainError, pgErrorCode } from "./shared";
+import { assertSession, audit, DomainError, pgError, pgErrorCode } from "./shared";
 import { loadApprovalChain } from "./approval-chain";
 import { assertFinanceOrAdmin } from "./invoice-payment";
 import type { CreateInvoiceInput } from "./invoice-core";
-import { assertActiveCostCenters, assertInvoiceLinesBelongToPo, validateInvoiceInput, validateWithoutOrder } from "./invoices";
+import { assertActiveCostCenters, assertInvoiceLinesBelongToPo, assertLineCap, validateInvoiceInput, validateWithoutOrder } from "./invoices";
 
 /** The body arrives untyped from the route: refuse a field of the wrong type with its name before any comparison. */
 function assertBodyTypes(input: CreateInvoiceInput) {
@@ -56,6 +56,7 @@ function assertSameIdentity(row: typeof invoices.$inferSelect, input: CreateInvo
  *  its row alone. A REJECTED invoice has no open credit note. Every refusal is checked again under the locks. */
 export async function resubmitInvoice(invoiceId: string, input: CreateInvoiceInput, actorUserId: string) {
   assertSession("An invoice can only be resubmitted in a signed-in session, not with an API token");
+  assertLineCap(input.lines);
   return db.transaction(async (tx) => {
     await assertFinanceOrAdmin(tx, actorUserId);
     const [peek] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
@@ -115,7 +116,7 @@ export async function resubmitInvoice(invoiceId: string, input: CreateInvoiceInp
         .where(and(eq(invoices.id, invoiceId), eq(invoices.status, "REJECTED")))
         .returning();
     } catch (error) {
-      if (pgErrorCode(error) === "23505") {
+      if (pgErrorCode(error) === "23505" && pgError(error).constraint === "invoice_supplier_number_uq") {
         throw new DomainError("INVALID_STATE", "Another open document of this supplier has this number");
       }
       throw error;
