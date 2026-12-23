@@ -341,16 +341,20 @@ export async function releasePaymentFileItem(fileId: string, itemId: string, inp
     if (!file) throw new DomainError("NOT_FOUND", "Payment file item not found");
     const [item] = await tx.select().from(paymentFileItems).where(and(eq(paymentFileItems.id, itemId), eq(paymentFileItems.paymentFileId, fileId)));
     if (!item) throw new DomainError("NOT_FOUND", "Payment file item not found");
-    const [inv] = await tx.select({ paymentStatus: invoices.paymentStatus }).from(invoices).where(eq(invoices.id, item.invoiceId)).for("update");
     const notScheduled = () => new DomainError("INVALID_STATE", "The invoice is not scheduled for payment", { rule: "INVOICE_NOT_SCHEDULED" });
-    const release = mayRelease(file, item, { paymentStatus: inv?.paymentStatus ?? "" }, role);
-    if (!release.ok) {
+    const assertReleasable = (paymentStatus: string) => {
+      const release = mayRelease(file, item, { paymentStatus }, role);
+      if (release.ok) return;
       if (release.reason === "CANCELLED") throw new DomainError("INVALID_STATE", "A cancelled payment file has nothing to release", { rule: "PAYMENT_FILE_CANCELLED" });
       if (release.reason === "NOT_SENT") throw new DomainError("INVALID_STATE", "Cancel the file instead; a single invoice is released only from a file marked as sent", { rule: "PAYMENT_FILE_NOT_SENT" });
       if (release.reason === "RELEASED") throw new DomainError("INVALID_STATE", "This item is already released", { rule: "ITEM_ALREADY_RELEASED" });
       if (release.reason === "PAID") throw new DomainError("INVALID_STATE", "The invoice is paid. Undo the payment first", { rule: "INVOICE_PAID" });
       throw notScheduled();
-    }
+    };
+    // The file and the item are judged first, as if the invoice were SCHEDULED, so their refusals do not wait on the invoice row.
+    assertReleasable("SCHEDULED");
+    const [inv] = await tx.select({ paymentStatus: invoices.paymentStatus }).from(invoices).where(eq(invoices.id, item.invoiceId)).for("update");
+    assertReleasable(inv?.paymentStatus ?? "");
     const [moved] = await tx
       .update(invoices)
       .set({ paymentStatus: "UNPAID" })

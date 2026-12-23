@@ -46,7 +46,7 @@ async function decide(tx: Tx, invoiceId: string, invoice: Invoice | undefined, a
  *  invoice sees the committed reject. A credit note and an invoice without an order take their own row alone: a credit
  *  note match or void locks note, credited invoice, then order, and a credited invoice is APPROVED, so it is refused
  *  before any lock. Kind and order never change, APPROVED and VOIDED are final, and everything read before
- *  the lock is checked again under it, so the read picks the right locks; */
+ *  the lock is checked again under it, so the read picks the right locks. */
 export async function rejectInvoice(invoiceId: string, input: { reason: unknown }, actorUserId: string) {
   assertSession("An invoice can only be rejected in a signed-in session, not with an API token");
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
