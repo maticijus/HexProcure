@@ -3,7 +3,7 @@ import type { Messages } from "../../index";
 export const purchaseOrders: Messages = {
   "purchaseOrders.invoiced": "Berechnet",
   "purchaseOrders.accepted": "Abgenommen",
-  "purchaseOrders.received": "Geliefert",
+  "purchaseOrders.received": "Erhalten",
   "purchaseOrders.ordered": "Bestellt",
   "purchaseOrders.view": "Ansehen",
   "purchaseOrders.purchase_orders": "Bestellungen",

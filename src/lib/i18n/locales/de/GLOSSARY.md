@@ -8,6 +8,12 @@ German of Germany, formal address ("Sie"). No gender characters inside words. On
 | Purchase order, PO | Bestellung | |
 | PO line | Bestellposition | |
 | Line | Position | |
+| Requisition (short, in nav and buttons) | Anforderung | |
+| RFQ (short) | Anfrage | |
+| Issue date | Ausstellungsdatum | |
+| Supply date | Liefer- oder Leistungsdatum | |
+| Tax id | Steuerkennung | the field takes a VAT id or another registration |
+| Received | erhalten | |
 | Receipt, record receipt | Wareneingang, Wareneingang buchen | |
 | Accept work, acceptance (services) | Leistung abnehmen, Abnahme | |
 | Invoice | Rechnung | |
