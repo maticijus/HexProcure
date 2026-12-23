@@ -339,7 +339,7 @@ export function pdfWithUpdate(first: AttachSpec, replacement: Uint8Array): Uint8
 
 /**
  * Adds streams whose byte ranges overlap, for the tests that every byte given to the inflater is charged.
- * The shared bytes are blanks, so no test that uses it is slow. `dict` gets the offsets of all streams.
+ * The shared bytes are blanks. `dict` gets the offsets of all streams.
  */
 export function addOverlappingStreams(
   b: PdfBuilder,

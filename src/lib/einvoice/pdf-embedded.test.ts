@@ -972,6 +972,20 @@ describe("work is charged when it starts, not by what comes out of it", () => {
     expect(work.decoded).toBeLessThan(100_000);
   });
 
+  it("the stream that passes the scan cap is refused before it is inflated: PDF_LIMIT, although its bytes are damaged", () => {
+    const b = treeOver([0, 1, 2].map(X));
+    addOverlappingStreams(
+      b,
+      [0, 1, 2].map((k) => ({
+        num: S(k),
+        dict: () => "/Type /ObjStm /N 1 /First 6 /Filter /FlateDecode",
+        data: k < 2 ? zlibStored(latin1(`${X(k)} 0 << >>`)) : latin1("not deflate"),
+      })),
+      6_000_000,
+    );
+    expect(limited(finish(b, { [X(0)]: S(0), [X(1)]: S(1), [X(2)]: S(2) })).objectStreams).toBe(3);
+  });
+
   it("31 cross-reference streams that overlap in the file are refused PDF_LIMIT by the same charge", () => {
     const b = treeOver([]);
     const ks = Array.from({ length: 31 }, (_, k) => k);
