@@ -1,5 +1,6 @@
 import * as React from "react";
 import { en, type MessageKey } from "./en";
+import { de } from "./locales/de";
 import { pirate } from "./locales/pirate";
 
 export type { MessageKey };
@@ -19,7 +20,7 @@ export function definePack(lang: string, messages: Messages, name = lang): Local
 }
 
 // Register a locale here: one import plus one entry.
-export const locales: Record<string, LocalePack> = { en: definePack("en", en, "English"), pirate };
+export const locales: Record<string, LocalePack> = { en: definePack("en", en, "English"), pirate, de };
 
 export const LOCALE_COOKIE = "hexprocure_locale";
 /** localStorage key the switch writes to tell other tabs. The value is a time stamp, never a locale. */

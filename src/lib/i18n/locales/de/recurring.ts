@@ -1,0 +1,25 @@
+import type { Messages } from "../../index";
+
+export const recurring: Messages = {
+  "recurring.create_template": "Vorlage anlegen",
+  "recurring.unit_price": "Einzelpreis (€)",
+  "recurring.line_description": "Positionsbeschreibung",
+  "recurring.first_run": "Erste Ausführung",
+  "recurring.yearly": "JÄHRLICH",
+  "recurring.quarterly": "VIERTELJÄHRLICH",
+  "recurring.monthly": "MONATLICH",
+  "recurring.cadence": "Rhythmus",
+  "recurring.saas_renewals": "SaaS-Verlängerungen",
+  "recurring.new_template": "Neue Vorlage",
+  "recurring.run_due_templates_now": "Fällige Vorlagen ausführen",
+  "recurring.no_templates_yet": "Noch keine Vorlagen",
+  "recurring.recurring_orders": "Wiederkehrende Bestellungen",
+  "recurring.schedule_line": "{cadence} · nächste Ausführung {date}",
+  "recurring.active": "AKTIV",
+  "recurring.paused": "PAUSIERT",
+  "recurring.template_created": "Vorlage angelegt ✓",
+  "recurring.creation_failed": "Anlegen fehlgeschlagen",
+  "recurring.confirm_run": "Jetzt für alle fälligen Vorlagen Bestellanforderungen im Status ENTWURF erzeugen?",
+  "recurring.generated": "Erzeugte Anforderungsentwürfe: {count}",
+  "recurring.run_failed": "Ausführung fehlgeschlagen",
+};
