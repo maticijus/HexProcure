@@ -390,6 +390,7 @@ describe("no IBAN leaks", () => {
 
 describe("the domain predicates", () => {
   it("cancel, sent and release go through the domain predicates", async () => {
+    for (const spy of [paymentFileDomain.mayCancel, paymentFileDomain.mayMarkSent, paymentFileDomain.mayRelease]) vi.mocked(spy).mockClear();
     const o = await setup();
     const a = await exported(o, 1);
     await cancelPaymentFile(a.file.id, o.finance.id);

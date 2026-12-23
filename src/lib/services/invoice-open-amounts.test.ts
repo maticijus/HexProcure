@@ -90,6 +90,16 @@ describe("the open amounts of a paid invoice", () => {
     expect(read.openTaxKnown).toBe(true);
   });
 
+  it("a PAID invoice with a credit note and unknown tax shows zero gross, not null", async () => {
+    const o = await setup();
+    const inv = await taxedInvoice(o, { stated: null, rate: null });
+    await db.update(invoices).set({ paymentStatus: "PAID", paidOn: todayIso() }).where(eq(invoices.id, inv.id));
+    const read = await getInvoice(inv.id);
+    expect(read.creditedMinor).toBe(2_000);
+    expect(read.openTaxKnown).toBe(false);
+    expect(read.openGrossMinor).toBe(0);
+  });
+
   it("a SCHEDULED invoice still shows its open amount", async () => {
     const o = await setup();
     const inv = await taxedInvoice(o, { stated: 1_900, rate: 1_900 });
