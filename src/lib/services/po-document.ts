@@ -1,5 +1,6 @@
 import { isDemo } from "@/lib/demo/mode";
 import { createHash } from "node:crypto";
+import path from "node:path";
 import { eq } from "drizzle-orm";
 import React from "react";
 import { db } from "@/lib/db";
@@ -86,12 +87,23 @@ export async function toPdfData(poId: string, forSupplier: boolean): Promise<PoP
 
 const money = (data: PoPdfData, minor: number) => formatMoney(minor, data.currency, "de-DE");
 
+// The built-in PDF fonts have no Czech or Polish letters, so one is embedded.
+const FONT_FAMILY = "Geist";
+let fontRegistered = false;
+
 async function renderPdf(data: PoPdfData): Promise<Buffer> {
-  const { Document, Page, Text, View, StyleSheet, renderToBuffer } = await import(
+  const { Document, Page, Text, View, StyleSheet, Font, renderToBuffer } = await import(
     "@react-pdf/renderer"
   );
+  if (!fontRegistered) {
+    Font.register({
+      family: FONT_FAMILY,
+      src: path.join(process.cwd(), "public", "fonts", "Geist-Regular.ttf"),
+    });
+    fontRegistered = true;
+  }
   const styles = StyleSheet.create({
-    page: { padding: 40, fontSize: 10, fontFamily: "Helvetica" },
+    page: { padding: 40, fontSize: 10, fontFamily: FONT_FAMILY },
     header: { fontSize: 20, bold: true, marginBottom: 4, color: "#0b5cab" },
     meta: { marginBottom: 16, color: "#444" },
     tableHeader: { flexDirection: "row", borderBottomWidth: 1, borderColor: "#ccc", paddingBottom: 4, marginBottom: 4 },

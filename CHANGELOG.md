@@ -30,6 +30,7 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 
 ### Fixed
 
+- The purchase order PDF prints Czech and Polish letters. It embeds the font Geist Regular (SIL Open Font License 1.1, `public/fonts/`).
 - The PDF invoice reader now limits compressed input and nested objects.
 - BR-CO-19 in UBL looks at each header invoicing period on its own.
 - An answer of the language model that did not finish normally (refusal, cut-off, schema failure) is discarded: no lines are proposed, and the draft carries the note `LLM unavailable: ...`. The request does not fail.

@@ -477,7 +477,6 @@ Automated check of 44 page loads on 2026-12-23: the rules that passed are listed
 
 What is not built yet. How each finished feature behaves at its edges is in [docs/limits.md](docs/limits.md); the plan is in [docs/roadmap.md](docs/roadmap.md).
 
-- The purchase order PDF drops or replaces letters such as `ě č ř ł ż`, also in a supplier name or an item text ([docs/limits.md](docs/limits.md#languages)).
 - QuickBooks live sync is built, but its live smoke test has not been run against Intuit; credit notes and voids are not sent.
 - Several app nodes: proven against an S3 mock only; the CSV export directory needs one shared mount.
 - Tax rates exist on invoice lines only; requisitions and purchase orders are net.
