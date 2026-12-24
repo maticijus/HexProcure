@@ -89,21 +89,40 @@ const money = (data: PoPdfData, minor: number) => formatMoney(minor, data.curren
 
 // The built-in PDF fonts have no Czech or Polish letters, so one is embedded.
 const FONT_FAMILY = "Geist";
-let fontRegistered = false;
+let fontReady: Promise<void> | undefined;
+
+async function loadFont(): Promise<void> {
+  const { Font } = await import("@react-pdf/renderer");
+  Font.register({
+    family: FONT_FAMILY,
+    src: path.join(process.cwd(), "public", "fonts", "Geist-Regular.ttf"),
+  });
+  try {
+    await Font.load({ fontFamily: FONT_FAMILY });
+    const font = Font.getRegisteredFonts()[FONT_FAMILY].sources[0].data;
+    if (!font) throw new Error(`Font ${FONT_FAMILY} has no data after loading`);
+    // Embedding "Ž" caches its part "Z" without a code point, and later orders then lose their "Z"; a lookup first caches it whole.
+    for (const codePoint of font.characterSet) font.glyphForCodePoint(codePoint);
+  } catch (error) {
+    // The library keeps a failed load for good, so drop the family: the next order tries again.
+    delete Font.getRegisteredFonts()[FONT_FAMILY];
+    fontReady = undefined;
+    throw error;
+  }
+}
+
+/** One accented letter instead of a letter and a separate accent, which the font draws side by side.
+ *  "fi" as one character (U+FB01 and its neighbours) becomes letters: the layout miscounts it and drops the end of the line. */
+const printable = (text: string) =>
+  text.normalize("NFC").replace(/[\uFB00-\uFB04]/g, (ligature) => ligature.normalize("NFKC"));
 
 async function renderPdf(data: PoPdfData): Promise<Buffer> {
-  const { Document, Page, Text, View, StyleSheet, Font, renderToBuffer } = await import(
-    "@react-pdf/renderer"
-  );
-  if (!fontRegistered) {
-    Font.register({
-      family: FONT_FAMILY,
-      src: path.join(process.cwd(), "public", "fonts", "Geist-Regular.ttf"),
-    });
-    fontRegistered = true;
-  }
+  const { Document, Page, Text, View, StyleSheet, renderToBuffer } = await import("@react-pdf/renderer");
+  fontReady ??= loadFont();
+  await fontReady;
   const styles = StyleSheet.create({
-    page: { padding: 40, fontSize: 10, fontFamily: FONT_FAMILY },
+    // No ligatures: after the lookup, "fi" would read back as the single character U+FB01.
+    page: { padding: 40, fontSize: 10, fontFamily: FONT_FAMILY, fontFeatureSettings: { liga: 0 } },
     header: { fontSize: 20, bold: true, marginBottom: 4, color: "#0b5cab" },
     meta: { marginBottom: 16, color: "#444" },
     tableHeader: { flexDirection: "row", borderBottomWidth: 1, borderColor: "#ccc", paddingBottom: 4, marginBottom: 4 },
@@ -127,7 +146,7 @@ async function renderPdf(data: PoPdfData): Promise<Buffer> {
         [
           t("poDocument.reference", { value: data.poReference }),
           t("poDocument.date", { value: data.issueDate }),
-          t("poDocument.supplier", { value: data.supplierName }),
+          t("poDocument.supplier", { value: printable(data.supplierName) }),
         ].join("\n"),
       ),
       data.costCenter || data.requesterName
@@ -135,8 +154,8 @@ async function renderPdf(data: PoPdfData): Promise<Buffer> {
             Text,
             { style: styles.meta },
             [
-              data.costCenter && t("poDocument.cost_center", { value: data.costCenter }),
-              data.requesterName && t("poDocument.requested_by", { value: data.requesterName }),
+              data.costCenter && t("poDocument.cost_center", { value: printable(data.costCenter) }),
+              data.requesterName && t("poDocument.requested_by", { value: printable(data.requesterName) }),
             ]
               .filter(Boolean)
               .join("\n"),
@@ -154,7 +173,7 @@ async function renderPdf(data: PoPdfData): Promise<Buffer> {
         React.createElement(
           View,
           { style: styles.row, key: i },
-          React.createElement(Text, { style: styles.colDesc }, line.description),
+          React.createElement(Text, { style: styles.colDesc }, printable(line.description)),
           React.createElement(Text, { style: styles.colNum }, String(line.quantity)),
           React.createElement(
             Text,
