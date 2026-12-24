@@ -38,6 +38,7 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 - A credit note says "credit note" when the person who entered it cannot approve it, and its button says "Approve credit note".
 - MCP server: an unknown requisition status is printed as `unknown`; the texts on resubmit and token owner changed. No tool was added or removed.
 - The test setup and the Playwright suite refuse a database that is not named as a test database.
+- Dependencies updated after `npm audit`, among them zod, Vite and cross-spawn; no high or critical entry is left. Four moderate entries stay with the developer tool drizzle-kit (esbuild), and two with Vitest in `services/mcp`.
 
 ## [0.4.0] - 2026-12-21
 
