@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { poLines } from "@/lib/db/schema";
+import { budgets, poLines } from "@/lib/db/schema";
 import { seedOrg, truncateAll } from "@/lib/testing/seed";
 import { buildPurchaseOrderPdf } from "./po-document";
 import { approvedPoId, pdfText } from "./po-document.test-support";
@@ -14,6 +14,7 @@ describe("purchase order PDF after other orders", () => {
   beforeAll(async () => {
     await truncateAll();
     org = await seedOrg();
+    await db.update(budgets).set({ budgetedMinor: 10_000_000 });
   });
 
   async function orderWithItem(description: string) {
@@ -34,6 +35,12 @@ describe("purchase order PDF after other orders", () => {
     const lines = pdfText(await buildPurchaseOrderPdf(await orderWithItem("Profile filter, flange"), true));
 
     expect(lines).toContain("Profile filter, flange");
+  });
+
+  it("prints every letter of a text with the single characters U+FB01 and U+FB02", async () => {
+    const lines = pdfText(await buildPurchaseOrderPdf(await orderWithItem("\uFB01lter \uFB02ange"), true));
+
+    expect(lines).toContain("filter flange");
   });
 
   it("gives the same bytes before and after another order", async () => {
