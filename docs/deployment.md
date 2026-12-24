@@ -647,8 +647,9 @@ change them until the next reset.
 
 ## Verify a release image
 
-This workflow has not published an image yet. The commands and the output
-described below have not been run against one.
+The commands below were run on 2026-12-24 against the test image `0.5.0-rc.1`.
+Both passed for that version, and both failed with the pattern of another version.
+The image also started against an empty database and answered the health check.
 
 A release built by the release workflow (`.github/workflows/release.yml`) has
 three things: the app image `ghcr.io/maticijus/hexprocure:<version>`, a keyless

@@ -352,7 +352,7 @@ The repository has a demo profile with demo data and four public logins; no publ
 
 ### Verify a release image
 
-The release workflow signs the app image of a `v*` tag and attests two SBOM files to it. No release has been published by it yet. The commands are in [Verify a release image](docs/deployment.md#verify-a-release-image).
+The release workflow signs the app image of a `v*` tag and attests two SBOM files to it. It has published one test image, `0.5.0-rc.1`, and no release yet. The commands are in [Verify a release image](docs/deployment.md#verify-a-release-image).
 
 ### From source
 
