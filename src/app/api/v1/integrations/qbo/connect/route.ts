@@ -3,6 +3,7 @@ import { getAuthSecret } from "@/lib/auth-secret";
 import { createOAuthState } from "@/lib/integrations/oauth-state";
 import { DomainError } from "@/lib/services/p2p";
 import { errorToResponse, getActor } from "@/lib/api/helpers";
+import { withSecure } from "@/lib/cookie-secure";
 
 export async function GET(request: Request) {
   try {
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
     url.searchParams.set("response_type", "code");
     url.searchParams.set("state", state);
     const res = NextResponse.redirect(url.toString());
-    res.headers.set("set-cookie", cookie);
+    res.headers.set("set-cookie", withSecure(cookie, request));
     return res;
   } catch (error) {
     return errorToResponse(error);

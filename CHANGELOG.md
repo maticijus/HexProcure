@@ -14,7 +14,7 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 - **Language switch**: each browser chooses its language in the sidebar or on the login page, stored in a cookie. `POST /api/v1/locale`. Money and dates follow the language of the page.
 - **Czech and German** language packs, machine translated, not read by a native speaker.
 - **Demo profile**: `compose.demo.yaml`, the switch `HEXPROCURE_DEMO=1` and `sh scripts/demo-reset.sh`, which also serves as the nightly reset. The repository has the profile; no public demo runs.
-- **Release workflow**: for a `vX.Y.Z` tag (an optional suffix is allowed) it builds a signed app image for ghcr.io (linux/amd64) with two SPDX SBOM files, one of the image and one of the production npm packages. The publishing step has not run yet.
+- **Release workflow**: for a `vX.Y.Z` tag (an optional suffix is allowed) it builds a signed app image for ghcr.io (linux/amd64) with two SPDX SBOM files, one of the image and one of the production npm packages. It has published one test image, `0.5.0-rc.1`.
 - **Automated page check**: a Playwright spec and `docs/accessibility-check.md`, the dated result. New devDependency `@axe-core/playwright`.
 
 ### Changed
@@ -32,6 +32,7 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 
 - The purchase order PDF prints Czech and Polish letters. It embeds the font Geist Regular (SIL Open Font License 1.1, `public/fonts/`).
 - The purchase order PDF did not open in Apple's PDF library, now it does. The faulty code is in every release since 0.1.0.
+- Cookies set over HTTPS now carry `Secure`. Behind a proxy this needs `X-Forwarded-Proto` (`docs/deployment.md` section 6).
 - The PDF invoice reader now limits compressed input and nested objects.
 - BR-CO-19 in UBL looks at each header invoicing period on its own.
 - An answer of the language model that did not finish normally (refusal, cut-off, schema failure) is discarded: no lines are proposed, and the draft carries the note `LLM unavailable: ...`. The request does not fail.
@@ -40,6 +41,7 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 - A credit note says "credit note" when the person who entered it cannot approve it, and its button says "Approve credit note".
 - MCP server: an unknown requisition status is printed as `unknown`; the texts on resubmit and token owner changed. No tool was added or removed.
 - The test setup and the Playwright suite refuse a database that is not named as a test database.
+- Dependencies updated after `npm audit`, among them zod, Vite and cross-spawn; no high or critical entry is left. Four moderate entries stay with the developer tool drizzle-kit (esbuild), and two with Vitest in `services/mcp`.
 
 ## [0.4.0] - 2026-12-21
 

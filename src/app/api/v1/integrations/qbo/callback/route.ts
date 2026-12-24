@@ -4,6 +4,7 @@ import { verifyOAuthState, clearStateCookie } from "@/lib/integrations/oauth-sta
 import { upsertQboConnection } from "@/lib/integrations/qbo-connection";
 import { errorToResponse } from "@/lib/api/helpers";
 import { isDemo } from "@/lib/demo/mode";
+import { withSecure } from "@/lib/cookie-secure";
 
 const TOKEN_URL = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
 
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
     });
 
     const res2 = NextResponse.json({ ok: true });
-    res2.headers.set("set-cookie", clearStateCookie());
+    res2.headers.set("set-cookie", withSecure(clearStateCookie(), request));
     return res2;
   } catch (error) {
     return errorToResponse(error);

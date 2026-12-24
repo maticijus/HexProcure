@@ -61,7 +61,7 @@ On `main`:
 
 - An install from one command, run by CI on a fresh runner.
 - Czech and German language packs beside English, machine translated.
-- A release workflow for a signed container image and a software bill of materials. Its publishing step has not run; the first signed image comes with the first tag it runs on.
+- A release workflow for a signed container image and a software bill of materials. It has published one signed test image, `0.5.0-rc.1`, on 2026-12-24.
 - An automated check of 44 page loads on 2026-12-23, published with the rules that passed; none is open in that scan (1280 px wide) ([accessibility-check.md](accessibility-check.md)). It is one scan, not a review by a person.
 - A demo profile with a one-command reset.
 
