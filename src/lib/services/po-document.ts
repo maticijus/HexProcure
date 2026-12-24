@@ -177,7 +177,7 @@ async function renderPdf(data: PoPdfData): Promise<Buffer> {
   return Buffer.from(buffer);
 }
 
-const PDF_ID_RE = /\/ID \[(<[0-9a-f]+> <[0-9a-f]+>)\]/;
+const PDF_ID_RE = /\/ID \[<[0-9a-f]+> <[0-9a-f]+>\]/;
 const PDF_DATE_RE = /\(D:\d{14}Z?\)/g;
 
 /** react-pdf embeds a random file ID and a wall-clock creation date per render;
@@ -187,16 +187,12 @@ function withDeterministicId(buffer: Buffer): Buffer {
   // 1) normalize wall-clock metadata first so it cannot leak into the ID hash
   const dateNormalized = buffer.toString("latin1").replace(PDF_DATE_RE, "(D:20000101000000Z)");
   // 2) replace the random file ID with a hash of everything else
-  const m = dateNormalized.match(PDF_ID_RE);
-  if (!m) return Buffer.from(dateNormalized, "latin1");
-  const innerStart = m.index! + "/ID [".length;
-  const innerLen = m[1].length;
-  const masked =
-    dateNormalized.slice(0, innerStart) + "0".repeat(innerLen) + dateNormalized.slice(innerStart + innerLen);
-  const digest = createHash("sha256").update(masked, "latin1").digest("hex").slice(0, innerLen);
-  const finalLatin =
-    dateNormalized.slice(0, innerStart) + digest + dateNormalized.slice(innerStart + innerLen);
-  return Buffer.from(finalLatin, "latin1");
+  // only the hex digits change: the <...> brackets and the file length stay
+  const withId = (hex: (length: number) => string) =>
+    dateNormalized.replace(PDF_ID_RE, (id) => id.replace(/[0-9a-f]+/g, (digits) => hex(digits.length)));
+  const masked = withId((length) => "0".repeat(length));
+  const digest = createHash("sha256").update(masked, "latin1").digest("hex");
+  return Buffer.from(withId((length) => digest.slice(0, length)), "latin1");
 }
 
 export async function buildPurchaseOrderPdf(
