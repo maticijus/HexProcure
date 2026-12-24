@@ -8,7 +8,7 @@ Open-core procure-to-pay for small and mid-sized businesses: RFQ quote compariso
 
 **Demo:** [3:25 walkthrough on YouTube](https://youtu.be/84E99d2E-c0) ([download](https://github.com/maticijus/hexprocure/releases/tag/demo-2026-12-08)). Also in [Pirate English](https://youtu.be/w3DTe2ZTqLc), the same app in another locale pack.
 
-**Status:** v0.4.0, an early release. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
+**Status:** v0.5.0, an early release. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
 
 ## Why
 
@@ -236,7 +236,7 @@ What is read, which rules run, how they are proven and what is not checked: [doc
 
 ## Auth
 
-Email and password login at `/login`. Registration is API-only (`POST /api/v1/auth/register`): the login page has no registration form. Passwords are hashed with scrypt (unique per-user salt). Sessions are HMAC-SHA256–signed tokens stored in `HttpOnly` / `SameSite=Lax` cookies with 7-day expiry; signature and expiry checks use timing-safe comparison. Each login also stores a `sessions` row (SHA-256 of the token, never the token) and a request is accepted only while that row exists, is not revoked and has not expired. `POST /api/v1/auth/logout` revokes the current session; an ADMIN can revoke all sessions of a user with `POST /api/v1/users/:id/sessions/revoke` (audited as `SESSIONS_REVOKED`). Rows expired more than 30 days are purged on login. Role-based authorization (REQUESTER / MANAGER / FINANCE / ADMIN) is enforced per endpoint and in the UI. API tokens carry scopes; an ADMIN can mint agent tokens (Admin, Agent tokens) limited to listed scopes, bounded by the owner's role, with an optional per-order and daily auto-approve limit in one currency. Orders above a limit follow the normal approval rules; every token write is audited with token id and agent label; token requests may send `Idempotency-Key`. Details in `docs/api-contract.md`; the agent model is explained in [docs/agents.md](docs/agents.md).
+Email and password login at `/login`. Registration is API-only (`POST /api/v1/auth/register`): the login page has no registration form. Passwords are hashed with scrypt (unique per-user salt). Sessions are HMAC-SHA256–signed tokens stored in `HttpOnly` / `SameSite=Lax` cookies (`Secure` over HTTPS) with 7-day expiry; signature and expiry checks use timing-safe comparison. Each login also stores a `sessions` row (SHA-256 of the token, never the token) and a request is accepted only while that row exists, is not revoked and has not expired. `POST /api/v1/auth/logout` revokes the current session; an ADMIN can revoke all sessions of a user with `POST /api/v1/users/:id/sessions/revoke` (audited as `SESSIONS_REVOKED`). Rows expired more than 30 days are purged on login. Role-based authorization (REQUESTER / MANAGER / FINANCE / ADMIN) is enforced per endpoint and in the UI. API tokens carry scopes; an ADMIN can mint agent tokens (Admin, Agent tokens) limited to listed scopes, bounded by the owner's role, with an optional per-order and daily auto-approve limit in one currency. Orders above a limit follow the normal approval rules; every token write is audited with token id and agent label; token requests may send `Idempotency-Key`. Details in `docs/api-contract.md`; the agent model is explained in [docs/agents.md](docs/agents.md).
 
 - **Upgrading from stateless sessions:** tokens issued before migration `0009_sessions` have no session row and are rejected, so every user is logged out once on deploy.
 - **Self-registration** always creates a `REQUESTER`; a client-supplied role is ignored. Set `ALLOW_SELF_REGISTRATION=true` to enable it in production (it is open by default in development, `false` disables it anywhere). An ADMIN adds users, sets their role and deactivates them at `/admin/users` or through `/api/v1/users` (below).
@@ -321,8 +321,8 @@ Illustrations are AI-generated cartoons; see [docs/assets](docs/assets/README.md
 Delivered in v0.1.0: machine API tokens, CSRF + rate limiting, spend analytics,
 UI for the procure-to-pay loop, Playwright E2E suite, Docker Compose deployment (§7–§12 of
 [docs/mvp3-spec.md](docs/mvp3-spec.md)). QBO live OAuth sync is built
-([docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12); next candidates:
-S3 attachment storage. Redis-backed rate limiting (`REDIS_URL`), the QBO live runbook, user administration and the accruals report shipped in December 2026. The procurement gaps that remain are listed in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes). What 1.0 means and the releases planned before it are in [docs/roadmap.md](docs/roadmap.md).
+([docs/qbo-live-spec.md](docs/qbo-live-spec.md) §12).
+S3-compatible attachment storage, Redis-backed rate limiting (`REDIS_URL`), the QBO live runbook, user administration and the accruals report shipped in December 2026. The procurement gaps that remain are listed in [docs/ai-roadmap.md](docs/ai-roadmap.md#procurement-gaps-outside-the-ai-lanes). What 1.0 means and the releases planned before it are in [docs/roadmap.md](docs/roadmap.md).
 
 ## Deployment
 
@@ -352,7 +352,7 @@ The repository has a demo profile with demo data and four public logins; no publ
 
 ### Verify a release image
 
-The release workflow signs the app image of a `v*` tag and attests two SBOM files to it. It has published one test image, `0.5.0-rc.1`, and no release yet. The commands are in [Verify a release image](docs/deployment.md#verify-a-release-image).
+The release workflow signs the app image of a `v*` tag and attests two SBOM files to it. 0.5.0 is the first release with a signed image. The Compose install does not use it: it builds the app from the checkout. The commands are in [Verify a release image](docs/deployment.md#verify-a-release-image).
 
 ### From source
 
@@ -392,7 +392,7 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (263 files, 3318 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 3307 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
+npx vitest run             # unit + integration tests (266 files, 3377 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 3366 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
 npx vitest run --coverage  # with coverage gate on business logic
 npm run test:e2e           # Playwright suite, 81 tests in 38 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
@@ -412,7 +412,7 @@ HEXPROCURE_DEMO_SEED=1 DATABASE_URL=postgres://localhost/hexprocure_demo npm run
 PORT=3000 npm run demo:url                                                                     # prints the app URL
 ```
 
-The fixture users (`rita`, `max`, `fiona`, `admin` at `@hexprocure.dev`) share the password in `HEXPROCURE_DEMO_PASSWORD`, default `password123`, for a local demo only. The agent token is printed once to stdout and never written to a file. Not yet seeded: category links on contracts (needs the category-contract link migration) and the agent's own requisitions, which the MCP smoke run creates.
+The fixture users (`rita`, `max`, `fiona`, `admin` at `@hexprocure.dev`) share the password in `HEXPROCURE_DEMO_PASSWORD`, default `password123`, for a local demo only. The agent token is printed once to stdout and never written to a file. Not yet seeded: the agent's own requisitions, which the MCP smoke run creates.
 
 ## Architecture
 
@@ -471,12 +471,13 @@ flowchart LR
 
 ## Accessibility check
 
-Automated check of 44 page loads on 2026-12-23: the rules that passed are listed, and none is open in that scan (1280 px wide). It does not cover a keyboard walk, a screen reader or narrow viewports. Engine, rules, pages and the full list of what was not covered: [docs/accessibility-check.md](docs/accessibility-check.md).
+Automated check of 44 page loads on 2026-12-23: the rules that passed are listed, and none is open in that scan (1280 px wide). It does not cover a keyboard walk, a screen reader or narrow viewports; one finding at 375 px is known and not fixed. Engine, rules, pages and the full list of what was not covered: [docs/accessibility-check.md](docs/accessibility-check.md).
 
 ## Known gaps
 
 What is not built yet. How each finished feature behaves at its edges is in [docs/limits.md](docs/limits.md); the plan is in [docs/roadmap.md](docs/roadmap.md).
 
+- The signed release image holds the app only, for linux/amd64; the OCR sidecar image is not published.
 - QuickBooks live sync is built, but its live smoke test has not been run against Intuit; credit notes and voids are not sent.
 - Several app nodes: proven against an S3 mock only; the CSV export directory needs one shared mount.
 - Tax rates exist on invoice lines only; requisitions and purchase orders are net.
@@ -495,7 +496,7 @@ The core in this repository is Apache-2.0 and free to self-host with no seat cap
 [`ee/`](ee/) carries the source-available [HexProcure Commercial Licence](ee/LICENSE)
 (version 1.0) and `ee/features.ts`, the map from planned paid features (AI lanes,
 connector packs, SSO and more) to the tier that will unlock them. No feature is
-gated yet: everything in v0.4.0 works without a key. A licence key in
+gated yet: everything in v0.5.0 works without a key. A licence key in
 `HEXPROCURE_LICENSE`, verified offline against the Licensor's public key pinned
 in `src/lib/license.ts`, sets the tier and status returned by
 `GET /api/v1/license`; without a valid key the app runs as Community. Tiers and
