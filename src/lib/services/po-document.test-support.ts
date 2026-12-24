@@ -27,9 +27,10 @@ export async function approvedPoId(existing?: Awaited<ReturnType<typeof seedOrg>
 }
 
 /** Text of a one-font PDF, one entry per drawn line, read through its ToUnicode
- *  map. A built-in font has no such map, so it yields no text. */
+ *  map. A built-in font has no such map, so it yields no text. A "\r" before
+ *  "\nendstream" is the last byte of the data, not part of a line end. */
 export function pdfText(pdf: Buffer): string[] {
-  const streams = [...pdf.toString("latin1").matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].flatMap((m) => {
+  const streams = [...pdf.toString("latin1").matchAll(/stream\n([\s\S]*?)\nendstream/g)].flatMap((m) => {
     try {
       return [inflateSync(Buffer.from(m[1], "latin1")).toString("latin1")];
     } catch {
