@@ -101,6 +101,12 @@ describe("buildPurchaseOrderPdf", () => {
     expect(a.equals(b)).toBe(true);
   }, 30_000);
 
+  it("keeps the file ID as two hex strings of 32 digits", async () => {
+    const { poId } = await approvedPoId();
+    const pdf = await buildPurchaseOrderPdf(poId, true);
+    expect(pdf.toString("latin1")).toMatch(/\/ID \[<[0-9a-f]{32}> <[0-9a-f]{32}>\]/);
+  }, 30_000);
+
   it("prints Czech and Polish letters in the supplier name and in a line", async () => {
     const letters = "ěčřůďťňąćęłńśźż ĚČŘŮĎŤŇĄĆĘŁŃŚŹŻ";
     const { org, poId } = await approvedPoId();
