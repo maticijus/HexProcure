@@ -1,43 +1,16 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { suppliers, auditEvents } from "@/lib/db/schema";
-import { seedOrg, createRequisitionWithLine, truncateAll } from "@/lib/testing/seed";
-import {
-  submitRequisition,
-  decideApproval,
-  createPurchaseOrder,
-  cancelPurchaseOrder,
-  DomainError,
-} from "./p2p";
+import { suppliers, auditEvents, poLines, costCenters, users } from "@/lib/db/schema";
+import { truncateAll } from "@/lib/testing/seed";
+import { cancelPurchaseOrder, DomainError } from "./p2p";
 import { runWithToken } from "@/lib/services/actor-context";
 import { buildPurchaseOrderPdf, sendPurchaseOrder, toPdfData } from "./po-document";
+import { approvedPoId, pdfText } from "./po-document.test-support";
 
 beforeEach(async () => {
   await truncateAll();
 });
-
-async function approvedPoId(s = seedOrg()) {
-  const org = await s;
-  const req = await createRequisitionWithLine(
-    org.requester.id,
-    org.supplier.id,
-    org.cc.id,
-    4,
-    44900,
-  );
-  await submitRequisition(req.id, org.requester.id);
-  const approvalRows = (
-    await db.execute(sql`SELECT id, approver_role FROM approvals ORDER BY sequence`)
-  ).rows as { id: string; approver_role: string }[];
-  for (const a of approvalRows) {
-    const decider = a.approver_role === "FINANCE" ? org.finance.id : org.manager.id;
-    await decideApproval(a.id, decider, "approve");
-  }
-  const po = await createPurchaseOrder(req.id, org.manager.id);
-  return { org, poId: po.purchaseOrderId, totalMinor: po.totalMinor };
-}
-
 
 describe("toPdfData", () => {
   it("includes cost center and requester on the internal variant", async () => {
@@ -74,6 +47,44 @@ describe("buildPurchaseOrderPdf", () => {
     expect(a.subarray(0, 5).toString()).toBe("%PDF-");
     expect(a.length).toBeGreaterThan(500);
     expect(a.equals(b)).toBe(true);
+  }, 30_000);
+
+  it("keeps the file ID as two hex strings of 32 digits", async () => {
+    const { poId } = await approvedPoId();
+    const pdf = await buildPurchaseOrderPdf(poId, true);
+    expect(pdf.toString("latin1")).toMatch(/\/ID \[<[0-9a-f]{32}> <[0-9a-f]{32}>\]/);
+  }, 30_000);
+
+  it("prints Czech and Polish letters in the supplier name and in a line", async () => {
+    const letters = "ěčřůďťňąćęłńśźż ĚČŘŮĎŤŇĄĆĘŁŃŚŹŻ";
+    const { org, poId } = await approvedPoId();
+    await db.update(suppliers).set({ name: letters }).where(eq(suppliers.id, org.supplier.id));
+    await db.update(poLines).set({ description: letters }).where(eq(poLines.purchaseOrderId, poId));
+
+    const lines = pdfText(await buildPurchaseOrderPdf(poId, true));
+
+    expect(lines).toContain(`Supplier: ${letters}`);
+    expect(lines).toContain(letters);
+  }, 30_000);
+
+  it("prints a letter with a separate accent as the one accented letter", async () => {
+    const [apart, composed] = ["e\u0301clair Z\u030Ca\u0301rovka", "\u00E9clair \u017D\u00E1rovka"];
+    const { org, poId } = await approvedPoId();
+    await db.update(suppliers).set({ name: apart }).where(eq(suppliers.id, org.supplier.id));
+    await db.update(costCenters).set({ name: apart }).where(eq(costCenters.id, org.cc.id));
+    await db.update(users).set({ name: apart }).where(eq(users.id, org.requester.id));
+    await db.update(poLines).set({ description: apart }).where(eq(poLines.purchaseOrderId, poId));
+
+    const lines = pdfText(await buildPurchaseOrderPdf(poId, false));
+
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        `Supplier: ${composed}`,
+        `Cost center: ${composed}`,
+        `Requested by: ${composed}`,
+        composed,
+      ]),
+    );
   }, 30_000);
 
   it("supplier variant differs from internal variant", async () => {

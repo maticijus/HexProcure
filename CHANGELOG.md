@@ -30,6 +30,8 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 
 ### Fixed
 
+- The purchase order PDF prints Czech and Polish letters. It embeds the font Geist Regular (SIL Open Font License 1.1, `public/fonts/`).
+- The purchase order PDF did not open in Apple's PDF library, now it does. The faulty code is in every release since 0.1.0.
 - Cookies set over HTTPS now carry `Secure`. Behind a proxy this needs `X-Forwarded-Proto` (`docs/deployment.md` section 6).
 - The PDF invoice reader now limits compressed input and nested objects.
 - BR-CO-19 in UBL looks at each header invoicing period on its own.

@@ -1,5 +1,6 @@
 import { isDemo } from "@/lib/demo/mode";
 import { createHash } from "node:crypto";
+import path from "node:path";
 import { eq } from "drizzle-orm";
 import React from "react";
 import { db } from "@/lib/db";
@@ -86,12 +87,42 @@ export async function toPdfData(poId: string, forSupplier: boolean): Promise<PoP
 
 const money = (data: PoPdfData, minor: number) => formatMoney(minor, data.currency, "de-DE");
 
+// The built-in PDF fonts have no Czech or Polish letters, so one is embedded.
+const FONT_FAMILY = "Geist";
+let fontReady: Promise<void> | undefined;
+
+async function loadFont(): Promise<void> {
+  const { Font } = await import("@react-pdf/renderer");
+  Font.register({
+    family: FONT_FAMILY,
+    src: path.join(process.cwd(), "public", "fonts", "Geist-Regular.ttf"),
+  });
+  try {
+    await Font.load({ fontFamily: FONT_FAMILY });
+    const font = Font.getRegisteredFonts()[FONT_FAMILY].sources[0].data;
+    if (!font) throw new Error(`Font ${FONT_FAMILY} has no data after loading`);
+    // Embedding "Ž" caches its part "Z" without a code point, and later orders then lose their "Z"; a lookup first caches it whole.
+    for (const codePoint of font.characterSet) font.glyphForCodePoint(codePoint);
+  } catch (error) {
+    // The library keeps a failed load for good, so drop the family: the next order tries again.
+    delete Font.getRegisteredFonts()[FONT_FAMILY];
+    fontReady = undefined;
+    throw error;
+  }
+}
+
+/** One accented letter instead of a letter and a separate accent, which the font draws side by side.
+ *  "fi" as one character (U+FB01 and its neighbours) becomes letters: the layout miscounts it and drops the end of the line. */
+const printable = (text: string) =>
+  text.normalize("NFC").replace(/[\uFB00-\uFB04]/g, (ligature) => ligature.normalize("NFKC"));
+
 async function renderPdf(data: PoPdfData): Promise<Buffer> {
-  const { Document, Page, Text, View, StyleSheet, renderToBuffer } = await import(
-    "@react-pdf/renderer"
-  );
+  const { Document, Page, Text, View, StyleSheet, renderToBuffer } = await import("@react-pdf/renderer");
+  fontReady ??= loadFont();
+  await fontReady;
   const styles = StyleSheet.create({
-    page: { padding: 40, fontSize: 10, fontFamily: "Helvetica" },
+    // No ligatures: after the lookup, "fi" would read back as the single character U+FB01.
+    page: { padding: 40, fontSize: 10, fontFamily: FONT_FAMILY, fontFeatureSettings: { liga: 0 } },
     header: { fontSize: 20, bold: true, marginBottom: 4, color: "#0b5cab" },
     meta: { marginBottom: 16, color: "#444" },
     tableHeader: { flexDirection: "row", borderBottomWidth: 1, borderColor: "#ccc", paddingBottom: 4, marginBottom: 4 },
@@ -115,7 +146,7 @@ async function renderPdf(data: PoPdfData): Promise<Buffer> {
         [
           t("poDocument.reference", { value: data.poReference }),
           t("poDocument.date", { value: data.issueDate }),
-          t("poDocument.supplier", { value: data.supplierName }),
+          t("poDocument.supplier", { value: printable(data.supplierName) }),
         ].join("\n"),
       ),
       data.costCenter || data.requesterName
@@ -123,8 +154,8 @@ async function renderPdf(data: PoPdfData): Promise<Buffer> {
             Text,
             { style: styles.meta },
             [
-              data.costCenter && t("poDocument.cost_center", { value: data.costCenter }),
-              data.requesterName && t("poDocument.requested_by", { value: data.requesterName }),
+              data.costCenter && t("poDocument.cost_center", { value: printable(data.costCenter) }),
+              data.requesterName && t("poDocument.requested_by", { value: printable(data.requesterName) }),
             ]
               .filter(Boolean)
               .join("\n"),
@@ -142,7 +173,7 @@ async function renderPdf(data: PoPdfData): Promise<Buffer> {
         React.createElement(
           View,
           { style: styles.row, key: i },
-          React.createElement(Text, { style: styles.colDesc }, line.description),
+          React.createElement(Text, { style: styles.colDesc }, printable(line.description)),
           React.createElement(Text, { style: styles.colNum }, String(line.quantity)),
           React.createElement(
             Text,
@@ -165,7 +196,7 @@ async function renderPdf(data: PoPdfData): Promise<Buffer> {
   return Buffer.from(buffer);
 }
 
-const PDF_ID_RE = /\/ID \[(<[0-9a-f]+> <[0-9a-f]+>)\]/;
+const PDF_ID_RE = /\/ID \[<[0-9a-f]+> <[0-9a-f]+>\]/;
 const PDF_DATE_RE = /\(D:\d{14}Z?\)/g;
 
 /** react-pdf embeds a random file ID and a wall-clock creation date per render;
@@ -175,16 +206,12 @@ function withDeterministicId(buffer: Buffer): Buffer {
   // 1) normalize wall-clock metadata first so it cannot leak into the ID hash
   const dateNormalized = buffer.toString("latin1").replace(PDF_DATE_RE, "(D:20000101000000Z)");
   // 2) replace the random file ID with a hash of everything else
-  const m = dateNormalized.match(PDF_ID_RE);
-  if (!m) return Buffer.from(dateNormalized, "latin1");
-  const innerStart = m.index! + "/ID [".length;
-  const innerLen = m[1].length;
-  const masked =
-    dateNormalized.slice(0, innerStart) + "0".repeat(innerLen) + dateNormalized.slice(innerStart + innerLen);
-  const digest = createHash("sha256").update(masked, "latin1").digest("hex").slice(0, innerLen);
-  const finalLatin =
-    dateNormalized.slice(0, innerStart) + digest + dateNormalized.slice(innerStart + innerLen);
-  return Buffer.from(finalLatin, "latin1");
+  // only the hex digits change: the <...> brackets and the file length stay
+  const withId = (hex: (length: number) => string) =>
+    dateNormalized.replace(PDF_ID_RE, (id) => id.replace(/[0-9a-f]+/g, (digits) => hex(digits.length)));
+  const masked = withId((length) => "0".repeat(length));
+  const digest = createHash("sha256").update(masked, "latin1").digest("hex");
+  return Buffer.from(withId((length) => digest.slice(0, length)), "latin1");
 }
 
 export async function buildPurchaseOrderPdf(
