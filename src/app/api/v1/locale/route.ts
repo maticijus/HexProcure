@@ -3,6 +3,7 @@ import { errorToResponse } from "@/lib/api/helpers";
 import { readSmallJson } from "@/lib/api/small-json";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n";
 import { DomainError } from "@/lib/services/p2p/shared";
+import { withSecure } from "@/lib/cookie-secure";
 
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
 
@@ -13,7 +14,8 @@ export async function POST(request: Request) {
     const locale = body?.locale;
     if (!isLocale(locale)) throw new DomainError("VALIDATION", "Unknown locale");
     const res = NextResponse.json({ data: { locale } });
-    res.headers.set("set-cookie", `${LOCALE_COOKIE}=${locale}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${ONE_YEAR_SECONDS}`);
+    const cookie = `${LOCALE_COOKIE}=${locale}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${ONE_YEAR_SECONDS}`;
+    res.headers.set("set-cookie", withSecure(cookie, request));
     return res;
   } catch (error) {
     return errorToResponse(error);

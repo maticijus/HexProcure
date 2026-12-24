@@ -20,6 +20,17 @@ describe("POST /api/v1/locale", () => {
   it("sets the cookie for a registered locale: HttpOnly, Lax, whole site, one year", async () => {
     const res = await choose("pirate");
     expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie")).toBe("hexprocure_locale=pirate; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000; Secure");
+  });
+
+  it("sets no Secure for an http request without a forwarded header", async () => {
+    const res = await POST(
+      new NextRequest(`http://${HOST}/api/v1/locale`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: '{"locale":"pirate"}',
+      }),
+    );
     expect(res.headers.get("set-cookie")).toBe("hexprocure_locale=pirate; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000");
   });
 
