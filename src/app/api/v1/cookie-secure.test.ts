@@ -96,4 +96,13 @@ describe.each(COOKIES)("the %s cookie", (_name, send, expected) => {
   it("is Secure when the request URL is https", async () => {
     expect(await setCookie("https://x")).toBe("; Secure");
   });
+
+  // Next builds request.url from the same header, so an https URL does not outvote a chain that starts with http.
+  it("is not Secure when the header starts with http, even with an https request URL", async () => {
+    expect(await setCookie("https://x", "http, https")).toBe("");
+  });
+
+  it("is Secure when the header is empty and the request URL is https", async () => {
+    expect(await setCookie("https://x", "")).toBe("; Secure");
+  });
 });
