@@ -1,68 +1,16 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { suppliers, auditEvents, poLines } from "@/lib/db/schema";
-import { seedOrg, createRequisitionWithLine, truncateAll } from "@/lib/testing/seed";
-import {
-  submitRequisition,
-  decideApproval,
-  createPurchaseOrder,
-  cancelPurchaseOrder,
-  DomainError,
-} from "./p2p";
-import { inflateSync } from "node:zlib";
+import { suppliers, auditEvents, poLines, costCenters, users } from "@/lib/db/schema";
+import { truncateAll } from "@/lib/testing/seed";
+import { cancelPurchaseOrder, DomainError } from "./p2p";
 import { runWithToken } from "@/lib/services/actor-context";
 import { buildPurchaseOrderPdf, sendPurchaseOrder, toPdfData } from "./po-document";
+import { approvedPoId, pdfText } from "./po-document.test-support";
 
 beforeEach(async () => {
   await truncateAll();
 });
-
-async function approvedPoId(s = seedOrg()) {
-  const org = await s;
-  const req = await createRequisitionWithLine(
-    org.requester.id,
-    org.supplier.id,
-    org.cc.id,
-    4,
-    44900,
-  );
-  await submitRequisition(req.id, org.requester.id);
-  const approvalRows = (
-    await db.execute(sql`SELECT id, approver_role FROM approvals ORDER BY sequence`)
-  ).rows as { id: string; approver_role: string }[];
-  for (const a of approvalRows) {
-    const decider = a.approver_role === "FINANCE" ? org.finance.id : org.manager.id;
-    await decideApproval(a.id, decider, "approve");
-  }
-  const po = await createPurchaseOrder(req.id, org.manager.id);
-  return { org, poId: po.purchaseOrderId, totalMinor: po.totalMinor };
-}
-
-
-/** Text of a one-font PDF, one entry per drawn line, read through its ToUnicode
- *  map. A built-in font has no such map, so it yields no text. */
-function pdfText(pdf: Buffer): string[] {
-  const streams = [...pdf.toString("latin1").matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].flatMap((m) => {
-    try {
-      return [inflateSync(Buffer.from(m[1], "latin1")).toString("latin1")];
-    } catch {
-      return [];
-    }
-  });
-  const range = streams.join("").match(/beginbfrange\s*<0000> <[0-9a-f]+> \[([^\]]*)\]/);
-  const glyphs = [...(range?.[1].matchAll(/<([0-9a-f]+)>/g) ?? [])].map((m) =>
-    String.fromCharCode(...m[1].match(/.{4}/g)!.map((h) => parseInt(h, 16))),
-  );
-  return streams
-    .flatMap((s) => [...s.matchAll(/\[([^\]]*)\] TJ/g)])
-    .map((tj) =>
-      [...tj[1].matchAll(/<([0-9a-f]+)>/g)]
-        .flatMap((m) => m[1].match(/.{4}/g)!)
-        .map((id) => glyphs[parseInt(id, 16)] ?? "")
-        .join(""),
-    );
-}
 
 describe("toPdfData", () => {
   it("includes cost center and requester on the internal variant", async () => {
@@ -117,6 +65,26 @@ describe("buildPurchaseOrderPdf", () => {
 
     expect(lines).toContain(`Supplier: ${letters}`);
     expect(lines).toContain(letters);
+  }, 30_000);
+
+  it("prints a letter with a separate accent as the one accented letter", async () => {
+    const [apart, composed] = ["e\u0301clair Z\u030Ca\u0301rovka", "\u00E9clair \u017D\u00E1rovka"];
+    const { org, poId } = await approvedPoId();
+    await db.update(suppliers).set({ name: apart }).where(eq(suppliers.id, org.supplier.id));
+    await db.update(costCenters).set({ name: apart }).where(eq(costCenters.id, org.cc.id));
+    await db.update(users).set({ name: apart }).where(eq(users.id, org.requester.id));
+    await db.update(poLines).set({ description: apart }).where(eq(poLines.purchaseOrderId, poId));
+
+    const lines = pdfText(await buildPurchaseOrderPdf(poId, false));
+
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        `Supplier: ${composed}`,
+        `Cost center: ${composed}`,
+        `Requested by: ${composed}`,
+        composed,
+      ]),
+    );
   }, 30_000);
 
   it("supplier variant differs from internal variant", async () => {
