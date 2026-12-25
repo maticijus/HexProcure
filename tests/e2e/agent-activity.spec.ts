@@ -127,7 +127,7 @@ test("every other person gets the same not-found state, and a signed-out visitor
     }
     if (name !== "max") {
       await page.goto("/admin/agent-tokens");
-      await expect(page.getByText("Only ADMIN")).toBeVisible();
+      await expect(page.getByText("This page is available to Admin users.")).toBeVisible();
       await expect(page.getByRole("link", { name: "Agent tokens" })).toHaveCount(0);
     }
     await page.close();
