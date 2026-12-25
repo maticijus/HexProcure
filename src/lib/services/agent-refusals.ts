@@ -31,7 +31,8 @@ export function requestFacts(method: string, url: string): RefusalFacts {
   const path = apiPath(url);
   const upper = method.toUpperCase();
   const known = METHODS.has(upper) ? upper : "OTHER";
-  return { method: known, route: routePattern(known, path), entityId: path.split("/").find(isUuid) ?? null };
+  // the pattern takes the verb as sent: a HEAD is stored as OTHER under the route its scope check matched
+  return { method: known, route: routePattern(method, path), entityId: path.split("/").find(isUuid) ?? null };
 }
 
 let lastCleanup = 0;

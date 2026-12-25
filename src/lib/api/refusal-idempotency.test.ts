@@ -40,6 +40,8 @@ describe("idempotency refusals are counted", () => {
     expect(res.status).toBe(422);
     expect((await res.json()).error.code).toBe("VALIDATION");
     expect(await recorded()).toEqual([[422, "IDEMPOTENCY_MISMATCH", "/requisitions", 1]]);
+    expect((await a.send("k", "{}")).status).toBe(422);
+    expect(await recorded()).toEqual([[422, "IDEMPOTENCY_MISMATCH", "/requisitions", 2]]);
   });
 
   it("a request still running, then one that never reported back", async () => {

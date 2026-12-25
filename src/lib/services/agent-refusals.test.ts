@@ -34,7 +34,7 @@ describe("requestFacts", () => {
   it("keeps closed values only", () => {
     expect(requestFacts("post", `http://x/api/v1/approvals/${UUID}/decide?q=1`)).toEqual({ method: "POST", route: "/approvals/:id/decide", entityId: UUID });
     expect(requestFacts("BREW", "http://x/api/v1/requisitions")).toEqual({ method: "OTHER", route: "(unlisted)", entityId: null });
-    expect(requestFacts("HEAD", "http://x/api/v1/requisitions")).toMatchObject({ method: "OTHER" });
+    expect(requestFacts("HEAD", "http://x/api/v1/requisitions")).toEqual({ method: "OTHER", route: "/requisitions", entityId: null });
     expect(requestFacts("GET", "http://x/api/v1/no/such/thing")).toEqual({ method: "GET", route: "(unlisted)", entityId: null });
     expect(requestFacts("GET", "http://x/dashboard")).toEqual({ method: "GET", route: "(unlisted)", entityId: null });
   });
