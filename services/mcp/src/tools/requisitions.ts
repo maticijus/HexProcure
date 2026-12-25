@@ -50,7 +50,7 @@ async function describeSubmitted(client: ApiClient, requisitionId: string, body:
     return {
       ...base,
       outcome: "WAITING_FOR_HUMAN_APPROVAL",
-      ...(typeof reason === "string" && reason !== "" && { auto_approval_reason: reason }),
+      ...(typeof reason === "string" && /^[A-Z_]{1,40}$/.test(reason) && { auto_approval_reason: reason }),
       approval_steps: body.steps,
       next_approver: approver,
       message: `Not approved yet and no purchase order exists. It was routed to human approval (${body.steps ?? "?"} step(s))${approver?.approverRole ? `; next approver role: ${approver.approverRole}` : ""}. This server cannot approve it. Tell the human, and check get_request_status later.`,
