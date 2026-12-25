@@ -34,6 +34,7 @@ const refusal = (tokenId: string, n: number) => ({
   firstAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)), lastAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)),
 });
 const query = (q = "") => new URLSearchParams(q);
+const ADMIN = { id: crypto.randomUUID(), role: "ADMIN" as const };
 
 describe("agent activity", () => {
   it("shows the token with its limits, what was spent and what of that was cancelled", async () => {
@@ -44,7 +45,7 @@ describe("agent activity", () => {
     const [admin] = await db.insert(users).values({ name: "Ada", email: "ada@hex.test", role: "ADMIN" }).returning();
     await cancelPurchaseOrder(first.purchaseOrderId, admin.id);
     await cancelRequisition(first.reqId, admin.id);
-    const { token } = await getAgentActivity(a.id, query());
+    const { token } = await getAgentActivity(ADMIN, a.id, query());
     expect(token).toMatchObject({
       id: a.id, label: "Bot", ownerName: "Manager Max", revokedAt: null,
       autoApprove: { limitMinor: 10_000, dailyLimitMinor: 20_000, currency: "EUR", spentLast24hMinor: 12_000, cancelledLast24hMinor: 6_000 },
@@ -58,17 +59,44 @@ describe("agent activity", () => {
     await a.submit();
     await b.submit();
     await db.insert(agentRefusals).values([...Array.from({ length: 201 }, (_, n) => refusal(a.id, n)), refusal(b.id, 999)]);
-    const page = await getAgentActivity(a.id, query("limit=1"));
+    const page = await getAgentActivity(ADMIN, a.id, query("limit=1"));
     expect(page.done.items).toHaveLength(1);
     expect(page.done.nextCursor).toBeTruthy();
-    const all = await getAgentActivity(a.id, query("limit=100"));
+    const all = await getAgentActivity(ADMIN, a.id, query("limit=100"));
     expect(all.done.items.every((i) => i.via?.label === "Bot")).toBe(true);
-    const next = await getAgentActivity(a.id, query(`limit=1&cursor=${page.done.nextCursor}`));
+    const next = await getAgentActivity(ADMIN, a.id, query(`limit=1&cursor=${page.done.nextCursor}`));
     expect(next.done.items[0].id).not.toBe(page.done.items[0].id);
     expect(page.refused.items).toHaveLength(200);
     expect(page.refused.items[0].route).toBe("/r200");
     expect(page.refused.items.at(-1)!.route).toBe("/r1");
     // the filter comes from the path, never from the query string
-    expect((await getAgentActivity(a.id, query(`tokenId=${b.id}&limit=100`))).done.items).toEqual(all.done.items);
+    expect((await getAgentActivity(ADMIN, a.id, query(`tokenId=${b.id}&limit=100`))).done.items).toEqual(all.done.items);
+  });
+
+  it("gives the owner of two tokens only the rows of the one asked for", async () => {
+    const s = await seedOrg();
+    const a = await agent(s);
+    const b = await agent(s);
+    const first = await a.submit();
+    const second = await b.submit();
+    await db.insert(agentRefusals).values([refusal(a.id, 1), refusal(b.id, 2)]);
+    const owner = { id: s.manager.id, role: s.manager.role };
+    const seen = async (id: string) => {
+      const { done, refused } = await getAgentActivity(owner, id, query("limit=100"));
+      return { entities: done.items.map((i) => i.entityId), routes: refused.items.map((r) => r.route) };
+    };
+    const one = await seen(a.id);
+    const two = await seen(b.id);
+    expect(one.entities).toContain(first.reqId);
+    expect(one.entities).not.toContain(second.reqId);
+    expect(two.entities).not.toContain(first.reqId);
+    expect(one.routes).toEqual(["/r1"]);
+    expect(two.routes).toEqual(["/r2"]);
+  });
+
+  it("is not found for another signed-in person", async () => {
+    const s = await seedOrg();
+    const a = await agent(s);
+    await expect(getAgentActivity({ id: s.finance.id, role: "FINANCE" }, a.id, query())).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
