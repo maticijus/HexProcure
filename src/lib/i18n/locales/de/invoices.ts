@@ -154,6 +154,7 @@ export const invoices: Messages = {
   "invoices.einvoice_refusal_TOO_MANY_LINES": "Das Dokument hat mehr als 500 Positionen.",
   "invoices.einvoice_refusal_CURRENCY_MISMATCH_ORDER": "Die Datei hat eine andere Währung als die darin genannte Bestellung.",
   "invoices.einvoice_refusal_CURRENCY_MISMATCH_CREDITED_INVOICE": "Die Datei hat eine andere Währung als die Rechnung, auf die sich die Gutschrift bezieht.",
+  "invoices.einvoice_refusal_TIME_LIMIT": "Das Lesen der Datei dauerte länger, als der Server erlaubt.",
   "invoices.einvoice_warning_LINE_COLLAPSED": "Position {line}: Menge und Preis ergeben nicht den Nettobetrag, daher wird sie mit Menge 1 und dem Nettobetrag als Preis erfasst.",
   "invoices.einvoice_warning_NEGATIVE_LINE_LEFT_OUT": "Position {line}: Eine negative Position wurde weggelassen.",
   "invoices.einvoice_warning_ALLOWANCE_LEFT_OUT": "Ein Nachlass auf Belegebene über {value} wird nicht erfasst.",

@@ -154,6 +154,7 @@ export const invoices: Messages = {
   "invoices.einvoice_refusal_TOO_MANY_LINES": "Dokument má více než 500 položek.",
   "invoices.einvoice_refusal_CURRENCY_MISMATCH_ORDER": "Soubor je v jiné měně než objednávka, kterou uvádí.",
   "invoices.einvoice_refusal_CURRENCY_MISMATCH_CREDITED_INVOICE": "Soubor je v jiné měně než faktura, kterou dobropisuje.",
+  "invoices.einvoice_refusal_TIME_LIMIT": "Čtení souboru trvalo déle, než server dovoluje.",
   "invoices.einvoice_warning_LINE_COLLAPSED": "Položka {line}: množství a cena nedávají částku bez daně, proto se zadává jako 1 krát částka bez daně.",
   "invoices.einvoice_warning_NEGATIVE_LINE_LEFT_OUT": "Položka {line}: záporná položka byla vynechána.",
   "invoices.einvoice_warning_ALLOWANCE_LEFT_OUT": "Sleva na úrovni dokladu ve výši {value} se nezadává.",

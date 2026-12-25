@@ -6,7 +6,7 @@ import { DomainError } from "./p2p";
 import { audit, type DbOrTx } from "./p2p/shared";
 import type { FileStore } from "@/lib/storage/file-store";
 import { createFileStoreFromEnv } from "@/lib/storage/create-file-store";
-import { summariseEInvoice } from "./einvoice-check";
+import { summariseEInvoiceUpload } from "./einvoice-check";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set([
@@ -122,7 +122,7 @@ export async function uploadAttachment(
   if (input.entityType !== "contract") await assertEntityExists(input.entityType, input.entityId, db);
 
   // Computed from the uploaded bytes only; nothing the browser sends can set it. Null when the file is no readable e-invoice.
-  const einvoiceCheck = input.entityType === "invoice" ? summariseEInvoice(input.content) : null;
+  const einvoiceCheck = input.entityType === "invoice" ? await summariseEInvoiceUpload(input.actorUserId, input.content) : null;
   const storageKey = await store.put(input.content);
   try {
     return await db.transaction(async (tx) => {

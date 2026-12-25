@@ -136,6 +136,23 @@ jobs:
           if printf '%s' "$password" | grep -qFf - "$logs" "$err"; then echo "a log holds the password"; exit 1; fi
           cat "$err"
           rm -f "$out" "$err" "$jar" "$logs"
+      - name: The image reads an e-invoice PDF in its worker thread
+        run: |
+          email="$(sed -n 's/^HEXPROCURE_FIRST_ADMIN_EMAIL=//p' .env)"
+          password="$(sed -n 's/^HEXPROCURE_FIRST_ADMIN_PASSWORD=//p' .env)"
+          test -n "$password"
+          echo "::add-mask::$password"
+          jar="$RUNNER_TEMP/import.jar"
+          printf '{"email":"%s","password":"%s"}' "$email" "$password" |
+            curl -sSf -c "$jar" -o /dev/null -H "content-type: application/json" \
+              -H "origin: http://localhost:3000" --data-binary @- http://localhost:3000/api/v1/auth/login
+          code="$(curl -sS -b "$jar" -H "origin: http://localhost:3000" \
+            -F "file=@src/lib/einvoice/__fixtures__/pdf/cii-classic.pdf;type=application/pdf" \
+            -o "$RUNNER_TEMP/import.json" -w '%{http_code}' http://localhost:3000/api/v1/invoices/import)"
+          echo "POST /api/v1/invoices/import $code"
+          test "$code" = 200
+          grep -o '"container":"PDF"' "$RUNNER_TEMP/import.json"
+          rm -f "$jar" "$RUNNER_TEMP/import.json"
       - name: A second run and a restart add no user
         run: |
           users() { docker compose exec -T db psql -U hexprocure -d hexprocure -tAc 'select count(*) from users'; }
