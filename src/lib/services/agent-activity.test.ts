@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
+import { sql } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
 import { agentRefusals, users } from "@/lib/db/schema";
 import { seedOrg, truncateAll, createRequisitionWithLine } from "@/lib/testing/seed";
@@ -30,7 +31,7 @@ async function agent(s: Awaited<ReturnType<typeof seedOrg>>) {
   return { id, submit };
 }
 const refusal = (tokenId: string, n: number) => ({
-  tokenId, day: "2026-01-01", method: "GET", route: `/r${n}`, status: 403, code: "SCOPE",
+  tokenId, day: new Date().toISOString().slice(0, 10), method: "GET", route: `/r${n}`, status: 403, code: "SCOPE",
   firstAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)), lastAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)),
 });
 const query = (q = "") => new URLSearchParams(q);
@@ -92,6 +93,28 @@ describe("agent activity", () => {
     expect(two.entities).not.toContain(first.reqId);
     expect(one.routes).toEqual(["/r1"]);
     expect(two.routes).toEqual(["/r2"]);
+  });
+
+  it("answers the same for the id in upper case", async () => {
+    const s = await seedOrg();
+    const a = await agent(s);
+    await a.submit();
+    await db.insert(agentRefusals).values(refusal(a.id, 1));
+    const lower = await getAgentActivity(ADMIN, a.id, query());
+    expect(lower.done.items.length).toBeGreaterThan(0);
+    expect(await getAgentActivity(ADMIN, a.id.toUpperCase(), query())).toEqual(lower);
+  });
+
+  it("shows a refusal of 90 days ago and leaves out one of 91 days ago, as the cleanup does", async () => {
+    const s = await seedOrg();
+    const a = await agent(s);
+    const daysAgo = (n: number) => sql`(now() at time zone 'utc')::date - ${n}::int`;
+    await db.insert(agentRefusals).values([
+      { ...refusal(a.id, 90), day: daysAgo(90) },
+      { ...refusal(a.id, 91), day: daysAgo(91) },
+    ]);
+    const { refused } = await getAgentActivity(ADMIN, a.id, query());
+    expect(refused.items.map((r) => r.route)).toEqual(["/r90"]);
   });
 
   it("is not found for another signed-in person", async () => {

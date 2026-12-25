@@ -74,6 +74,46 @@ describe("a rate limited agent request", () => {
     expect(await rows()).toMatchObject([{ count: 31 }]);
   });
 
+  it("does not hang the 429 on a locked token row, and counts the write when it gets through", async () => {
+    const s = await seedOrg();
+    const locked = await token(s.manager.id);
+    const other = await token(s.manager.id);
+    await proxy(request(`Bearer ${locked.plaintext}`));
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM api_tokens WHERE id = $1 FOR UPDATE", [locked.id]);
+      const answer = await Promise.race([
+        proxy(request(`Bearer ${locked.plaintext}`)),
+        new Promise<null>((resolve) => setTimeout(resolve, 1500, null)),
+      ]);
+      expect(answer?.status).toBe(429);
+      await proxy(request(`Bearer ${other.plaintext}`));
+      expect((await rows()).map((r) => r.tokenId)).toEqual([other.id]);
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+    await proxy(request(`Bearer ${locked.plaintext}`));
+    expect((await rows()).find((r) => r.tokenId === locked.id)?.count).toBe(2);
+  });
+
+  it("logs a write that fails after the 429 was answered", async () => {
+    const s = await seedOrg();
+    const t = await token(s.manager.id);
+    await proxy(request(`Bearer ${t.plaintext}`));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const late = new Promise((_, reject) => setTimeout(reject, 500, new Error("down")));
+    const execute = vi.spyOn(db, "execute").mockReturnValueOnce(late as never);
+    expect((await proxy(request(`Bearer ${t.plaintext}`))).status).toBe(429);
+    expect(log).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
+    expect(log).toHaveBeenCalledWith("[agent-refusals] not recorded", "Error");
+    execute.mockRestore();
+    log.mockRestore();
+  });
+
   it("still answers 429 when the write fails", async () => {
     const s = await seedOrg();
     const t = await token(s.manager.id);
