@@ -108,6 +108,11 @@ test("an owner who is not an admin sees the token, a submit sent to a person, an
   await login(page, "admin@hexprocure.dev");
   const approval = await one("SELECT id FROM approvals WHERE requisition_id = $1 AND decision IS NULL", [requisitionId]);
   expect((await apiPost(page, `/api/v1/approvals/${approval}/decide`, { decision: "reject" })).ok()).toBe(true);
+
+  // an ADMIN reads the token of another person
+  await page.goto(`/admin/agent-tokens/${maxTokenId}`);
+  await expect(page.getByTestId("agent-activity")).toContainText("Max Manager");
+  await expect(rows(page, "sent-to-person")).toHaveCount(1);
 });
 
 test("every other person gets the same not-found state, and a signed-out visitor the login page", async ({ browser }) => {
@@ -126,8 +131,9 @@ test("every other person gets the same not-found state, and a signed-out visitor
       await page.goto(`/admin/agent-tokens/${id}`);
       await expect(page.getByText("This page could not be found"), `${name} ${id}`).toBeVisible();
       const html = await page.content();
-      for (const secret of ['data-testid="activity-row"', "Max Buyer Bot", "Activity &lt;b&gt;Bot", "Ada Admin"]) {
-        // Max's own name is in the menu of Max; the label of the token must still be absent for everyone here
+      // the menu shows the reader's own name, so the owner name of Max's token is checked for the others
+      const ownerNames = name === "max" ? ["Ada Admin"] : ["Ada Admin", "Max Manager"];
+      for (const secret of ['data-testid="activity-row"', "Max Buyer Bot", "Activity &lt;b&gt;Bot", ...ownerNames]) {
         expect(html, `${name} ${id}`).not.toContain(secret);
       }
     }
