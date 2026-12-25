@@ -195,9 +195,10 @@ test("an owner reads their token in the roles REQUESTER and FINANCE too", async 
 
 test("the list and the page agree on the state, a long label wraps, and the spend has a cancelled part", async ({ page }) => {
   await login(page, "admin@hexprocure.dev");
+  // limits need an owner who may order, so not the REQUESTER
   const long = "L".repeat(80);
-  const owner = await one("SELECT id FROM users WHERE email = 'rita@hexprocure.dev'");
-  for (const agentLabel of ["rita Old Bot", "rita Cut Bot", long]) {
+  const owner = await one("SELECT id FROM users WHERE email = 'fiona@hexprocure.dev'");
+  for (const agentLabel of ["fiona Old Bot", "fiona Cut Bot", long]) {
     const minted = await apiPost(page, "/api/v1/auth/tokens", {
       name: agentLabel,
       kind: "agent",
@@ -210,9 +211,9 @@ test("the list and the page agree on the state, a long label wraps, and the spen
     // older than the token of Max, which the wave gate takes as the newest one
     await dbQuery("UPDATE api_tokens SET created_at = created_at - interval '1 day' WHERE agent_label = $1", [agentLabel]);
   }
-  await dbQuery("UPDATE api_tokens SET expires_at = now() - interval '1 minute' WHERE agent_label = 'rita Old Bot'");
-  await dbQuery("UPDATE api_tokens SET revoked_at = now() WHERE agent_label = 'rita Cut Bot'");
-  const oldId = await tokenIdOf("rita Old Bot");
+  await dbQuery("UPDATE api_tokens SET expires_at = now() - interval '1 minute' WHERE agent_label = 'fiona Old Bot'");
+  await dbQuery("UPDATE api_tokens SET revoked_at = now() WHERE agent_label = 'fiona Cut Bot'");
+  const oldId = await tokenIdOf("fiona Old Bot");
   for (const [status, total] of [["REJECTED", 300], ["CANCELLED", 200]]) {
     await dbQuery(
       `INSERT INTO requisitions (requester_id, supplier_id, cost_center_id, status, auto_approved_token_id, auto_approved_total_minor, auto_approved_at)
@@ -222,12 +223,12 @@ test("the list and the page agree on the state, a long label wraps, and the spen
   }
 
   await page.context().clearCookies();
-  await login(page, "rita@hexprocure.dev");
+  await login(page, "fiona@hexprocure.dev");
   await page.goto("/admin/agent-tokens");
   const row = (label: string) => page.getByRole("row").filter({ has: page.getByRole("link", { name: label }) });
-  await expect(row("rita Old Bot")).toContainText("Expired");
-  await expect(row("rita Cut Bot")).toContainText("Revoked");
-  await expect(row("rita Reader Bot")).toContainText("Active");
+  await expect(row("fiona Old Bot")).toContainText("Expired");
+  await expect(row("fiona Cut Bot")).toContainText("Revoked");
+  await expect(row("fiona Reader Bot")).toContainText("Active");
   // four agent tokens; the own user token of the not-found test is not listed
   await expect(page.locator("tbody tr")).toHaveCount(4);
   const cardOverflow = () => page.evaluate(() => Math.max(...[...document.querySelectorAll("main section")].map((s) => s.scrollWidth - s.clientWidth)));
