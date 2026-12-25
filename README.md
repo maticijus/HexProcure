@@ -167,14 +167,14 @@ Amounts come back as minor units plus a formatted string in the row currency. Ev
 }
 ```
 
-Leave `autoApprove` out and every submit goes to a human. The token is shown once. Build with `cd services/mcp && npm install --ignore-scripts && npm run build`, then register it, for example in the Claude Desktop config (Claude Code: `claude mcp add hexprocure --env HEXPROCURE_URL=... --env HEXPROCURE_TOKEN=... -- node /path/to/hexprocure/services/mcp/dist/index.js`):
+Leave `autoApprove` out and every submit goes to a human. The token is shown once. The server is on npm as [`hexprocure-mcp`](https://www.npmjs.com/package/hexprocure-mcp), so there is nothing to build (it needs Node.js 22 or later). Register it, for example in the Claude Desktop config (Claude Code: `claude mcp add hexprocure --env HEXPROCURE_URL=... --env HEXPROCURE_TOKEN=... -- npx -y hexprocure-mcp`):
 
 ```json
 {
   "mcpServers": {
     "hexprocure": {
-      "command": "node",
-      "args": ["/path/to/hexprocure/services/mcp/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "hexprocure-mcp"],
       "env": {
         "HEXPROCURE_URL": "https://hexprocure.example.com",
         "HEXPROCURE_TOKEN": "hxp_replace_with_your_token"
@@ -183,6 +183,8 @@ Leave `autoApprove` out and every submit goes to a human. The token is shown onc
   }
 }
 ```
+
+To run it from a checkout instead, build with `cd services/mcp && npm install --ignore-scripts && npm run build` and use `node` with the path to `services/mcp/dist/index.js`.
 
 `services/mcp/scripts/smoke.ts` drives the built server end to end against a running app and prints a transcript.
 
