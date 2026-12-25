@@ -113,13 +113,13 @@ A refused file answers 400 `VALIDATION` with one of these sentences. `details.ru
 - A refusal from UNSUPPORTED_TYPE_CODE down to CURRENCY_MISMATCH_CREDITED_INVOICE answers with the rule list too, because the file could be read: `details.validation`. A file with no lines gets the refusal and the list, and no draft. This includes a PDF whose attached XML has no invoice lines.
 - The type code must be 380 for an invoice or 381 for a credit note (a UBL file may omit it).
 - `TIME_LIMIT` is answered when the read runs longer than `EINVOICE_READ_LIMIT_MS` (default 5000), and when the read worker ends during the read. It has no `details.validation`.
-- When too many files wait to be read, the import answers 429 `RATE_LIMITED` with another message.
+- When too many files wait to be read, the import answers 429 `RATE_LIMITED` with "Too many files are waiting to be read. Try again shortly." and no `Retry-After` header.
 
 ## Stored result
 
 When a file is attached to an invoice, the server reads the uploaded bytes (never a form field) and stores one summary on the attachment row: the artefact release, the syntax, the container, the number of rules run, the failed rules with level, count and line numbers, and the two structure counts. No text of the file is stored. `GET /api/v1/invoices/:id` returns the summary of the newest invoice attachment that has one as `einvoiceCheck`, with the sentences joined by rule id and a `source` that names the file, its uploader (null in an answer to an API token) and the upload time. The invoice page shows the same card and says the file check does not block approval.
 
-An e-invoice can be stored with no check result. This happens in four cases: the read runs over the time limit, the read worker ends during the read, the worker cannot start, or the queue or the user's share of it is full. The upload itself still succeeds. If an older file of the invoice has a check, the invoice page still shows that older check.
+An e-invoice can be stored with no check result. For a file that the reader would take, this happens when the read runs over the time limit, the read worker ends during the read, the worker cannot start, or when the queue or the user's share of it is full. The upload itself still succeeds. If an older file of the invoice has a check, the invoice page still shows that older check.
 
 ## Licence of the files and rules
 

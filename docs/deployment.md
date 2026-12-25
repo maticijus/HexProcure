@@ -92,10 +92,10 @@ npm run build
 
 The app reads e-invoice files in a worker thread, which adds one thread and up to 256 MB of JavaScript heap (not a bound on memory) to the app process.
 
-These log lines come from that thread:
+The app writes these log lines about the worker:
 
 - `E-invoice worker ended during a read <code or class>`: the worker stopped while it read a file. The import answers 400 `TIME_LIMIT` and an attached file is stored with no check result. The next read starts a new worker. A read that only runs over the time limit writes no such line.
-- `E-invoice import failed EInvoiceWorkerError(<code or class>)`, or the same after `E-invoice check failed`: the worker could not start. The import answers 500 `INTERNAL` and an attached file is stored with no check result. The next read tries to start a worker again.
+- `E-invoice import failed EInvoiceWorkerError(<code or class>)` or `E-invoice check failed EInvoiceWorkerError(<code or class>)`: the worker could not start. The import answers 500 `INTERNAL` and an attached file is stored with no check result. The next read tries to start a worker again.
 
 **Never commit `.env`. It contains session-signing and database secrets.**
 
