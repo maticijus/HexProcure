@@ -8,6 +8,14 @@ export type AutoApprovalReason =
   | "OVER_ORDER_LIMIT"
   | "OVER_DAILY_LIMIT";
 
+/** Why a token with limits did not get an auto-approval: the limit checks, then the conditions around them. */
+export type NotAutoApprovedReason =
+  | Exclude<AutoApprovalReason, "WITHIN_LIMITS" | "NOT_CONFIGURED">
+  | "NO_ORDER_SCOPE"
+  | "EARLIER_ROUND"
+  | "OWNER_MAY_NOT_ORDER"
+  | "BUDGET";
+
 export interface AutoApprovalInput {
   totalMinor: number;
   currency: string;
