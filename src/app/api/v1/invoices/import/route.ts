@@ -33,6 +33,7 @@ const refusal = (error: EInvoiceRefusal, validation?: En16931Result) =>
 
 /** Reads an e-invoice into a draft and link proposals. Writes nothing: saving is the user's own submit. */
 export async function POST(request: Request) {
+  let validation: En16931Result | undefined;
   try {
     const actor = await getActor(request);
     if (actor.role !== "FINANCE" && actor.role !== "ADMIN") {
@@ -75,10 +76,13 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
-    const { draft, validation, attachmentName } = read;
+    validation = read.validation;
+    const { draft, attachmentName } = read;
     const proposals = await proposeEInvoiceLinks(draft);
     return NextResponse.json({ draft, proposals, validation, source: { container, attachmentName } });
   } catch (error) {
+    // The link proposal refuses too: it needs the database, so it runs after the read.
+    if (error instanceof EInvoiceRefusal) return refusal(error, validation);
     if (error instanceof DomainError) return errorToResponse(error);
     // A database error carries its parameters, which here come from the file: log the name only.
     console.error("E-invoice import failed", error instanceof Error ? error.name : "Error");
