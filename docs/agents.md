@@ -19,6 +19,25 @@ Approve or reject a requisition, decide an approval step, cancel a purchase orde
 
 An agent token may carry a per-order limit, a rolling 24 hour limit and one currency, set by an ADMIN. On submit the order is approved and placed at once when the currency matches, the total is within both limits, the token holds `purchase-orders:write`, the owner may still create purchase orders and the budget has room. Otherwise it follows the normal approval rules and waits for a human. `GET /auth/tokens/me` (MCP tool `whoami`) shows the limits and the remaining allowance.
 
+When a token with limits submits and the requisition goes to a person instead, the app says why. The submit answer carries `autoApproval` with one of these reasons, the audit row `SUBMITTED` keeps it with the limits and the spend, and the activity page shows it. The first condition that fails, in this order, gives the reason: `NO_ORDER_SCOPE` (the token lacks `purchase-orders:write`), `EARLIER_ROUND` (an earlier approval round), `OWNER_MAY_NOT_ORDER`, `INVALID_INPUT` (the amounts could not be checked), `CURRENCY_MISMATCH`, `OVER_ORDER_LIMIT`, `OVER_DAILY_LIMIT`, `BUDGET`. A submit that is refused carries no reason.
+
+The daily limit counts every requisition the token auto-approved in the last 24 hours, also one that was cancelled afterwards. If a cancel gave the amount back, each cancel by a person would let the agent order that amount again the same day, and the daily limit would no longer bound the orders that reach suppliers.
+
+## Activity and refusals
+
+The page `/admin/agent-tokens/<id>` shows one agent token: its owner, scopes, state (Active, Expired or Revoked), limits, and what was auto-approved in the last 24 hours, with the part of it in cancelled requisitions. The list at `/admin/agent-tokens` links to it.
+
+An ADMIN may open the page of any agent token. The owner of an agent token may open the page of that token, whatever their role. An owner who is not an ADMIN sees only their own agent tokens in the list and can change nothing there. Any other signed-in user gets not-found on that page. The same rule, not-found included, holds for [`GET /auth/tokens/:id/activity`](api-contract.md#auth-and-sessions), which needs a signed-in session: no API token can read it.
+
+- **What the agent did**: the audit rows written with this token, 50 a page, newest first. A submit that went to a person shows the reason under the action.
+- **What the app refused**: the calls of this token that answered 403, 409, 422 or 429. Calls that match in UTC day, method, route pattern, status and code share one row, which holds a count, the first and last time, and the first record id in the path of the last call. The row holds no request body and no other text of the request. The page shows the newest 200 rows.
+
+Not recorded: calls answered with status 400, 401 or 404 (and any status other than the four above), calls with a token that is no longer valid, refusals of the demo mode, and calls that an MCP tool stops before it sends them. When calls come too fast, the app may count only some of the rate limit refusals, so that count can be too low. Rows are not shown after 90 days and are deleted on a later refusal.
+
+Limits and spend on the page are in the currency of the limits. The total of a record is in the currency of that record. If the currency of a requisition was changed after a submit, the total of that submit is shown in the new currency.
+
+To see these limits at work through the MCP server, run the replay: [agent-replay.md](agent-replay.md).
+
 ## Segregation of duties
 
 A token with auto-approve limits cannot also hold `receipts:write`, `invoices:write` or `master-data:write`. It cannot order, receive, invoice and match its own purchase. A token request cannot redirect a purchase order e-mail.
@@ -37,5 +56,5 @@ The `services/mcp` server exposes `whoami`, `draft_requisition`, `submit_requisi
 
 1. The agent calls `whoami` to learn its limits.
 2. "Three monitors for IT": `draft_requisition`. A missing price or an ambiguous supplier comes back as `missing_fields` with candidates (and the last PO price as a suggestion); the agent asks the human and calls again.
-3. The human agrees to the draft; the agent calls `submit_requisition`. The result says: auto-approved and ordered (with the PO id), waiting for human approval (with the next approver), or rejected (with the reason).
+3. The human agrees to the draft; the agent calls `submit_requisition`. The result says: auto-approved and ordered (with the PO id), waiting for human approval (with the next approver, and `auto_approval_reason` when the app gives one), or rejected (with the reason).
 4. `get_request_status` answers "what is blocking this" at any time, with a `next_action`. A token sees the purchase order, receipts and invoices only with the matching read scope (else `not_permitted`) and only a `budgetBlocked` flag, never budget figures. `next_action` is computed from the full data, so it can reveal that a purchase order or an invoice exists (for example `RECEIVE_GOODS`) to a token without those read scopes; no ids or amounts leak. This is accepted behaviour.

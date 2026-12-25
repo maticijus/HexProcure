@@ -128,7 +128,7 @@ You can also set `INTEGRATION_DISPATCH_INTERVAL_MS` (e.g. `60000`) to run dispat
 |---|---|---|
 | `whoami` | The token's kind, label, scopes, owner role, expiry, auto-approve limits and what is left of the 24 h allowance | any valid token |
 | `draft_requisition` | Creates a DRAFT from free-form lines. Supplier and cost center resolve by exact id or exact name only; anything missing or ambiguous creates nothing and returns `missing_fields` with candidates. A missing price may come back as a labelled suggestion (last PO price for the same supplier and description). Never submits | `requisitions:read`, `requisitions:write`; suggestions also `purchase-orders:read` |
-| `submit_requisition` | Submits a DRAFT and says which happened: auto-approved and a purchase order exists, waiting for human approval (and who is next), or rejected with the reason | `requisitions:write`, `purchase-orders:write` for auto-approval |
+| `submit_requisition` | Submits a DRAFT and says which happened: auto-approved and a purchase order exists, waiting for human approval (who is next, and `auto_approval_reason` when the app gives one), or rejected with the reason | `requisitions:write`, `purchase-orders:write` for auto-approval |
 | `get_request_status` | What is blocking a requisition: status, pending approver and since when, whether the budget blocks it, purchase order, receipts, invoices, and a `next_action` | `requisitions:read`; the purchase order and receipts also need `purchase-orders:read`, invoices need `invoices:read` (otherwise `not_permitted`) |
 | `record_receipt` | Goods receipt or service acceptance against a purchase order | `receipts:write` (never on an auto-approve token, by design) |
 | `create_rfq` | Creates a DRAFT RFQ from lines and invited suppliers (exact id or name; nothing is guessed), with an optional `category`. Nobody is contacted | `sourcing:write` |
@@ -184,6 +184,8 @@ Leave `autoApprove` out and every submit goes to a human. The token is shown onc
 
 `services/mcp/scripts/smoke.ts` drives the built server end to end against a running app and prints a transcript.
 
+`npm run replay:agent` runs a scripted example of an agent under limits through the MCP server: [docs/agent-replay.md](docs/agent-replay.md). The command deletes all data in its demo database.
+
 ## How this project uses AI
 
 The code is written with AI coding agents. A person reviews every change and merges it through CI. The AI features of the app are optional and off by default: text recognition runs in a self-hosted sidecar only when `INTEGRATION_OCR_URL` is set, and the reading of invoice lines by a language model only when `ANTHROPIC_API_KEY` is set. The section below says what leaves the server in that case.
@@ -227,7 +229,7 @@ With `ANTHROPIC_API_KEY` set, the OCR text of each uploaded invoice and the line
 The **Import e-invoice (XML), or a PDF with an XML invoice attached** field on the New invoice page sends one file to `POST /api/v1/invoices/import`. It reads UBL 2.1 Invoice and CreditNote and CII CrossIndustryInvoice XML, bare or attached to a PDF as `factur-x.xml`, `zugferd-invoice.xml` or `xrechnung.xml`, into a draft. No OCR sidecar and no LLM is involved, and the import writes nothing.
 
 - The file fills the matching form: invoice with a purchase order, invoice without one, or credit note. Links are only proposed: a purchase order by its full id, a supplier by name, a credited invoice by supplier and number. Nothing is created from the file.
-- A rule list runs over the file: 206 EN 16931 business rules from release 1.3.17 of the validation artefacts, shown as the rules that failed with a fixed sentence each. The list never stops the save and never blocks approval. The same check runs on an XML or PDF attached to an invoice, and the invoice page shows its result.
+- A rule list runs over the file: 206 EN 16931 business rules from release 1.3.17 of the validation artefacts, shown as the rules that failed, each with its sentence. The list never stops the save and never blocks approval. The same check runs on an XML or PDF attached to an invoice, and the invoice page shows its result; a file can also be [stored without a check](docs/einvoice.md#stored-result).
 - A person checks the values, completes the form and saves. The file is then attached to the saved invoice; if that fails, the page says so and links to the invoice.
 - A file with no lines, for example a PDF whose attached XML has no invoice lines, is refused with the rule list and no draft.
 - A file with a DOCTYPE or entity declaration, a processing instruction other than the XML declaration, text that is not UTF-8, an XML over 5 MiB, a PDF over 10 MiB, more than 500 lines, an unsupported root or type code, or a currency other than that of the purchase order or the credited invoice it names is refused with a fixed message.
@@ -392,9 +394,9 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (266 files, 3377 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 3366 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
+npx vitest run             # unit + integration tests (279 files, 3498 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 3487 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
 npx vitest run --coverage  # with coverage gate on business logic
-npm run test:e2e           # Playwright suite, 81 tests in 38 files (builds, boots on :3100, DB from .env.e2e)
+npm run test:e2e           # Playwright suite, 86 tests in 39 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
 ```
 
@@ -487,6 +489,7 @@ What is not built yet. How each finished feature behaves at its edges is in [doc
 - Returns to a supplier are not built; a price-only rebate on order goods cannot be entered.
 - A rejected or voided credit note is final: no route reopens it, so it is entered again.
 - API tokens cannot decide an approval step, approve an invoice, or reject, void, withdraw, cancel or resubmit: a signed-in person does that. An agent token can only auto-approve requisitions inside its daily cap.
+- E-invoice files are read one at a time in a worker thread with a time limit. Uploads wait behind each other, and three users together can keep the queue full. See [docs/limits.md](docs/limits.md#e-invoice-checks).
 - Invoice rules are a starting point, not tax or legal advice; credit notes are not checked.
 - An install with one ADMIN and no second eligible user cannot approve what that user entered, confirm bank details or export a payment file.
 
