@@ -21,10 +21,14 @@ async function caller(kind: "agent" | "user" = "agent") {
   const { id } = await createApiToken({
     name: "bot", userId: s.manager.id, scopes: ["requisitions:read"], ...(kind === "agent" ? { kind, agentLabel: "Bot" } : {}),
   });
+  return { id, kind };
+}
+
+/** Synchronous: the holder only reaches the caller's later steps when it is opened in them. */
+function arm({ id, kind }: { id: string; kind: "agent" | "user" }) {
   const holder = beginActorContext();
   holder.token = { id, kind, label: "Bot" };
   holder.facts = requestFacts("POST", `http://x/api/v1/approvals/${UUID}/decide?secret=1`);
-  return id;
 }
 
 describe("requestFacts", () => {
@@ -40,15 +44,16 @@ describe("requestFacts", () => {
 describe("recordRefusal", () => {
   it("writes nothing without a token and nothing for a user token", async () => {
     await recordRefusal(403, "SCOPE");
-    await caller("user");
+    arm(await caller("user"));
     await recordRefusal(403, "SCOPE");
     expect(await db.select().from(agentRefusals)).toEqual([]);
   });
 
   it("removes rows older than 90 days, at most once an hour", async () => {
-    const tokenId = await caller();
+    const bot = await caller();
+    arm(bot);
     const old = (daysAgo: number) => ({
-      tokenId, day: new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10),
+      tokenId: bot.id, day: new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10),
       method: "GET", route: `/x${daysAgo}`, status: 403, code: "SCOPE",
     });
     const routes = async () => (await db.select().from(agentRefusals)).map((r) => r.route).sort();
@@ -65,7 +70,7 @@ describe("recordRefusal", () => {
   });
 
   it("never throws, and logs the code or name of an error and not its message", async () => {
-    await caller();
+    arm(await caller());
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const insert = vi.spyOn(db, "insert").mockImplementation(() => {
       throw Object.assign(new Error("connect to secret-host failed"), { code: "ECONNREFUSED" });

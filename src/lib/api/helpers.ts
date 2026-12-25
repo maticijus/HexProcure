@@ -7,9 +7,12 @@ import { verifySessionToken, SESSION_COOKIE } from "@/lib/auth";
 import { verifyApiToken, type TokenContext } from "@/lib/services/api-tokens";
 import { supportsIdempotency } from "@/lib/api/idempotency";
 import { beginActorContext } from "@/lib/services/actor-context";
+import { apiPath, recordRefusal, requestFacts } from "@/lib/services/agent-refusals";
 import { LEGACY_FULL_SCOPE, requiredScope, tokenAllows, type Scope } from "@/domain/scopes";
 import { isSessionLive } from "@/lib/services/sessions";
 import { DomainError } from "@/lib/services/p2p";
+
+type Holder = ReturnType<typeof beginActorContext>;
 
 const STATUS_BY_CODE: Record<DomainError["code"], number> = {
   VALIDATION: 400,
@@ -23,11 +26,22 @@ const STATUS_BY_CODE: Record<DomainError["code"], number> = {
   RATE_LIMITED: 429,
 };
 
-export function errorToResponse(error: unknown) {
+const RECORDED_STATUSES = new Set([403, 409, 422, 429]);
+
+/** A missing token scope: answered as FORBIDDEN, counted as SCOPE. */
+class ScopeRefusal extends DomainError {
+  constructor(message: string) {
+    super("FORBIDDEN", message);
+  }
+}
+
+export async function errorToResponse(error: unknown) {
   if (error instanceof DomainError) {
+    const status = STATUS_BY_CODE[error.code];
+    if (RECORDED_STATUSES.has(status)) await recordRefusal(status, error instanceof ScopeRefusal ? "SCOPE" : error.code);
     return NextResponse.json(
       { error: { code: error.code, message: error.message, details: error.details } },
-      { status: STATUS_BY_CODE[error.code] },
+      { status },
     );
   }
   console.error("Unhandled API error", error);
@@ -47,32 +61,29 @@ export function readSessionCookie(request: Request): string | null {
   return null;
 }
 
-const API_PREFIX = "/api/v1";
 const BEARER = /^bearer[ \t]+(hxp_\S+)$/i;
 const isSafeMethod = (m: string) => ["GET", "HEAD", "OPTIONS"].includes(m.toUpperCase());
-
-function apiPath(request: Request): string {
-  const { pathname } = new URL(request.url);
-  return pathname.startsWith(`${API_PREFIX}/`) ? pathname.slice(API_PREFIX.length) : "";
-}
 
 /** The one place a token's scopes are enforced: every route resolves its caller
  *  here, and a token request needs the scope for its resource and method. The
  *  owner's role checks in the routes and services still apply on top, so the
  *  effective permission is role AND scope. A request that presents a token never
  *  falls back to a session cookie. */
-async function actorFromToken(request: Request, plaintext: string) {
+async function actorFromToken(request: Request, plaintext: string, holder: Holder) {
   const resolved = await verifyApiToken(plaintext);
   if (!resolved) {
     throw new DomainError("FORBIDDEN", "Invalid or revoked API token");
   }
-  const path = apiPath(request);
+  // filled before the checks below, so their refusals are attributed
+  holder.token = { id: resolved.token.id, kind: resolved.token.kind, label: resolved.token.agentLabel };
+  holder.facts = requestFacts(request.method, request.url);
+  const path = apiPath(request.url);
   if (request.headers.has("idempotency-key") && !isSafeMethod(request.method) && !supportsIdempotency(request.method, path)) {
     throw new DomainError("VALIDATION", "Idempotency-Key is not supported on this endpoint; remove the header");
   }
   if (!tokenAllows(resolved.token.scopes, request.method, path)) {
     const needed = requiredScope(request.method, path);
-    throw new DomainError("FORBIDDEN", needed ? `Token lacks scope ${needed}` : "Token cannot call this endpoint");
+    throw new ScopeRefusal(needed ? `Token lacks scope ${needed}` : "Token cannot call this endpoint");
   }
   const [user] = await db.select().from(users).where(eq(users.id, resolved.id));
   if (!user) throw new DomainError("NOT_FOUND", "Unknown user");
@@ -84,7 +95,7 @@ export type Actor = typeof users.$inferSelect & { token: TokenContext | null };
 /** For routes whose scope depends on the request (e.g. an entity type): token requests need it, sessions are unaffected. */
 export function requireScope(actor: Actor, scope: Scope): void {
   if (!actor.token || actor.token.scopes.includes(LEGACY_FULL_SCOPE) || actor.token.scopes.includes(scope)) return;
-  throw new DomainError("FORBIDDEN", `Token lacks scope ${scope}`);
+  throw new ScopeRefusal(`Token lacks scope ${scope}`);
 }
 
 /** Routes that only a signed-in ADMIN session may call. `tokenAllows` lets a legacy full-scope
@@ -97,23 +108,17 @@ export async function getSessionAdmin(request: Request): Promise<Actor> {
 }
 
 export function getActor(request: Request): Promise<Actor> {
-  const holder = beginActorContext();
-  return resolveActor(request).then((actor) => {
-    if (actor.token) {
-      holder.token = { id: actor.token.id, kind: actor.token.kind, label: actor.token.agentLabel };
-    }
-    return actor;
-  });
+  return resolveActor(request, beginActorContext());
 }
 
-async function resolveActor(request: Request): Promise<Actor> {
+async function resolveActor(request: Request, holder: Holder): Promise<Actor> {
   // Any Authorization header makes this a token request: it is never mixed with
   // the cookie, so a bad header cannot quietly become a session request.
   const authHeader = request.headers.get("authorization");
   if (authHeader !== null) {
     const plaintext = BEARER.exec(authHeader)?.[1];
     if (!plaintext) throw new DomainError("UNAUTHENTICATED", "Malformed Authorization header; expected Bearer hxp_...");
-    const { user, token } = await actorFromToken(request, plaintext);
+    const { user, token } = await actorFromToken(request, plaintext, holder);
     return { ...user, token };
   }
 

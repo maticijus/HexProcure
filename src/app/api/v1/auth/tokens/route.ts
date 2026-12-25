@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createApiToken, listApiTokens, type CreateApiTokenInput } from "@/lib/services/api-tokens";
 import { isUuid } from "@/lib/ids";
+import { DomainError } from "@/lib/services/p2p";
 import { errorToResponse, getActor, readJson } from "@/lib/api/helpers";
 
 type TokenBody = Partial<Omit<CreateApiTokenInput, "userId" | "createdBy">> & { ownerUserId?: string };
@@ -8,12 +9,7 @@ type TokenBody = Partial<Omit<CreateApiTokenInput, "userId" | "createdBy">> & { 
 export async function GET(request: Request) {
   try {
     const actor = await getActor(request);
-    if (actor.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: { code: "FORBIDDEN", message: "Requires ADMIN role" } },
-        { status: 403 },
-      );
-    }
+    if (actor.role !== "ADMIN") throw new DomainError("FORBIDDEN", "Requires ADMIN role");
     return NextResponse.json({ tokens: await listApiTokens(actor.id, { includeAgents: true }) });
   } catch (error) {
     return errorToResponse(error);
@@ -23,12 +19,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const actor = await getActor(request);
-    if (actor.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: { code: "FORBIDDEN", message: "Requires ADMIN role" } },
-        { status: 403 },
-      );
-    }
+    if (actor.role !== "ADMIN") throw new DomainError("FORBIDDEN", "Requires ADMIN role");
     const body = await readJson<TokenBody>(request);
     if (!body.name?.trim()) {
       return NextResponse.json(
