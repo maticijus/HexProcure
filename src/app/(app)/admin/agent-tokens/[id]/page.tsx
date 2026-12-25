@@ -120,7 +120,10 @@ export default async function AgentActivityPage({ params, searchParams }: { para
                 const keys = Object.keys(detail);
                 return (
                   <tr key={row.id} data-testid="activity-row" data-kind={reason ? "sent-to-person" : "done"} data-action={row.action} className="border-t border-gray-100 align-top">
-                    <td className="px-3 py-3 sm:px-5 sm:whitespace-nowrap">{utc(row.createdAt)}</td>
+                    <td className="px-3 py-3 sm:px-5">
+                      {/* a fixed width on a phone, or the column breaks the date at its hyphens */}
+                      <div className="w-[5.5rem] sm:w-auto sm:whitespace-nowrap">{utc(row.createdAt)}</div>
+                    </td>
                     <td className="px-3 py-3 text-xs sm:px-5">
                       {enumLabel("auditAction", row.action)}
                       {reason && (
@@ -137,7 +140,9 @@ export default async function AgentActivityPage({ params, searchParams }: { para
                       )}
                     </td>
                     <td className="px-5 py-3 text-xs text-gray-600">
-                      {displayDetail(detail, row.currency).map(([k, v], i) => <div key={k} data-key={keys[i]}>{k}: <bdi>{v}</bdi></div>)}
+                      <div className="w-56 sm:w-auto">
+                        {displayDetail(detail, row.currency).map(([k, v], i) => <div key={k} data-key={keys[i]}>{k}: <bdi>{v}</bdi></div>)}
+                      </div>
                     </td>
                   </tr>
                 );
