@@ -6,13 +6,19 @@ import { createReadPool, type ReadWorker } from "./read-pool";
 class FakeWorker extends EventEmitter implements ReadWorker {
   posted: string[] = [];
   terminated = false;
+  unrefed = false;
   postMessage(message: { bytes: Uint8Array }) {
     this.posted.push(new TextDecoder().decode(message.bytes));
   }
+  /** As a real worker: `exit` follows later, and once. */
   terminate() {
+    if (this.terminated) return;
     this.terminated = true;
+    queueMicrotask(() => this.emit("exit", 1));
   }
-  unref() {}
+  unref() {
+    this.unrefed = true;
+  }
   ready() {
     this.emit("message", "ready");
   }
@@ -197,5 +203,55 @@ describe("read pool", () => {
     });
     await expect(pool.read("a", bytes("a1"), "import")).rejects.toThrow(TypeError);
     await expect(pool.read("a", bytes("a2"), "import")).rejects.toThrow(TypeError);
+  });
+
+  it("does not end the next job with the timer of a finished job", async () => {
+    const pool = makePool();
+    const first = pool.read("a", bytes("a1"), "import");
+    workers[0].ready();
+    await vi.advanceTimersByTimeAsync(900);
+    workers[0].answer();
+    const second = pool.read("b", bytes("b1"), "import");
+    await vi.advanceTimersByTimeAsync(900);
+    expect(workers[0].terminated).toBe(false);
+    workers[0].answer();
+    expect(await first).toEqual(done("a1"));
+    expect(await second).toEqual(done("b1"));
+  });
+
+  it("does not end a healthy worker 30 s after its start", async () => {
+    const pool = makePool();
+    const first = pool.read("a", bytes("a1"), "import");
+    workers[0].ready();
+    workers[0].answer();
+    await first;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(workers[0].terminated).toBe(false);
+    const second = pool.read("a", bytes("a2"), "import");
+    workers[0].answer();
+    expect(await second).toEqual(done("a2"));
+    expect(workers).toHaveLength(1);
+  });
+
+  it("keeps the new worker and its job when the exit of the old worker arrives late", async () => {
+    const pool = makePool();
+    const slow = pool.read("a", bytes("slow"), "import");
+    const next = pool.read("b", bytes("next"), "import");
+    workers[0].ready();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await slow).toEqual({ status: "limit" });
+    expect(workers[1].terminated).toBe(false);
+    workers[1].ready();
+    workers[1].answer();
+    expect(await next).toEqual(done("next"));
+  });
+
+  it("does not let an idle worker hold the process open", async () => {
+    const pool = makePool();
+    const first = pool.read("a", bytes("a1"), "import");
+    workers[0].ready();
+    workers[0].answer();
+    await first;
+    expect(workers[0].unrefed).toBe(true);
   });
 });
