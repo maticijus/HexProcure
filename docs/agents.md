@@ -27,7 +27,7 @@ The daily limit counts every requisition the token auto-approved in the last 24 
 
 The page `/admin/agent-tokens/<id>` shows one agent token: its owner, scopes, state (Active, Expired or Revoked), limits, and what was auto-approved in the last 24 hours, with the part of it in cancelled requisitions. The list at `/admin/agent-tokens` links to it.
 
-An ADMIN may open the page of any agent token. The owner of an agent token may open the page of that token, whatever their role. An owner who is not an ADMIN sees only their own agent tokens in the list and can change nothing there. Anyone else gets not-found. The same rule holds for [`GET /auth/tokens/:id/activity`](api-contract.md#auth-and-sessions), which needs a signed-in session: no API token can read it.
+An ADMIN may open the page of any agent token. The owner of an agent token may open the page of that token, whatever their role. An owner who is not an ADMIN sees only their own agent tokens in the list and can change nothing there. Any other signed-in user gets not-found. The same rule holds for [`GET /auth/tokens/:id/activity`](api-contract.md#auth-and-sessions), which needs a signed-in session: no API token can read it.
 
 - **What the agent did**: the audit rows written with this token, 50 a page, newest first. A submit that went to a person shows the reason under the action.
 - **What the app refused**: the calls of this token that answered 403, 409, 422 or 429. Calls that match in UTC day, method, route pattern, status and code share one row, which holds a count, the first and last time, and the last record id of the path. The row holds no request body and no other text of the request. The page shows the newest 200 rows.
