@@ -130,7 +130,11 @@ export function createReadPool({ spawn, limitMs }: { spawn: () => ReadWorker; li
 
 const pool = createReadPool({
   spawn: () =>
-    new Worker(new URL("./read-worker.ts", import.meta.url), { resourceLimits: { maxOldGenerationSizeMb: 256 } }),
+    new Worker(new URL("./read-worker.ts", import.meta.url), {
+      resourceLimits: { maxOldGenerationSizeMb: 256 },
+      // The thread reads foreign files and needs no setting of the server.
+      env: { NODE_ENV: process.env.NODE_ENV },
+    }),
   limitMs: () => readLimitMs(process.env.EINVOICE_READ_LIMIT_MS),
 });
 
