@@ -5,21 +5,21 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 ## [Unreleased]
 
-This will be 0.6.0; it is not released. Upgrading from 0.5.0: one new migration, `0033`, adds the table `agent_refusals`. Update a Compose install as in `docs/deployment.md` 9.4 and any other install as in section 8.
+This will be 0.6.0; it is not released. Upgrading from 0.5.0: one new migration, `0033`, adds the table `agent_refusals`. The app process gets one more thread, with up to 256 MB of JavaScript heap (not a bound on memory). Update a Compose install as in `docs/deployment.md` 9.4 and any other install as in section 8.
 
 ### Added
 
 - **Agent activity page** at `/admin/agent-tokens/<id>`: what an agent token did and what the app refused. An ADMIN can open it for every agent token, the owner of a token for that token. An owner who is not an ADMIN now sees their own agent tokens in the list, read only.
 - `GET /api/v1/auth/tokens/:id/activity`, the same data for a signed-in session.
 - **Refusal records**: calls of an agent token that answer 403, 409, 422 or 429 are counted, and not shown after 90 days. Calls answered with another status are not recorded, and the count of rate limit refusals can be too low.
-- The submit answer for an agent token with limits says why a requisition was not auto-approved (`autoApproval.reason`), and the audit row keeps it.
+- The submit answer for an agent token with limits says why a requisition went to a person instead of being auto-approved (`autoApproval.reason`), and the audit row keeps it.
 - `EINVOICE_READ_LIMIT_MS`: the longest time one e-invoice read may run (default 5000).
 - `npm run replay:agent`: a scripted example of an agent under limits through the MCP server (`docs/agent-replay.md`), also run by CI.
 - MCP server: the answer of `submit_requisition` for a requisition that waits for a person carries `auto_approval_reason` when the app gives one. Build the server again (`services/mcp`) to get it.
 
 ### Changed
 
-- E-invoice XML and PDF files are read in a worker thread, one at a time, with a time limit and a queue. The import can now answer 400 `TIME_LIMIT` and 429 `RATE_LIMITED`. A file attached to an invoice is stored with no check result when the read passes the time limit, the worker ends or the queue is full.
+- E-invoice XML and PDF files are read in a worker thread, one at a time, with a time limit and a queue. The import can now answer 400 `TIME_LIMIT`, and a second 429 `RATE_LIMITED`, without `Retry-After`, when too many files wait. A file attached to an invoice is stored with no check result when the read passes the time limit, the worker ends or the queue is full.
 - Known limits of that queue: three users together can keep it full, a closed page keeps its places until its files are read, the 429 comes after the whole file was received, and the invoice page can show the check of an older file (`docs/limits.md`).
 - The agent token list shows an expired token as Expired.
 - Audit log answers carry the currency for purchase order rows.
