@@ -147,6 +147,7 @@ export const invoices: Messages = {
   "invoices.einvoice_refusal_TOO_MANY_LINES": "The document has more than 500 lines.",
   "invoices.einvoice_refusal_CURRENCY_MISMATCH_ORDER": "The file be in other coin than the purchase order it names.",
   "invoices.einvoice_refusal_CURRENCY_MISMATCH_CREDITED_INVOICE": "The file be in other coin than the invoice it credits.",
+  "invoices.einvoice_refusal_TIME_LIMIT": "Readin' the file took longer than the server allows.",
   "invoices.einvoice_warning_LINE_COLLAPSED": "Line {line}: count and price do not make the net, so it be entered as 1 times the net.",
   "invoices.einvoice_warning_NEGATIVE_LINE_LEFT_OUT": "Line {line}: a negative line went overboard.",
   "invoices.einvoice_warning_ALLOWANCE_LEFT_OUT": "A document allowance o' {value} be not entered.",

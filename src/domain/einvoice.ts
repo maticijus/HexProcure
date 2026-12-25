@@ -26,6 +26,7 @@ const REFUSALS = {
   TOO_MANY_LINES: "The document has more than 500 lines.",
   CURRENCY_MISMATCH_ORDER: "The file is in another currency than the purchase order it names.",
   CURRENCY_MISMATCH_CREDITED_INVOICE: "The file is in another currency than the invoice it credits.",
+  TIME_LIMIT: "Reading the file took longer than the server allows.",
 } as const;
 
 export type EInvoiceRule = keyof typeof REFUSALS;
