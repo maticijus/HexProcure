@@ -2,6 +2,7 @@ import Link from "next/link";
 import { NoAccess } from "@/components/admin/AdminFrame";
 import { AgentTokenForm } from "@/components/admin/AgentTokenForm";
 import { Card, TABLE_HEAD, PageHeader } from "@/components/ui";
+import { tokenStateLabel } from "@/lib/audit-detail-display";
 import { formatMoney } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { listApiTokens } from "@/lib/services/api-tokens";
@@ -36,7 +37,7 @@ export default async function AdminAgentTokensPage() {
             {agents.map((row) => (
               <tr key={row.id} className="border-t border-gray-100">
                 <td className="px-5 py-3 font-medium">
-                  <Link href={`/admin/agent-tokens/${row.id}`} className="underline">{row.agentLabel}</Link>
+                  <Link href={`/admin/agent-tokens/${row.id}`} className="underline [overflow-wrap:anywhere]"><bdi>{row.agentLabel}</bdi></Link>
                 </td>
                 <td className="px-5 py-3 font-mono text-xs">{row.scopes.join(", ")}</td>
                 <td className="px-5 py-3">
@@ -47,7 +48,7 @@ export default async function AdminAgentTokensPage() {
                         perDay: formatMoney(row.autoApproveDailyLimitMinor ?? 0, row.autoApproveCurrency),
                       })}
                 </td>
-                <td className="px-5 py-3">{row.revokedAt ? t("agent_tokens.revoked") : t("agent_tokens.active")}</td>
+                <td className="px-5 py-3">{tokenStateLabel(row)}</td>
               </tr>
             ))}
           </tbody>

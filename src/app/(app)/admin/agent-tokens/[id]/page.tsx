@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Card, TABLE_HEAD, PageHeader } from "@/components/ui";
-import { displayDetail, reasonLabel, refusalLabel } from "@/lib/audit-detail-display";
+import { displayDetail, reasonLabel, refusalLabel, tokenStateLabel } from "@/lib/audit-detail-display";
 import { formatMoney } from "@/lib/format";
 import { enumLabel, t } from "@/lib/i18n";
 import { resolveLocale } from "@/lib/i18n/request";
@@ -41,11 +41,11 @@ async function loadActivity(reader: { id: string; role: string }, id: string, pa
   }
 }
 
-function Fact({ name, children }: { name: string; children: React.ReactNode }) {
+function Fact({ name, id, children }: { name: string; id?: string; children: React.ReactNode }) {
   return (
     <div>
       <dt className="text-xs font-medium text-gray-500">{name}</dt>
-      <dd>{children}</dd>
+      <dd data-fact={id}>{children}</dd>
     </div>
   );
 }
@@ -54,33 +54,41 @@ export default async function AgentActivityPage({ params, searchParams }: { para
   await resolveLocale();
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  const activity = await loadActivity(user, (await params).id, await searchParams);
+  const query = await searchParams;
+  const activity = await loadActivity(user, (await params).id, query);
   if (!activity) notFound();
   const { token, done, refused } = activity;
   const limits = token.autoApprove;
   const money = (minor: number) => formatMoney(minor, limits!.currency);
-  const state = token.revokedAt
-    ? t("agent_tokens.revoked")
-    : token.expiresAt && token.expiresAt <= new Date()
-      ? t("agent_activity.expired")
-      : t("agent_tokens.active");
+  const here = `/admin/agent-tokens/${token.id}`;
+  // loadActivity has read both already, so a value here is one the service took
+  const limit = [query.limit].flat()[0];
+  const onOlderPage = Boolean([query.cursor].flat()[0]);
+  const pageLink = (entries: Record<string, string>) => {
+    const search = new URLSearchParams(limit === undefined ? entries : { ...entries, limit }).toString();
+    return search ? `${here}?${search}` : here;
+  };
 
   return (
     <div data-testid="agent-activity">
       <PageHeader title={t("agent_activity.page_title")} />
-      <Card title={token.label ?? ""}>
+      <p className="mb-4">
+        <Link href="/admin/agent-tokens" className="text-[13px] underline">{t("agent_activity.all_tokens")}</Link>
+      </p>
+      <Card>
+        <h2 className="px-5 py-3.5 text-sm font-semibold border-b border-gray-100 [overflow-wrap:anywhere]"><bdi>{token.label}</bdi></h2>
         <dl className="grid gap-4 p-5 text-[13px] sm:grid-cols-3">
           <Fact name={t("agent_activity.owner")}>{token.ownerName}</Fact>
           <Fact name={t("agent_tokens.col_scopes")}><span className="font-mono text-xs">{token.scopes.join(", ")}</span></Fact>
-          <Fact name={t("common.status")}>{state}</Fact>
+          <Fact name={t("common.status")} id="state">{tokenStateLabel(token)}</Fact>
           <Fact name={t("agent_activity.last_use")}>{token.lastUsedAt ? utc(token.lastUsedAt) : t("agent_activity.never_used")}</Fact>
           <Fact name={t("agent_tokens.col_auto_approve")}>
             {limits ? t("agent_tokens.limits_line", { perOrder: money(limits.limitMinor), perDay: money(limits.dailyLimitMinor) }) : t("agent_tokens.off")}
           </Fact>
           {limits && (
             <>
-              <Fact name={t("agent_activity.spent")}>{money(limits.spentLast24hMinor)}</Fact>
-              <Fact name={t("agent_activity.cancelled")}>{money(limits.cancelledLast24hMinor)}</Fact>
+              <Fact name={t("agent_activity.spent")} id="spent">{money(limits.spentLast24hMinor)}</Fact>
+              <Fact name={t("agent_activity.cancelled")} id="cancelled">{money(limits.cancelledLast24hMinor)}</Fact>
             </>
           )}
         </dl>
@@ -88,12 +96,17 @@ export default async function AgentActivityPage({ params, searchParams }: { para
       </Card>
 
       <div className="mt-6">
+        {onOlderPage && (
+          <p className="mb-4">
+            <Link href={pageLink({})} className="text-[13px] underline">{t("agent_activity.newest")}</Link>
+          </p>
+        )}
         <Card title={t("agent_activity.done_title")}>
           <table className="w-full text-[13px]">
             <thead>
               <tr className={TABLE_HEAD}>
-                <th className="px-5 py-3">{t("audit_log.col_time")}</th>
-                <th className="px-5 py-3">{t("audit_log.col_action")}</th>
+                <th className="px-3 py-3 sm:px-5">{t("audit_log.col_time")}</th>
+                <th className="px-3 py-3 sm:px-5">{t("audit_log.col_action")}</th>
                 <th className="px-5 py-3">{t("audit_log.col_entity")}</th>
                 <th className="px-5 py-3">{t("audit_log.col_detail")}</th>
               </tr>
@@ -102,10 +115,20 @@ export default async function AgentActivityPage({ params, searchParams }: { para
               {done.items.map((row) => {
                 const path = ENTITY_PATHS[row.entityType];
                 const reason = row.action === "SUBMITTED" ? /\breason: (\w+)/.exec(row.detail.autoApproval ?? "")?.[1] : undefined;
+                // the reason stands under the action, so the detail holds the limits and the spend only
+                const detail = reason ? { ...row.detail, autoApproval: row.detail.autoApproval.replace(/\breason: \w+(, )?/, "") } : row.detail;
+                const keys = Object.keys(detail);
                 return (
                   <tr key={row.id} data-testid="activity-row" data-kind={reason ? "sent-to-person" : "done"} data-action={row.action} className="border-t border-gray-100 align-top">
-                    <td className="px-5 py-3 whitespace-nowrap">{utc(row.createdAt)}</td>
-                    <td className="px-5 py-3 text-xs">{enumLabel("auditAction", row.action)}</td>
+                    <td className="px-3 py-3 sm:px-5 sm:whitespace-nowrap">{utc(row.createdAt)}</td>
+                    <td className="px-3 py-3 text-xs sm:px-5">
+                      {enumLabel("auditAction", row.action)}
+                      {reason && (
+                        <div data-testid="sent-to-person-reason" className="mt-1 w-32 font-medium text-gray-900 sm:w-48">
+                          {t("agent_activity.sent_to_person", { reason: reasonLabel(reason) })}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-5 py-3">
                       {path && isUuid(row.entityId) ? (
                         <Link href={`${path}/${row.entityId}`} className="underline">{enumLabel("auditEntity", row.entityType)}</Link>
@@ -114,8 +137,7 @@ export default async function AgentActivityPage({ params, searchParams }: { para
                       )}
                     </td>
                     <td className="px-5 py-3 text-xs text-gray-600">
-                      {reason && <div className="font-medium text-gray-900">{t("agent_activity.sent_to_person", { reason: reasonLabel(reason) })}</div>}
-                      {displayDetail(row.detail, row.currency).map(([k, v]) => <div key={k}>{k}: {v}</div>)}
+                      {displayDetail(detail, row.currency).map(([k, v], i) => <div key={k} data-key={keys[i]}>{k}: <bdi>{v}</bdi></div>)}
                     </td>
                   </tr>
                 );
@@ -128,7 +150,7 @@ export default async function AgentActivityPage({ params, searchParams }: { para
         </Card>
         {done.nextCursor && (
           <p className="mt-4">
-            <Link href={`/admin/agent-tokens/${token.id}?${new URLSearchParams({ cursor: done.nextCursor })}`} className="text-[13px] underline">{t("audit_log.older")}</Link>
+            <Link href={pageLink({ cursor: done.nextCursor })} className="text-[13px] underline">{t("audit_log.older")}</Link>
           </p>
         )}
       </div>

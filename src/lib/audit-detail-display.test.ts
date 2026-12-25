@@ -51,7 +51,7 @@ describe("displayDetail total", () => {
     const shown = displayDetail({ total: "2000", autoApproval: limits.replace("OVER_ORDER_LIMIT", "CURRENCY_MISMATCH") }, "CZK");
     expect(shown[0]).toEqual(["Total", formatMoney(2000, "CZK")]);
     expect(shown[1][1]).toContain("Limit: €5.00");
-    expect(shown[1][1]).not.toMatch(/currency/i);
+    expect(shown[1][1]).not.toMatch(/currency: |EUR/i);
   });
   it("is money next to the limit it went over", () => {
     expect(totalOf({ total: "60000", autoApproval: limits }, "EUR")).toBe("€600.00");
