@@ -5,6 +5,26 @@ const MAX_WAITING = 16;
 const MAX_USER_JOBS = 8;
 const DEFAULT_LIMIT_MS = 5000;
 const START_LIMIT_MS = 30_000;
+const MAX_LIMIT_MS = 2_147_483_647; // the longest delay a Node timer takes
+
+/** A whole number of milliseconds that a timer takes; anything else gives the default. */
+export function readLimitMs(value: string | undefined): number {
+  const ms = Number(value);
+  return Number.isInteger(ms) && ms >= 1 && ms <= MAX_LIMIT_MS ? ms : DEFAULT_LIMIT_MS;
+}
+
+/** What a log line may say about an error: its code or class name, never its message. */
+function errorLabel(error: unknown): string {
+  if (!(error instanceof Error)) return "Error";
+  const { code } = error as NodeJS.ErrnoException;
+  return typeof code === "string" ? code : error.name;
+}
+
+/** The callers log only the name of an error, so the name says that the worker did not start. */
+function startError(error: unknown): unknown {
+  if (error instanceof Error) error.name = `EInvoiceWorkerError(${errorLabel(error)})`;
+  return error;
+}
 
 export interface ReadWorker {
   on(event: "message" | "error" | "exit", listener: (value: unknown) => void): unknown;
@@ -50,7 +70,9 @@ export function createReadPool({ spawn, limitMs }: { spawn: () => ReadWorker; li
     if (current !== slot) return;
     current = null;
     void slot.worker.terminate();
-    settle((job) => (slot.ready ? job.resolve({ status: "limit" }) : job.reject(error)));
+    // No error means the read ran over its time.
+    if (slot.ready && error && running) console.error("E-invoice worker ended during a read", errorLabel(error));
+    settle((job) => (slot.ready ? job.resolve({ status: "limit" }) : job.reject(startError(error))));
   }
 
   function post(slot: NonNullable<typeof current>) {
@@ -86,7 +108,7 @@ export function createReadPool({ spawn, limitMs }: { spawn: () => ReadWorker; li
     } catch (error) {
       if (current) void current.worker.terminate();
       current = null;
-      settle((job) => job.reject(error));
+      settle((job) => job.reject(startError(error)));
     }
   }
 
@@ -109,7 +131,7 @@ export function createReadPool({ spawn, limitMs }: { spawn: () => ReadWorker; li
 const pool = createReadPool({
   spawn: () =>
     new Worker(new URL("./read-worker.ts", import.meta.url), { resourceLimits: { maxOldGenerationSizeMb: 256 } }),
-  limitMs: () => Number(process.env.EINVOICE_READ_LIMIT_MS) || DEFAULT_LIMIT_MS,
+  limitMs: () => readLimitMs(process.env.EINVOICE_READ_LIMIT_MS),
 });
 
 export function readInWorker<M extends ReadMode>(
