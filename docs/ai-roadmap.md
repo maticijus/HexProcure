@@ -158,4 +158,4 @@ Default provider is the Claude API through `@anthropic-ai/sdk`, model `claude-op
 
 - Hosted Claude API as default (documents leave the server, 30-day retention on Anthropic's side) versus self-hosted only. Recommendation: hosted default, self-hosted later, both behind the same interface.
 - Which category tree for #4 (UNSPSC trimmed, or a custom 30-item list).
-- Whether HexProcure joins the HEXENKRAFT vault and brand set, or stays a standalone open-source project.
+- Whether HexProcure joins the HEXENKRAFT vault and brand set, or stays a standalone open-core project.

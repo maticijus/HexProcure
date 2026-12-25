@@ -650,6 +650,7 @@ change them until the next reset.
 The commands below were run on 2026-12-24 against the test image `0.5.0-rc.1`.
 Both passed for that version, and both failed with the pattern of another version.
 The image also started against an empty database and answered the health check.
+0.5.0 is the first release with a signed image.
 
 A release built by the release workflow (`.github/workflows/release.yml`) has
 three things: the app image `ghcr.io/maticijus/hexprocure:<version>`, a keyless
@@ -662,6 +663,9 @@ The release workflow does not wait for `ci.yml` and does not check that the
 tagged commit is on main, so tag only a main commit with green checks. A tag
 ruleset on `v*` in the repository settings limits who can create, move or delete
 such a tag.
+
+The very first push of a new package can be refused with `denied` while GitHub
+creates it; running the failed job again worked (seen once, 2026-12-24).
 
 What the two SBOM files list:
 

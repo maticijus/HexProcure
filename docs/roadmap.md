@@ -55,22 +55,17 @@ planned as 0.4.0 and 0.5.0 shipped together as 0.4.0, so the later numbers moved
   the syntax binding rules and a schema check are not run (see [einvoice.md](einvoice.md)).
 - Reading the XML that is embedded in a PDF invoice.
 
-### 0.5.0: proof (not released)
-
-On `main`:
+### 0.5.0: proof (released 2026-12-25)
 
 - An install from one command, run by CI on a fresh runner.
 - Czech and German language packs beside English, machine translated.
-- A release workflow for a signed container image and a software bill of materials. It has published one signed test image, `0.5.0-rc.1`, on 2026-12-24.
+- A release workflow for a signed container image and a software bill of materials. 0.5.0 is the first release with a signed image.
 - An automated check of 44 page loads on 2026-12-23, published with the rules that passed; none is open in that scan (1280 px wide) ([accessibility-check.md](accessibility-check.md)). It is one scan, not a review by a person.
 - A demo profile with a one-command reset.
 
-Still open:
-
-- A public demo instance that resets every night. The repository has the demo profile; no public demo runs.
-
 ### 0.6.0: agents under limits
 
+- A public demo instance that resets every night. The repository has the demo profile; no public demo runs.
 - A page that shows what each agent token did and what the app refused.
 - A scripted example that anyone can replay: an agent raises requisitions, the daily
   cap stops it, a person approves.

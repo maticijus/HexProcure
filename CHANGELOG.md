@@ -5,8 +5,14 @@ All notable changes to HexProcure are documented here, grouped loosely per
 
 ## [Unreleased]
 
-Upgrading from 0.4.0: there is no new migration. OCR no longer starts with Compose by default: an install that uses it adds `COMPOSE_PROFILES=ocr` and `INTEGRATION_OCR_URL=http://ocr:8100` to `.env`, or removes the old container (`docs/deployment.md` 9.2). Compose recreates the `db` container once because of its new health check; the data volume stays.
-Claude Opus 5.6, the new default model, requires 30-day data retention. An organization with standard retention has nothing to do. With zero data retention and no clearance for this model, no lines are proposed and the draft carries the note `LLM unavailable: LLM request failed with status 400` (the request itself does not fail): turn on 30-day retention for one workspace in the Claude Console (it then covers all requests of that workspace), or set `INTEGRATION_LLM_MODEL=claude-opus-5-5`.
+## [0.5.0] - 2026-12-25
+
+This release is about installing and checking HexProcure: an install from one command, a signed app image, Czech and German (machine translated, not read by a native speaker), a demo profile (no public demo runs) and two security fixes. Upgrading from 0.4.0:
+- No new migration. Update a Compose install as in `docs/deployment.md` 9.4 and any other install as in section 8. Compose recreates the `db` container once for its new health check; the data volume stays.
+- OCR no longer starts with Compose by default: an install that uses it adds `COMPOSE_PROFILES=ocr` and `INTEGRATION_OCR_URL=http://ocr:8100` to `.env`, or removes the old container (`docs/deployment.md` 9.2).
+- Only if `ANTHROPIC_API_KEY` is set and `INTEGRATION_LLM_MODEL` is not: the default model is now Claude Opus 5.6, which requires 30-day data retention. With standard retention there is nothing to do. With zero data retention and no clearance for this model, no lines are proposed: turn on 30-day retention for one workspace in the Claude Console (it covers all requests of that workspace), or set `INTEGRATION_LLM_MODEL=claude-opus-5-5`.
+- An invoice now takes at most 500 lines, and the purchase order PDF has another font.
+- Cookies set over HTTPS now get `Secure`. After a sign-in over HTTPS, the same browser can no longer sign in at the plain HTTP address of that host, so use one address. The proxy must send `X-Forwarded-Proto: https` only for requests that reached it over HTTPS (`docs/deployment.md` section 6).
 
 ### Added
 
@@ -14,8 +20,8 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 - **Language switch**: each browser chooses its language in the sidebar or on the login page, stored in a cookie. `POST /api/v1/locale`. Money and dates follow the language of the page.
 - **Czech and German** language packs, machine translated, not read by a native speaker.
 - **Demo profile**: `compose.demo.yaml`, the switch `HEXPROCURE_DEMO=1` and `sh scripts/demo-reset.sh`, which also serves as the nightly reset. The repository has the profile; no public demo runs.
-- **Release workflow**: for a `vX.Y.Z` tag (an optional suffix is allowed) it builds a signed app image for ghcr.io (linux/amd64) with two SPDX SBOM files, one of the image and one of the production npm packages. It has published one test image, `0.5.0-rc.1`.
-- **Automated page check**: a Playwright spec and `docs/accessibility-check.md`, the dated result. New devDependency `@axe-core/playwright`.
+- **Release workflow**: for a `vX.Y.Z` tag (an optional suffix is allowed) it builds a signed app image for ghcr.io (linux/amd64) with two SPDX SBOM files, one of the image and one of the production npm packages. 0.5.0 is the first release with a signed image. The Compose install does not use it: it builds the app from the checkout.
+- **Automated page check**: one automated scan of 44 page loads on 2026-12-23 at 1280 x 900, and a Playwright spec to repeat it. `docs/accessibility-check.md` has the result and what the scan does not cover, for example keyboard and screen reader use. New devDependency `@axe-core/playwright`.
 
 ### Changed
 
@@ -25,23 +31,27 @@ Claude Opus 5.6, the new default model, requires 30-day data retention. An organ
 - `POST /api/v1/invoices` and resubmit answer 400 `VALIDATION` for more than 500 lines (`an invoice takes at most 500 lines`) and for a numeric `number` (`number must be a string`). An invoice stored earlier with more than 500 lines and then rejected cannot be resubmitted with all its lines.
 - A damaged stored invoice rule set answers 409 (`details.rule` `INVOICE_RULES_MALFORMED`) on approve, on `GET /api/v1/invoice-rules/active` and on rule edits; the admin page offers to turn the set off or apply a template again. For maintainers: a release that makes the reading of rules stricter must migrate stored rule sets, and a downgrade has the same effect.
 - The currency list of BR-CL-03 to BR-CL-05 is written in the repository (177 ISO 4217 codes) and no longer follows the Node version. ANG, BGN, CUC, HRK, SLL and ZWL are no longer in it. Stored e-invoice check results are not computed again: a file attached before the upgrade keeps its old result.
+- Resubmit answers 409 `Another open document of this supplier has this number` only when the number is the cause; another uniqueness conflict in the database now answers 500.
 - `drizzle-orm` and `pg` are runtime dependencies in `package.json`.
 - Empty table headers and the CSV file input got names for screen readers; the row actions on the categories page are larger.
 
 ### Fixed
 
 - The purchase order PDF prints Czech and Polish letters. It embeds the font Geist Regular (SIL Open Font License 1.1, `public/fonts/`).
-- The purchase order PDF did not open in Apple's PDF library, now it does. The faulty code is in every release since 0.1.0.
-- Cookies set over HTTPS now carry `Secure`. Behind a proxy this needs `X-Forwarded-Proto` (`docs/deployment.md` section 6).
-- The PDF invoice reader now limits compressed input and nested objects.
+- The purchase order PDF had a damaged file ID, and the macOS tool `sips` refused to open it. Now it opens. The faulty code is in every release since 0.1.0.
 - BR-CO-19 in UBL looks at each header invoicing period on its own.
 - An answer of the language model that did not finish normally (refusal, cut-off, schema failure) is discarded: no lines are proposed, and the draft carries the note `LLM unavailable: ...`. The request does not fail.
 - Invoice create, approve and reject run once more after a database deadlock instead of answering 500.
 - Resubmitting an invoice whose order has two lines with the same description no longer swaps their quantities and prices.
 - A credit note says "credit note" when the person who entered it cannot approve it, and its button says "Approve credit note".
-- MCP server: an unknown requisition status is printed as `unknown`; the texts on resubmit and token owner changed. No tool was added or removed.
+- MCP server: an unknown requisition status is printed as `unknown`; the texts on resubmit and token owner changed. No tool was added or removed. To get these changes, build the server again (`services/mcp`).
 - The test setup and the Playwright suite refuse a database that is not named as a test database.
-- Dependencies updated after `npm audit`, among them zod, Vite and cross-spawn; no high or critical entry is left. Four moderate entries stay with the developer tool drizzle-kit (esbuild), and two with Vitest in `services/mcp`.
+- Dependencies updated after `npm audit`, among them zod, Vite and cross-spawn; on 2026-12-24 no high or critical entry was left. Four moderate entries stay with the developer tool drizzle-kit (esbuild), and two with Vitest in `services/mcp`.
+
+### Security
+
+- One uploaded PDF could keep the server busy for a long time. A signed-in user who may upload a file for an invoice could do this. The PDF reader now limits the work for one file. Versions from 0.4.0 are affected: upgrade. Many uploads in a row can still slow the server (`docs/limits.md`, E-invoice checks).
+- Cookies set over HTTPS now carry `Secure`. Behind a proxy this needs `X-Forwarded-Proto` (`docs/deployment.md` section 6).
 
 ## [0.4.0] - 2026-12-21
 
@@ -352,6 +362,7 @@ management UI.
 - Pull-based integration dispatch — schedule it with cron in production
 - No payments execution; invoice approval is the end of the loop
 
+[0.5.0]: https://github.com/maticijus/hexprocure/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/maticijus/hexprocure/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/maticijus/hexprocure/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/maticijus/hexprocure/compare/v0.1.0...v0.2.0
