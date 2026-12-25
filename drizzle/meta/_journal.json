@@ -232,6 +232,13 @@
       "when": 1797787306366,
       "tag": "0032_einvoice_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798197811469,
+      "tag": "0033_agent_refusals",
+      "breakpoints": true
     }
   ]
 }

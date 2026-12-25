@@ -331,6 +331,26 @@ export const apiTokens = pgTable("api_tokens", {
   autoApproveCurrency: text("auto_approve_currency"),
 });
 
+/** One counter row per refused agent call shape and UTC day. Closed values only, so a caller cannot grow it at will. */
+export const agentRefusals = pgTable(
+  "agent_refusals",
+  {
+    tokenId: uuid("token_id")
+      .notNull()
+      .references(() => apiTokens.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    method: text("method").notNull(),
+    route: text("route").notNull(),
+    status: integer("status").notNull(),
+    code: text("code").notNull(),
+    count: integer("count").notNull().default(1),
+    firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+    lastEntityId: uuid("last_entity_id"),
+  },
+  (t) => [primaryKey({ columns: [t.tokenId, t.day, t.method, t.route, t.status, t.code] })],
+);
+
 export const idempotencyKeys = pgTable(
   "idempotency_keys",
   {

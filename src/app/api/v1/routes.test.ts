@@ -434,7 +434,7 @@ describe("POST /api/v1/purchase-orders/[id]/receipts", () => {
     await expect(async () =>
       getActor(req("http://x", { headers: { cookie: `hexprocure_session=${stale}` } })),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(errorToResponse(new Error("boom")).status).toBe(500);
+    expect((await errorToResponse(new Error("boom"))).status).toBe(500);
   });
 
   it("login endpoint issues a working session cookie end-to-end", async () => {

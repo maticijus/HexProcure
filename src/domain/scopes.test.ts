@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { SCOPES, LEGACY_FULL_SCOPE, ROUTE_SCOPES, hasRouteEntry, isKnownScope, requiredScope, tokenAllows } from "./scopes";
+import { SCOPES, LEGACY_FULL_SCOPE, ROUTE_SCOPES, hasRouteEntry, isKnownScope, requiredScope, routePattern, tokenAllows } from "./scopes";
 
 describe("scope list", () => {
   it("is the fixed list", () => {
@@ -168,5 +168,22 @@ describe("tokenAllows", () => {
     expect(tokenAllows([...SCOPES], "PATCH", "/invoices/x")).toBe(false);
     expect(tokenAllows([...SCOPES], "POST", "/invoices/x/payment")).toBe(false);
     expect(tokenAllows([...SCOPES], "DELETE", "/invoices/x/payment")).toBe(false);
+  });
+});
+
+describe("routePattern", () => {
+  it("gives the pattern of the matched entry, never the ids of the request", () => {
+    expect(routePattern("POST", "/approvals/abc/decide")).toBe("/approvals/:id/decide");
+    expect(routePattern("GET", "/auth/tokens/abc/activity")).toBe("/auth/tokens/:id/activity");
+    expect(routePattern("GET", "/invoices/extract")).toBe("/invoices/:id");
+  });
+  it("says (unlisted) when no entry matches", () => {
+    expect(routePattern("GET", "/nothing-here")).toBe("(unlisted)");
+    expect(routePattern("OPTIONS", "/requisitions")).toBe("(unlisted)");
+    expect(routePattern("POST", "")).toBe("(unlisted)");
+  });
+  it("no scoped token may read the activity of a token", () => {
+    expect(hasRouteEntry("GET", "/auth/tokens/:id/activity")).toBe(true);
+    expect(requiredScope("GET", "/auth/tokens/abc/activity")).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { idempotencyKeys } from "@/lib/db/schema";
+import { recordRefusal } from "@/lib/services/agent-refusals";
 import type { Actor } from "./helpers";
 
 const MAX_KEY_LENGTH = 200;
@@ -34,6 +35,12 @@ export function supportsIdempotency(method: string, path: string): boolean {
 
 const fail = (status: number, code: string, message: string) =>
   NextResponse.json({ error: { code, message } }, { status });
+
+/** A refusal that is also counted. `counted` tells the cases apart where the answer's code does not. */
+async function refuse(status: number, counted: string, code: string, message: string) {
+  await recordRefusal(status, counted);
+  return fail(status, code, message);
+}
 
 const claimed = (tokenId: string, key: string) => and(eq(idempotencyKeys.tokenId, tokenId), eq(idempotencyKeys.key, key));
 
@@ -99,15 +106,15 @@ async function storeResponse(tokenId: string, key: string, response: Response) {
 
 async function replay(tokenId: string, key: string, requestHash: string) {
   const [row] = await db.select().from(idempotencyKeys).where(claimed(tokenId, key));
-  if (!row) return fail(409, "INVALID_STATE", "Idempotency key was just released, retry");
+  if (!row) return refuse(409, "IDEMPOTENCY_RELEASED", "INVALID_STATE", "Idempotency key was just released, retry");
   if (row.requestHash !== requestHash) {
-    return fail(422, "VALIDATION", "Idempotency-Key was already used for a different request");
+    return refuse(422, "IDEMPOTENCY_MISMATCH", "VALIDATION", "Idempotency-Key was already used for a different request");
   }
   if (row.statusCode === null) {
     const ageSeconds = (Date.now() - row.createdAt.getTime()) / 1000;
     return ageSeconds > UNCERTAIN_AFTER_SECONDS
-      ? fail(409, "IDEMPOTENCY_UNCERTAIN", "An earlier request with this Idempotency-Key never reported back. It may have completed: check the resource before acting, and do not send the same intent under a new key until you know")
-      : fail(409, "IDEMPOTENCY_IN_PROGRESS", "A request with this Idempotency-Key is still running; check again shortly");
+      ? refuse(409, "IDEMPOTENCY_UNCERTAIN", "IDEMPOTENCY_UNCERTAIN", "An earlier request with this Idempotency-Key never reported back. It may have completed: check the resource before acting, and do not send the same intent under a new key until you know")
+      : refuse(409, "IDEMPOTENCY_IN_PROGRESS", "IDEMPOTENCY_IN_PROGRESS", "A request with this Idempotency-Key is still running; check again shortly");
   }
   return NextResponse.json(row.response, { status: row.statusCode, headers: { "idempotent-replay": "true" } });
 }

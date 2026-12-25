@@ -83,6 +83,7 @@ export const ROUTE_SCOPES: readonly RouteEntry[] = [
   R("POST", "/auth/invitations/accept", null),
   R("GET", "/audit-log", null),
   R("GET", "/auth/tokens", null),
+  R("GET", "/auth/tokens/:id/activity", null),
   R("GET", "/auth/tokens/me", OWN_TOKEN),
   R("POST", "/auth/tokens", null),
   R("DELETE", "/auth/tokens/:id", null),
@@ -222,6 +223,11 @@ function findEntry(method: string, path: string): RouteEntry | null {
     }
   }
   return best;
+}
+
+/** The path pattern of the entry a request matches. Holds no id, so it is safe to store. */
+export function routePattern(method: string, path: string): string {
+  return findEntry(method, path)?.[1] ?? "(unlisted)";
 }
 
 export function hasRouteEntry(method: string, path: string): boolean {

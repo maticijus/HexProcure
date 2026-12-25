@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { revokeApiToken } from "@/lib/services/api-tokens";
+import { DomainError } from "@/lib/services/p2p";
 import { errorToResponse, getActor } from "@/lib/api/helpers";
 
 export async function DELETE(
@@ -8,12 +9,7 @@ export async function DELETE(
 ) {
   try {
     const actor = await getActor(request);
-    if (actor.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: { code: "FORBIDDEN", message: "Requires ADMIN role" } },
-        { status: 403 },
-      );
-    }
+    if (actor.role !== "ADMIN") throw new DomainError("FORBIDDEN", "Requires ADMIN role");
     const { id } = await params;
     await revokeApiToken(id);
     return NextResponse.json({ ok: true });
