@@ -5,6 +5,9 @@ on:
     tags: ["v*"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -223,3 +226,43 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build
+
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [verify]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hexprocure_demo_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/hexprocure_demo_ci
+      INTEGRATION_ENC_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      HEXPROCURE_DEMO_SEED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: echo "AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm run build
+      - run: npm ci --ignore-scripts && npm run build
+        working-directory: services/mcp
+      - run: node scripts/migrate.mjs
+      - name: Replay an agent under limits, twice
+        run: |
+          set -o pipefail
+          npm run replay:agent 2>&1 | tee "$RUNNER_TEMP/replay.log"
+          npm run replay:agent 2>&1 | tee -a "$RUNNER_TEMP/replay.log"
+          test "$(grep -c '^replay passed: 11 steps$' "$RUNNER_TEMP/replay.log")" = 2
+      - name: The log of the two runs holds no token
+        if: always()
+        run: |
+          if grep -q 'hxp_' "$RUNNER_TEMP/replay.log"; then echo "the replay log holds a token"; exit 1; fi
