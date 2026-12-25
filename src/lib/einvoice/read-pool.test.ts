@@ -96,6 +96,19 @@ describe("read pool", () => {
     expect(await next).toEqual(done("next"));
   });
 
+  it("never gives a result of one job to another job's caller, also when the ended worker answers late", async () => {
+    const pool = makePool();
+    const first = pool.read("a", bytes("a1"), "import");
+    workers[0].ready();
+    await vi.advanceTimersByTimeAsync(1000);
+    const second = pool.read("b", bytes("b1"), "import");
+    workers[1].ready();
+    workers[0].emit("message", "read a1");
+    workers[1].answer();
+    expect(await first).toEqual({ status: "limit" });
+    expect(await second).toEqual(done("b1"));
+  });
+
   it.each([
     ["exits", (w: FakeWorker) => w.emit("exit", 1)],
     ["throws", (w: FakeWorker) => w.emit("error", new RangeError("boom"))],

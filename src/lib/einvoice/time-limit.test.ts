@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EInvoiceRefusal } from "./einvoice";
+import { EInvoiceRefusal } from "@/domain/einvoice";
 
 describe("TIME_LIMIT refusal", () => {
   it("has its sentence", () => {

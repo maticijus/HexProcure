@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const read = vi.fn();
 vi.mock("@/lib/einvoice/read-pool", () => ({ readInWorker: (...args: unknown[]) => read(...args) }));
 
-import { summariseEInvoiceUpload } from "./einvoice-check";
+import { summariseEInvoiceUpload } from "@/lib/services/einvoice-check";
 
-const xml = new Uint8Array(readFileSync(path.join(__dirname, "../einvoice/__fixtures__/ubl-invoice.xml")));
+const xml = new Uint8Array(readFileSync(path.join(__dirname, "__fixtures__/ubl-invoice.xml")));
 
 afterEach(() => {
   vi.restoreAllMocks();
