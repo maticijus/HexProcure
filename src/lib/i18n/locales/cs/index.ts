@@ -1,5 +1,6 @@
 import { definePack } from "../../index";
 import { admin } from "./admin";
+import { agentActivity } from "./agent-activity";
 import { agentTokens } from "./agent-tokens";
 import { analytics } from "./analytics";
 import { app } from "./app";
@@ -26,6 +27,7 @@ import { suppliers } from "./suppliers";
 
 export const cs = definePack("cs", {
   ...admin,
+  ...agentActivity,
   ...agentTokens,
   ...analytics,
   ...app,

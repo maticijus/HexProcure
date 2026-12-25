@@ -62,11 +62,17 @@ export function parseAuditLogQuery(params: URLSearchParams): AuditLogQuery {
 /** The cursor carries the row's timestamp as Postgres text, so microseconds survive. */
 const encodeCursor = (createdAt: string, id: string) => Buffer.from(JSON.stringify([createdAt, id])).toString("base64url");
 
+/** A timestamptz as Postgres prints it, which is what encodeCursor writes: 2026-01-31 23:59:59.123456+05:30.
+ *  Only values the cast takes may pass, or the query answers 500 and logs the caller's text. */
+const CURSOR_TS = /^(?!0000)(\d{4}-\d{2}-\d{2}) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?[+-](?:0\d|1[0-5])(?::[0-5]\d){0,2}$/;
+
 function decodeCursor(cursor: string | undefined): [string, string] | null {
   if (!cursor) return null;
   try {
     const [ts, id] = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as [string, string];
-    if (typeof ts === "string" && typeof id === "string" && isUuid(id) && !Number.isNaN(Date.parse(ts))) return [ts, id];
+    const date = typeof ts === "string" ? CURSOR_TS.exec(ts)?.[1] : undefined;
+    // isDate throws for a month such as 13; the catch below answers that too
+    if (date && isDate(date) && typeof id === "string" && isUuid(id)) return [ts, id];
   } catch {
     // falls through to the error below
   }
@@ -156,6 +162,7 @@ export async function listAuditLog(q: AuditLogQuery) {
       // The currency of the record a row is about, for payloads written without one. Null when not cheap to resolve.
       entityCurrency: sql<string | null>`CASE ${auditEvents.entityType}
         WHEN 'requisition' THEN (SELECT currency FROM requisitions WHERE id = ${auditEvents.entityId})
+        WHEN 'purchase_order' THEN (SELECT currency FROM purchase_orders WHERE id = ${auditEvents.entityId})
         WHEN 'rfq' THEN (SELECT currency FROM rfqs WHERE id = ${auditEvents.entityId}) END`,
     })
     .from(auditEvents)

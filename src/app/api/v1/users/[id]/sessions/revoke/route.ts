@@ -14,12 +14,7 @@ export async function POST(
 ) {
   try {
     const actor = await getActor(request);
-    if (actor.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: { code: "FORBIDDEN", message: "Requires ADMIN role" } },
-        { status: 403 },
-      );
-    }
+    if (actor.role !== "ADMIN") throw new DomainError("FORBIDDEN", "Requires ADMIN role");
     const { id } = await params;
     if (!UUID_RE.test(id)) throw new DomainError("VALIDATION", "Invalid user id");
     const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, id));

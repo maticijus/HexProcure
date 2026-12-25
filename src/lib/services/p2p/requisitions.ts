@@ -9,7 +9,7 @@ import {
   suppliers,
   users,
 } from "@/lib/db/schema";
-import { decideAgentAutoApproval } from "@/domain/agent-approval";
+import { decideAgentAutoApproval, type NotAutoApprovedReason } from "@/domain/agent-approval";
 import { requisitionDecision } from "@/domain/requisition-approval";
 import { toTokenContext, type TokenContext } from "@/lib/services/api-tokens";
 import { loadApprovalChain } from "./approval-chain";
@@ -45,6 +45,7 @@ async function persistSubmission(
   chain: ApprovalStep[],
   total: number,
   actorUserId: string,
+  autoApproval?: object,
 ) {
   await tx.insert(approvals).values(
     chain.map((step, i) => ({
@@ -55,7 +56,7 @@ async function persistSubmission(
     })),
   );
   await tx.update(requisitions).set({ status: "SUBMITTED" }).where(eq(requisitions.id, requisitionId));
-  await audit(tx, "requisition", requisitionId, "SUBMITTED", actorUserId, { total });
+  await audit(tx, "requisition", requisitionId, "SUBMITTED", actorUserId, { total, ...(autoApproval && { autoApproval }) });
 }
 
 async function emitApprovalRequests(tx: Tx, req: Requisition, chain: ApprovalStep[], total: number) {
@@ -144,7 +145,17 @@ async function autoApproveAndOrder(
   return { status: "ORDERED" as const, totalMinor: total, steps: chain.length, autoApproved: true as const, purchaseOrderId: po.purchaseOrderId };
 }
 
-/** Returns null whenever the requisition must follow the normal approval rules. */
+interface NotAutoApproved {
+  approved: false;
+  reason: NotAutoApprovedReason;
+  limitMinor: number;
+  dailyLimitMinor: number;
+  spentTodayMinor: number;
+  currency: string;
+}
+
+/** `order` when the requisition was auto-approved. Otherwise it follows the normal approval rules, and
+ *  `refused` says why. Neither for a token without limits. */
 async function tryAutoApprove(
   tx: Tx,
   req: Requisition,
@@ -152,24 +163,31 @@ async function tryAutoApprove(
   total: number,
   actorUserId: string,
   token: TokenContext,
-) {
-  if (!token.limits || !token.scopes.includes("purchase-orders:write")) return null;
+): Promise<{ order?: Awaited<ReturnType<typeof autoApproveAndOrder>>; refused?: NotAutoApproved }> {
+  if (!token.limits) return {};
+  const { limitMinor, dailyLimitMinor, currency } = token.limits;
+  const spentTodayMinor = await autoApprovedSpendLast24h(tx, token.id);
+  const refused = (reason: NotAutoApprovedReason) => ({
+    refused: { approved: false as const, reason, limitMinor, dailyLimitMinor, spentTodayMinor, currency },
+  });
+  if (!token.scopes.includes("purchase-orders:write")) return refused("NO_ORDER_SCOPE");
   // A second round (withdrawn, edited or rejected earlier) always goes to a human.
   const [earlier] = await tx.select({ id: approvals.id }).from(approvals).where(eq(approvals.requisitionId, req.id)).limit(1);
-  if (earlier) return null;
+  if (earlier) return refused("EARLIER_ROUND");
   // roles change after minting: an owner who may no longer order gets the human path
-  if (!(await actorMayOrder(tx, actorUserId))) return null;
-  const spentTodayMinor = await autoApprovedSpendLast24h(tx, token.id);
+  if (!(await actorMayOrder(tx, actorUserId))) return refused("OWNER_MAY_NOT_ORDER");
   const decision = decideAgentAutoApproval({
     totalMinor: total,
     currency: req.currency,
-    limitMinor: token.limits.limitMinor,
-    dailyLimitMinor: token.limits.dailyLimitMinor,
-    limitCurrency: token.limits.currency,
+    limitMinor,
+    dailyLimitMinor,
+    limitCurrency: currency,
     spentTodayMinor,
   });
-  if (!decision.autoApprove || !(await budgetAllows(tx, req, total))) return null;
-  return autoApproveAndOrder(tx, req, chain, total, actorUserId, token, spentTodayMinor);
+  // token.limits is set, so NOT_CONFIGURED cannot come back
+  if (!decision.autoApprove) return refused(decision.reason as NotAutoApprovedReason);
+  if (!(await budgetAllows(tx, req, total))) return refused("BUDGET");
+  return { order: await autoApproveAndOrder(tx, req, chain, total, actorUserId, token, spentTodayMinor) };
 }
 
 export async function submitRequisition(requisitionId: string, actorUserId: string, requestToken: TokenContext | null = null) {
@@ -178,11 +196,16 @@ export async function submitRequisition(requisitionId: string, actorUserId: stri
     const { req, total } = await loadSubmittable(tx, requisitionId);
     await assertCanSubmit(tx, req.requesterId, actorUserId);
     const chain = await loadApprovalChain(tx, req.currency, total);
-    const auto = token && (await tryAutoApprove(tx, req, chain, total, actorUserId, token));
-    if (auto) return auto;
-    await persistSubmission(tx, requisitionId, chain, total, actorUserId);
+    const auto: Awaited<ReturnType<typeof tryAutoApprove>> = token ? await tryAutoApprove(tx, req, chain, total, actorUserId, token) : {};
+    if (auto.order) return auto.order;
+    await persistSubmission(tx, requisitionId, chain, total, actorUserId, auto.refused);
     await emitApprovalRequests(tx, req, chain, total);
-    return { status: "SUBMITTED" as const, totalMinor: total, steps: chain.length };
+    return {
+      status: "SUBMITTED" as const,
+      totalMinor: total,
+      steps: chain.length,
+      ...(auto.refused && { autoApproval: { approved: false as const, reason: auto.refused.reason } }),
+    };
   });
 }
 

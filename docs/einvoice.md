@@ -88,7 +88,7 @@ A refused file answers 400 `VALIDATION` with one of these sentences. `details.ru
 | TOO_DEEP | The XML is nested too deeply. |
 | TOO_MANY_ATTRIBUTES | An XML element has too many attributes. |
 | TOO_MANY_ELEMENTS | The XML has too many elements. |
-| PROCESSING_INSTRUCTION | Processing instructions such as a stylesheet line are not accepted, only a short XML declaration at the start. |
+| PROCESSING_INSTRUCTION | Processing instructions are not accepted, only a short XML declaration at the start. |
 | UNSUPPORTED_ROOT | The file is not a UBL invoice, a UBL credit note or a CII invoice. |
 | NOT_WELL_FORMED | The XML is not well formed. |
 | UNSUPPORTED_TYPE_CODE | The document type code is not supported. |
@@ -100,6 +100,7 @@ A refused file answers 400 `VALIDATION` with one of these sentences. `details.ru
 | TOO_MANY_LINES | The document has more than 500 lines. |
 | CURRENCY_MISMATCH_ORDER | The file is in another currency than the purchase order it names. |
 | CURRENCY_MISMATCH_CREDITED_INVOICE | The file is in another currency than the invoice it credits. |
+| TIME_LIMIT | Reading the file took longer than the server allows. |
 | PDF_NOT_A_PDF | The file is not a PDF. |
 | PDF_TOO_LARGE | The PDF is larger than 10 MiB. |
 | PDF_ENCRYPTED | The PDF is encrypted. Encrypted PDFs are not read. |
@@ -111,10 +112,14 @@ A refused file answers 400 `VALIDATION` with one of these sentences. `details.ru
 
 - A refusal from UNSUPPORTED_TYPE_CODE down to CURRENCY_MISMATCH_CREDITED_INVOICE answers with the rule list too, because the file could be read: `details.validation`. A file with no lines gets the refusal and the list, and no draft. This includes a PDF whose attached XML has no invoice lines.
 - The type code must be 380 for an invoice or 381 for a credit note (a UBL file may omit it).
+- `TIME_LIMIT` is answered when the read runs longer than `EINVOICE_READ_LIMIT_MS` (default 5000), and when the read worker ends during the read. It has no `details.validation`.
+- When too many files wait to be read, the import answers 429 `RATE_LIMITED` with "Too many files are waiting to be read. Try again shortly." and no `Retry-After` header.
 
 ## Stored result
 
 When a file is attached to an invoice, the server reads the uploaded bytes (never a form field) and stores one summary on the attachment row: the artefact release, the syntax, the container, the number of rules run, the failed rules with level, count and line numbers, and the two structure counts. No text of the file is stored. `GET /api/v1/invoices/:id` returns the summary of the newest invoice attachment that has one as `einvoiceCheck`, with the sentences joined by rule id and a `source` that names the file, its uploader (null in an answer to an API token) and the upload time. The invoice page shows the same card and says the file check does not block approval.
+
+An e-invoice can be stored with no check result. For a file that the reader would take, this happens when the read runs over the time limit, the read worker ends during the read, the worker cannot start, or when the queue or the user's share of it is full. The upload itself still succeeds. If an older file of the invoice has a check, the invoice page still shows that older check.
 
 ## Licence of the files and rules
 

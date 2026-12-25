@@ -171,7 +171,7 @@ describe("spendByGroup date validation", () => {
   it.each(bad)("rejects from=%j with VALIDATION (HTTP 400)", async (value) => {
     const err = await spendByGroup({ groupBy: "supplier", from: value }).catch((e) => e);
     expect(err).toMatchObject({ code: "VALIDATION" });
-    expect(errorToResponse(err).status).toBe(400);
+    expect((await errorToResponse(err)).status).toBe(400);
   });
 
   it("rejects a stacked-statement payload in to", async () => {

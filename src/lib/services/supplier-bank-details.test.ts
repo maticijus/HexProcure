@@ -177,7 +177,7 @@ describe("supplier bank details", () => {
     expect(err).not.toBeInstanceOf(DomainError);
     expect(err!.message).toContain("23514");
     expect(JSON.stringify(err) + String(err!.stack) + String(err!.cause ?? "")).not.toContain(IBAN);
-    const res = errorToResponse(err);
+    const res = await errorToResponse(err);
     expect(await res.text()).not.toContain(IBAN);
     expect(JSON.stringify(log.mock.calls)).not.toContain(IBAN);
   });

@@ -71,6 +71,7 @@ npm run build
 | `HEXPROCURE_TIMEZONE` | optional | IANA time zone name (for example `Europe/Prague`) that decides what "today" is for contract status, notice deadlines and expiry alerts. Default `UTC`. An invalid name stops the app at startup. |
 | `CONTRACT_ALERT_DAYS` | optional | Days before a contract notice deadline at which it counts as expiring (1 to 3650, default 60; an invalid value falls back to 60 with a warning). |
 | `INTEGRATION_DISPATCH_INTERVAL_MS` | optional | Run the outbox drain inside the app every N ms (see §5.1; the dispatch cron call is then optional). Unset = off. Safe on several nodes: only one run drains at a time. |
+| `EINVOICE_READ_LIMIT_MS` | optional | Longest time one e-invoice XML or PDF read may run, in milliseconds (default 5000). A whole number from 1 to 2147483647; anything else gives 5000. The wait in the queue is not counted. |
 | `INTEGRATION_OCR_URL` | optional | OCR sidecar, e.g. `http://localhost:8100`. Unset = invoice intake disabled (501). |
 | `DATA_DIR` | optional | Attachment storage root when `S3_BUCKET` is unset (default `.data/uploads`). Put it OUTSIDE the repo dir if you deploy by re-cloning. |
 | `S3_BUCKET` | optional | Set = attachments are stored in this S3-compatible bucket instead of `DATA_DIR`. Unset = local disk, as before. |
@@ -88,6 +89,13 @@ npm run build
 | `INTEGRATION_ENC_KEY` | for QuickBooks | AES-256-GCM key for OAuth tokens (`openssl rand -base64 32`) |
 | `QBO_CLIENT_ID` / `QBO_CLIENT_SECRET` | for QuickBooks | Intuit app credentials. `QBO_SANDBOX` defaults to sandbox; set `false` for live. |
 | `INTEGRATION_REDIRECT_URI` | for QuickBooks | Must match Intuit app registration |
+
+The app reads e-invoice files in a worker thread, which adds one thread and up to 256 MB of JavaScript heap (not a bound on memory) to the app process.
+
+The app writes these log lines about the worker:
+
+- `E-invoice worker ended during a read <code or class>`: the worker stopped while it read a file. The import answers 400 `TIME_LIMIT` and an attached file is stored with no check result. The next read starts a new worker. A read that only runs over the time limit writes no such line.
+- `E-invoice import failed EInvoiceWorkerError(<code or class>)` or `E-invoice check failed EInvoiceWorkerError(<code or class>)`: the worker could not start. The import answers 500 `INTERNAL` and an attached file is stored with no check result. The next read tries to start a worker again.
 
 **Never commit `.env`. It contains session-signing and database secrets.**
 

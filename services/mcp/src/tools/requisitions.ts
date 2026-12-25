@@ -22,6 +22,7 @@ interface SubmitResponse {
   purchaseOrderId?: string;
   totalMinor?: number;
   steps?: number;
+  autoApproval?: { reason?: unknown };
 }
 
 async function nextApprover(client: ApiClient, requisitionId: string) {
@@ -45,9 +46,11 @@ async function describeSubmitted(client: ApiClient, requisitionId: string, body:
   }
   if (body.status === "SUBMITTED") {
     const approver = (await nextApprover(client, requisitionId)) as { approverRole?: string } | null;
+    const reason = body.autoApproval?.reason;
     return {
       ...base,
       outcome: "WAITING_FOR_HUMAN_APPROVAL",
+      ...(typeof reason === "string" && /^[A-Z_]{1,40}$/.test(reason) && { auto_approval_reason: reason }),
       approval_steps: body.steps,
       next_approver: approver,
       message: `Not approved yet and no purchase order exists. It was routed to human approval (${body.steps ?? "?"} step(s))${approver?.approverRole ? `; next approver role: ${approver.approverRole}` : ""}. This server cannot approve it. Tell the human, and check get_request_status later.`,
@@ -115,6 +118,7 @@ export function registerRequisitionTools(server: McpServer, client: ApiClient) {
       "(2) WAITING_FOR_HUMAN_APPROVAL: it is routed to the human approvers, nothing is ordered yet; " +
       "(3) REJECTED: the app refused it (for example a budget or validation problem), with the reason. " +
       "A requisition that already had an approval round (withdrawn, or rejected and edited) is never approved automatically; it always goes to a human. A new round needs a new request_id, because the old one replays the first answer. " +
+      "When it goes to human approval although this token has auto-approve limits, auto_approval_reason says why (for example OVER_DAILY_LIMIT). " +
       "The limits and rules are enforced by the app, not here. Only submit after the human agreed to the draft. This tool never approves, rejects or cancels anything and cannot override a limit.",
     { requisition_id: uuid, request_id: requestId },
     async (a) => {
