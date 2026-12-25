@@ -68,7 +68,7 @@ planned as 0.4.0 and 0.5.0 shipped together as 0.4.0, so the later numbers moved
 - A public demo instance that resets every night. The repository has the demo profile; no public demo runs.
 - A page that shows what each agent token did and what the app refused. Merged, not released.
 - A scripted example that anyone can replay: an agent raises requisitions, the daily
-  cap stops it, a person approves.
+  cap stops it, a person approves. Merged, not released.
 
 ### 0.7.0: the rest of the loop
 

@@ -36,6 +36,8 @@ Not recorded: calls answered with status 400, 401 or 404 (and any status other t
 
 Limits and spend on the page are in the currency of the limits. The total of a record is in the currency of that record; for an older submit it is shown in the present currency of the requisition.
 
+To see these limits at work through the MCP server, run the replay: [agent-replay.md](agent-replay.md).
+
 ## Segregation of duties
 
 A token with auto-approve limits cannot also hold `receipts:write`, `invoices:write` or `master-data:write`. It cannot order, receive, invoice and match its own purchase. A token request cannot redirect a purchase order e-mail.

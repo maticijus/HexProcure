@@ -184,6 +184,8 @@ Leave `autoApprove` out and every submit goes to a human. The token is shown onc
 
 `services/mcp/scripts/smoke.ts` drives the built server end to end against a running app and prints a transcript.
 
+`npm run replay:agent` runs a scripted example of an agent under limits through the MCP server: [docs/agent-replay.md](docs/agent-replay.md).
+
 ## How this project uses AI
 
 The code is written with AI coding agents. A person reviews every change and merges it through CI. The AI features of the app are optional and off by default: text recognition runs in a self-hosted sidecar only when `INTEGRATION_OCR_URL` is set, and the reading of invoice lines by a language model only when `ANTHROPIC_API_KEY` is set. The section below says what leaves the server in that case.

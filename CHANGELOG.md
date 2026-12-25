@@ -14,6 +14,8 @@ This will be 0.6.0; it is not released. Upgrading from 0.5.0: one new migration,
 - **Refusal records**: calls of an agent token that answer 403, 409, 422 or 429 are counted, and not shown after 90 days. Calls answered with another status are not recorded, and the count of rate limit refusals can be too low.
 - The submit answer for an agent token with limits says why a requisition was not auto-approved (`autoApproval.reason`), and the audit row keeps it.
 - `EINVOICE_READ_LIMIT_MS`: the longest time one e-invoice read may run (default 5000).
+- `npm run replay:agent`: a scripted example of an agent under limits through the MCP server (`docs/agent-replay.md`), also run by CI.
+- MCP server: the answer of `submit_requisition` for a requisition that waits for a person carries `auto_approval_reason` when the app gives one. Build the server again (`services/mcp`) to get it.
 
 ### Changed
 
