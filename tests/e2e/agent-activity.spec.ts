@@ -86,11 +86,20 @@ test("an owner who is not an admin sees the token, a submit sent to a person, an
 
   const sent = rows(page, "sent-to-person");
   await expect(sent).toHaveAttribute("data-action", "SUBMITTED");
-  await expect(sent).toContainText("Sent to a person: the total is over the limit per order");
-  await expect(sent).toContainText("Limit: €5.00");
+  await expect(sent.getByTestId("sent-to-person-reason")).toHaveText("Sent to a person: the total is over the limit per order");
+  await expect(sent.locator('[data-key="total"]')).toHaveText("Total: €20.00");
+  await expect(sent.locator('[data-key="autoApproval"]')).toContainText("Limit: €5.00");
+  await expect(sent.locator('[data-key="autoApproval"]')).not.toContainText("Reason:");
   await expect(rows(page, "done")).toHaveCount(1);
   await expect(rows(page, "refused")).toContainText("2 times since");
-  await expect(page.getByTestId("agent-activity")).toContainText("€10.00");
+  await expect(page.locator('[data-fact="spent"]')).toHaveText("€0.00");
+
+  // the reason is in view on a phone, without sideways scrolling
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = (await sent.getByTestId("sent-to-person-reason").boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // a cursor or limit that cannot be read is the not-found state, not an error page
   for (const query of ["cursor=nonsense", "limit=0"]) {
@@ -99,9 +108,18 @@ test("an owner who is not an admin sees the token, a submit sent to a person, an
   }
   await page.goto(`/admin/agent-tokens/${maxTokenId}?limit=1`);
   await expect(rows(page, "done").or(rows(page, "sent-to-person"))).toHaveCount(1);
+  await expect(rows(page, "sent-to-person")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Newest events" })).toHaveCount(0);
   await page.getByRole("link", { name: "Older events" }).click();
   await expect(page).toHaveURL(/cursor=/);
-  await expect(page.getByTestId("agent-activity")).toBeVisible();
+  await expect(page).toHaveURL(/limit=1/);
+  await expect(rows(page, "done")).toHaveAttribute("data-action", "CREATED");
+  await expect(rows(page, "sent-to-person")).toHaveCount(0);
+  await page.getByRole("link", { name: "Newest events" }).click();
+  await expect(rows(page, "sent-to-person")).toHaveCount(1);
+  await expect(page).not.toHaveURL(/cursor=/);
+  await page.getByRole("link", { name: "All agent tokens" }).click();
+  await page.waitForURL("**/admin/agent-tokens");
 
   // the later specs expect an empty approval inbox: Ada rejects what the agent sent to a person
   await page.context().clearCookies();
@@ -133,7 +151,7 @@ test("every other person gets the same not-found state, and a signed-out visitor
       const html = await page.content();
       // the menu shows the reader's own name, so the owner name of Max's token is checked for the others
       const ownerNames = name === "max" ? ["Ada Admin"] : ["Ada Admin", "Max Manager"];
-      for (const secret of ['data-testid="activity-row"', "Max Buyer Bot", "Activity &lt;b&gt;Bot", ...ownerNames]) {
+      for (const secret of ['data-testid="activity-row"', "Max Buyer Bot", "Activity &lt;b&gt;Bot", "Activity <b>Bot", ...ownerNames]) {
         expect(html, `${name} ${id}`).not.toContain(secret);
       }
     }
@@ -173,4 +191,54 @@ test("an owner reads their token in the roles REQUESTER and FINANCE too", async 
     await expect(owner.getByTestId("agent-activity")).toContainText(`${name} Reader Bot`);
     await owner.close();
   }
+});
+
+test("the list and the page agree on the state, a long label wraps, and the spend has a cancelled part", async ({ page }) => {
+  await login(page, "admin@hexprocure.dev");
+  const long = "L".repeat(80);
+  const owner = await one("SELECT id FROM users WHERE email = 'rita@hexprocure.dev'");
+  for (const agentLabel of ["rita Old Bot", "rita Cut Bot", long]) {
+    const minted = await apiPost(page, "/api/v1/auth/tokens", {
+      name: agentLabel,
+      kind: "agent",
+      agentLabel,
+      ownerUserId: owner,
+      scopes: ["requisitions:read"],
+      autoApprove: { limitMinor: 500, dailyLimitMinor: 1_000, currency: "EUR" },
+    });
+    expect(minted.status()).toBe(201);
+    // older than the token of Max, which the wave gate takes as the newest one
+    await dbQuery("UPDATE api_tokens SET created_at = created_at - interval '1 day' WHERE agent_label = $1", [agentLabel]);
+  }
+  await dbQuery("UPDATE api_tokens SET expires_at = now() - interval '1 minute' WHERE agent_label = 'rita Old Bot'");
+  await dbQuery("UPDATE api_tokens SET revoked_at = now() WHERE agent_label = 'rita Cut Bot'");
+  const oldId = await tokenIdOf("rita Old Bot");
+  for (const [status, total] of [["REJECTED", 300], ["CANCELLED", 200]]) {
+    await dbQuery(
+      `INSERT INTO requisitions (requester_id, supplier_id, cost_center_id, status, auto_approved_token_id, auto_approved_total_minor, auto_approved_at)
+       SELECT $1, (SELECT id FROM suppliers LIMIT 1), (SELECT id FROM cost_centers LIMIT 1), $2, $3, $4, now()`,
+      [owner, status, oldId, total],
+    );
+  }
+
+  await page.context().clearCookies();
+  await login(page, "rita@hexprocure.dev");
+  await page.goto("/admin/agent-tokens");
+  const row = (label: string) => page.getByRole("row").filter({ has: page.getByRole("link", { name: label }) });
+  await expect(row("rita Old Bot")).toContainText("Expired");
+  await expect(row("rita Cut Bot")).toContainText("Revoked");
+  await expect(row("rita Reader Bot")).toContainText("Active");
+  // four agent tokens; the own user token of the not-found test is not listed
+  await expect(page.locator("tbody tr")).toHaveCount(4);
+  const cardOverflow = () => page.evaluate(() => Math.max(...[...document.querySelectorAll("main section")].map((s) => s.scrollWidth - s.clientWidth)));
+  expect(await cardOverflow()).toBeLessThanOrEqual(0);
+
+  await page.getByRole("link", { name: long }).click();
+  await expect(page.getByTestId("agent-activity")).toBeVisible();
+  expect(await cardOverflow()).toBeLessThanOrEqual(0);
+
+  await page.goto(`/admin/agent-tokens/${oldId}`);
+  await expect(page.locator('[data-fact="state"]')).toHaveText("Expired");
+  await expect(page.locator('[data-fact="spent"]')).toHaveText("€5.00");
+  await expect(page.locator('[data-fact="cancelled"]')).toHaveText("€2.00");
 });

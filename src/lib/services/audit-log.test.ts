@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { GET as auditRoute } from "@/app/api/v1/audit-log/route";
 import { GET as activityRoute } from "@/app/api/v1/auth/tokens/[id]/activity/route";
 import { db, pool } from "@/lib/db";
-import { auditEvents } from "@/lib/db/schema";
+import { auditEvents, purchaseOrders } from "@/lib/db/schema";
 import { apiRequest, idParams, sessionCookie } from "@/lib/testing/api";
 import { seedOrg, truncateAll } from "@/lib/testing/seed";
 import { createApiToken } from "./api-tokens";
@@ -111,5 +111,16 @@ describe("audit log cursor", () => {
     } finally {
       await sessionZone("UTC");
     }
+  });
+});
+
+describe("audit log record currency of a purchase order", () => {
+  it("is the currency of the order", async () => {
+    await truncateAll();
+    const org = await seedOrg();
+    const [po] = await db.insert(purchaseOrders).values({ supplierId: org.supplier.id, costCenterId: org.cc.id, currency: "CZK" }).returning();
+    await db.insert(auditEvents).values({ entityType: "purchase_order", entityId: po.id, action: "CREATED", actorUserId: org.manager.id, payload: { total: 4100 } });
+    const { items } = await listAuditLog({ entityType: "purchase_order", limit: 10 });
+    expect(items).toMatchObject([{ currency: "CZK", detail: { total: "4100" } }]);
   });
 });
