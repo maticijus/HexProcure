@@ -65,19 +65,51 @@ describe("read pool", () => {
     expect(await Promise.all(jobs)).toEqual([done("a1"), done("a2"), done("b1")]);
   });
 
-  it("refuses the 17th waiting job and still finishes the 16 before it", async () => {
+  it("refuses the 9th unfinished job of one user and finishes the 8 before it", async () => {
     const pool = makePool();
-    const running = pool.read("u0", bytes("j0"), "import");
-    // Half are one user's parked jobs: they count as waiting too.
-    const waiting = Array.from({ length: 16 }, (_, i) => pool.read(i < 8 ? "u0" : `u${i}`, bytes(`j${i + 1}`), "import"));
-    expect(await pool.read("late", bytes("j17"), "import")).toEqual({ status: "busy" });
+    const jobs = Array.from({ length: 8 }, (_, i) => pool.read("a", bytes(`a${i + 1}`), "import"));
+    const ninth = pool.read("a", bytes("a9"), "import");
+    workers[0].ready();
+    for (let i = 0; i < 9; i++) workers[0].answer();
+    expect(await ninth).toEqual({ status: "busy" });
+    expect(await Promise.all(jobs)).toEqual(Array.from({ length: 8 }, (_, i) => done(`a${i + 1}`)));
+  });
+
+  it("takes a second user's job while one user holds 8, ahead of that user's parked jobs", async () => {
+    const pool = makePool();
+    for (let i = 1; i <= 8; i++) void pool.read("a", bytes(`a${i}`), "import");
+    const other = pool.read("b", bytes("b1"), "import");
+    workers[0].ready();
+    workers[0].answer();
+    workers[0].answer();
+    expect(await other).toEqual(done("b1"));
+    expect(workers[0].posted).toEqual(["a1", "b1", "a2"]);
+  });
+
+  it("takes one more job of a user after one of the 8 finished, and no second one", async () => {
+    const pool = makePool();
+    for (let i = 1; i <= 8; i++) void pool.read("a", bytes(`a${i}`), "import");
+    workers[0].ready();
+    workers[0].answer();
+    const more = pool.read("a", bytes("a9"), "import");
+    const tooMany = pool.read("a", bytes("a10"), "import");
+    for (let i = 0; i < 9; i++) workers[0].answer();
+    expect(await tooMany).toEqual({ status: "busy" });
+    expect(await more).toEqual(done("a9"));
+  });
+
+  it("refuses the 17th waiting job of three users together and still finishes the 16 before it", async () => {
+    const pool = makePool();
+    // One job runs. 16 wait: 7 more of "a", 8 of "b", 1 of "c".
+    const users = [..."a".repeat(8), ..."b".repeat(8), "c"];
+    const jobs = users.map((user, i) => pool.read(user, bytes(`j${i}`), "import"));
+    expect(await pool.read("c", bytes("late"), "import")).toEqual({ status: "busy" });
     workers[0].ready();
     for (let i = 0; i < 17; i++) workers[0].answer();
-    expect(await running).toEqual(done("j0"));
-    expect(await Promise.all(waiting)).toEqual(Array.from({ length: 16 }, (_, i) => done(`j${i + 1}`)));
-    const after = pool.read("late", bytes("j18"), "import");
+    expect(await Promise.all(jobs)).toEqual(users.map((_, i) => done(`j${i}`)));
+    const after = pool.read("c", bytes("after"), "import");
     workers[0].answer();
-    expect(await after).toEqual(done("j18"));
+    expect(await after).toEqual(done("after"));
   });
 
   it("refuses a job past the time limit, ends the worker, and gives the next job a new one", async () => {
