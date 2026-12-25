@@ -20,6 +20,7 @@ const API_PREFIX = "/api/v1";
 const METHODS = new Set(["GET", "POST", "PATCH", "PUT", "DELETE"]);
 const CLEANUP_INTERVAL_MS = 3_600_000;
 const RATE_LIMITED_PER_MINUTE = 30;
+const RATE_LIMITED_WAIT_MS = 100;
 
 /** Path relative to /api/v1, or "" outside it. */
 export function apiPath(url: string): string {
@@ -44,10 +45,13 @@ export function resetRefusalState(): void {
   rateLimitedWrites = [];
 }
 
+/** Past the retention days: the cleanup deletes these rows and the activity read leaves them out. */
+export const expiredRefusal = sql`${agentRefusals.day} < (now() at time zone 'utc')::date - ${REFUSAL_RETENTION_DAYS}::int`;
+
 async function purgeOld() {
   if (Date.now() - lastCleanup < CLEANUP_INTERVAL_MS) return;
   lastCleanup = Date.now();
-  await db.delete(agentRefusals).where(sql`${agentRefusals.day} < (now() at time zone 'utc')::date - ${REFUSAL_RETENTION_DAYS}::int`);
+  await db.delete(agentRefusals).where(expiredRefusal);
 }
 
 /** A failed record must never change the refusal it records, and an error message can name the host. */
@@ -84,7 +88,8 @@ export async function recordRefusal(status: number, code: string): Promise<void>
 
 /** The 429 of the proxy comes before the route resolves a caller, so one statement both checks the
  *  token (the conditions of verifyApiToken, agents only) and counts. The cap keeps a flood of bad
- *  tokens from becoming a flood of queries. Never throws. */
+ *  tokens from becoming a flood of queries. The 429 waits for the write only shortly: a submit can
+ *  hold the token row. Never throws. */
 export async function recordRateLimited(request: Request, now = Date.now()): Promise<void> {
   const plaintext = BEARER.exec(request.headers.get("authorization") ?? "")?.[1];
   if (!plaintext) return;
@@ -92,7 +97,7 @@ export async function recordRateLimited(request: Request, now = Date.now()): Pro
   if (rateLimitedWrites.length >= RATE_LIMITED_PER_MINUTE) return;
   rateLimitedWrites.push(now);
   const { method, route, entityId } = requestFacts(request.method, request.url);
-  try {
+  const write = (async () => {
     await db.execute(sql`
       INSERT INTO ${agentRefusals} (token_id, day, method, route, status, code, last_entity_id)
       SELECT t.id, (now() at time zone 'utc')::date, ${method}, ${route}, 429, 'RATE_LIMITED', ${entityId}::uuid
@@ -101,7 +106,8 @@ export async function recordRateLimited(request: Request, now = Date.now()): Pro
         AND (t.expires_at IS NULL OR t.expires_at > now()) AND u.deactivated_at IS NULL
       ON CONFLICT (token_id, day, method, route, status, code)
       DO UPDATE SET count = agent_refusals.count + 1, last_at = now(), last_entity_id = excluded.last_entity_id`);
-  } catch (error) {
-    logFailure(error);
-  }
+  })().catch(logFailure);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([write, new Promise((resolve) => (timer = setTimeout(resolve, RATE_LIMITED_WAIT_MS)))]);
+  clearTimeout(timer);
 }

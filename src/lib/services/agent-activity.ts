@@ -1,8 +1,8 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, not, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { agentRefusals, apiTokens, requisitions, users } from "@/lib/db/schema";
 import { isUuid } from "@/lib/ids";
-import { REFUSAL_RETENTION_DAYS } from "./agent-refusals";
+import { expiredRefusal, REFUSAL_RETENTION_DAYS } from "./agent-refusals";
 import { listAuditLog, parseAuditLogQuery } from "./audit-log";
 import { DomainError } from "./p2p/shared";
 import { autoApprovedSpendLast24h } from "./p2p/requisitions";
@@ -62,7 +62,7 @@ export async function getAgentActivity(reader: { id: string; role: string }, tok
       entityId: agentRefusals.lastEntityId,
     })
     .from(agentRefusals)
-    .where(eq(agentRefusals.tokenId, tokenId))
+    .where(and(eq(agentRefusals.tokenId, token.id), not(expiredRefusal)))
     .orderBy(desc(agentRefusals.lastAt))
     .limit(MAX_REFUSALS);
 
@@ -78,7 +78,8 @@ export async function getAgentActivity(reader: { id: string; role: string }, tok
       lastUsedAt: token.lastUsedAt,
       autoApprove: await limitsOf(token),
     },
-    done: await listAuditLog(parsed),
+    // the audit filter compares text: the id of the row, not the caller's spelling of it
+    done: await listAuditLog({ ...parsed, tokenId: token.id }),
     refused: { items: refused, retentionDays: REFUSAL_RETENTION_DAYS },
   };
 }
