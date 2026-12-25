@@ -30,8 +30,9 @@ async function limitsOf(row: typeof apiTokens.$inferSelect) {
   };
 }
 
-/** What one agent token did and what it was refused, for a signed-in ADMIN. The route checks the role. */
-export async function getAgentActivity(tokenId: string, params: URLSearchParams) {
+/** What one agent token did and what it was refused. The reader is a signed-in person, never a token:
+ *  an ADMIN, or the owner of the token. Everyone else gets the same answer as for no token at all. */
+export async function getAgentActivity(reader: { id: string; role: string }, tokenId: string, params: URLSearchParams) {
   if (!isUuid(tokenId)) throw new DomainError("VALIDATION", "Token id must be a UUID");
   // only these two come from the caller: the token filter is the path's
   const query = new URLSearchParams({ tokenId });
@@ -44,7 +45,7 @@ export async function getAgentActivity(tokenId: string, params: URLSearchParams)
     .select({ token: apiTokens, ownerName: users.name })
     .from(apiTokens)
     .innerJoin(users, eq(users.id, apiTokens.userId))
-    .where(and(eq(apiTokens.id, tokenId), eq(apiTokens.kind, "agent")));
+    .where(and(eq(apiTokens.id, tokenId), eq(apiTokens.kind, "agent"), reader.role === "ADMIN" ? undefined : eq(apiTokens.userId, reader.id)));
   if (!found) throw new DomainError("NOT_FOUND", "Agent token not found");
   const { token, ownerName } = found;
 
