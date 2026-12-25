@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db, pool } from "@/lib/db";
-import { apiTokens, approvals, auditEvents, users } from "@/lib/db/schema";
+import { approvals, auditEvents, users } from "@/lib/db/schema";
 import { seedOrg, truncateAll, createRequisitionWithLine } from "@/lib/testing/seed";
 import { bearerRequest, idParams } from "@/lib/testing/api";
 import { createApiToken, verifyApiToken } from "@/lib/services/api-tokens";
@@ -67,10 +67,10 @@ describe("why a submit of an agent token with limits was not auto-approved", () 
     expect((await submittedPayload(id)).autoApproval).toMatchObject({ currency: "USD" });
   });
 
+  // the database refuses bad limits, so an order with nothing to pay is the way to this reason
   it("INVALID_INPUT", async () => {
     const t = await setup();
-    await db.update(apiTokens).set({ autoApproveDailyLimitMinor: 1 }).where(eq(apiTokens.id, t.tokenId));
-    await expectReason(t, await t.draft(100), "INVALID_INPUT");
+    await expectReason(t, await t.draft(0), "INVALID_INPUT");
   });
 
   it("NO_ORDER_SCOPE", async () => {

@@ -145,6 +145,15 @@ async function autoApproveAndOrder(
   return { status: "ORDERED" as const, totalMinor: total, steps: chain.length, autoApproved: true as const, purchaseOrderId: po.purchaseOrderId };
 }
 
+interface NotAutoApproved {
+  approved: false;
+  reason: NotAutoApprovedReason;
+  limitMinor: number;
+  dailyLimitMinor: number;
+  spentTodayMinor: number;
+  currency: string;
+}
+
 /** `order` when the requisition was auto-approved. Otherwise it follows the normal approval rules, and
  *  `refused` says why. Neither for a token without limits. */
 async function tryAutoApprove(
@@ -154,7 +163,7 @@ async function tryAutoApprove(
   total: number,
   actorUserId: string,
   token: TokenContext,
-) {
+): Promise<{ order?: Awaited<ReturnType<typeof autoApproveAndOrder>>; refused?: NotAutoApproved }> {
   if (!token.limits) return {};
   const { limitMinor, dailyLimitMinor, currency } = token.limits;
   const spentTodayMinor = await autoApprovedSpendLast24h(tx, token.id);
@@ -187,7 +196,7 @@ export async function submitRequisition(requisitionId: string, actorUserId: stri
     const { req, total } = await loadSubmittable(tx, requisitionId);
     await assertCanSubmit(tx, req.requesterId, actorUserId);
     const chain = await loadApprovalChain(tx, req.currency, total);
-    const auto = token ? await tryAutoApprove(tx, req, chain, total, actorUserId, token) : {};
+    const auto: Awaited<ReturnType<typeof tryAutoApprove>> = token ? await tryAutoApprove(tx, req, chain, total, actorUserId, token) : {};
     if (auto.order) return auto.order;
     await persistSubmission(tx, requisitionId, chain, total, actorUserId, auto.refused);
     await emitApprovalRequests(tx, req, chain, total);
