@@ -7,7 +7,7 @@ import { verifySessionToken, SESSION_COOKIE } from "@/lib/auth";
 import { verifyApiToken, type TokenContext } from "@/lib/services/api-tokens";
 import { supportsIdempotency } from "@/lib/api/idempotency";
 import { beginActorContext } from "@/lib/services/actor-context";
-import { apiPath, recordRefusal, requestFacts } from "@/lib/services/agent-refusals";
+import { apiPath, BEARER, recordRefusal, requestFacts } from "@/lib/services/agent-refusals";
 import { LEGACY_FULL_SCOPE, requiredScope, tokenAllows, type Scope } from "@/domain/scopes";
 import { isSessionLive } from "@/lib/services/sessions";
 import { DomainError } from "@/lib/services/p2p";
@@ -61,7 +61,6 @@ export function readSessionCookie(request: Request): string | null {
   return null;
 }
 
-const BEARER = /^bearer[ \t]+(hxp_\S+)$/i;
 const isSafeMethod = (m: string) => ["GET", "HEAD", "OPTIONS"].includes(m.toUpperCase());
 
 /** The one place a token's scopes are enforced: every route resolves its caller

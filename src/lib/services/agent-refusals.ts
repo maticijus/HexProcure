@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { agentRefusals } from "@/lib/db/schema";
+import { agentRefusals, apiTokens, users } from "@/lib/db/schema";
 import { routePattern } from "@/domain/scopes";
 import { isUuid } from "@/lib/ids";
 import { currentRefusalCaller } from "./actor-context";
+import { hashToken } from "./api-tokens";
 
 /** What of a request may be stored: closed values and an id, never its text. */
 export interface RefusalFacts {
@@ -13,10 +14,12 @@ export interface RefusalFacts {
 }
 
 export const REFUSAL_RETENTION_DAYS = 90;
+export const BEARER = /^bearer[ \t]+(hxp_\S+)$/i;
 
 const API_PREFIX = "/api/v1";
 const METHODS = new Set(["GET", "POST", "PATCH", "PUT", "DELETE"]);
 const CLEANUP_INTERVAL_MS = 3_600_000;
+const RATE_LIMITED_PER_MINUTE = 30;
 
 /** Path relative to /api/v1, or "" outside it. */
 export function apiPath(url: string): string {
@@ -32,10 +35,12 @@ export function requestFacts(method: string, url: string): RefusalFacts {
 }
 
 let lastCleanup = 0;
+let rateLimitedWrites: number[] = [];
 
 /** For tests. */
 export function resetRefusalState(): void {
   lastCleanup = 0;
+  rateLimitedWrites = [];
 }
 
 async function purgeOld() {
@@ -71,6 +76,30 @@ export async function recordRefusal(status: number, code: string): Promise<void>
         set: { count: sql`${agentRefusals.count} + 1`, lastAt: sql`now()`, lastEntityId: caller.facts.entityId },
       });
     await purgeOld();
+  } catch (error) {
+    logFailure(error);
+  }
+}
+
+/** The 429 of the proxy comes before the route resolves a caller, so one statement both checks the
+ *  token (the conditions of verifyApiToken, agents only) and counts. The cap keeps a flood of bad
+ *  tokens from becoming a flood of queries. Never throws. */
+export async function recordRateLimited(request: Request, now = Date.now()): Promise<void> {
+  const plaintext = BEARER.exec(request.headers.get("authorization") ?? "")?.[1];
+  if (!plaintext) return;
+  rateLimitedWrites = rateLimitedWrites.filter((at) => now - at < 60_000);
+  if (rateLimitedWrites.length >= RATE_LIMITED_PER_MINUTE) return;
+  rateLimitedWrites.push(now);
+  const { method, route, entityId } = requestFacts(request.method, request.url);
+  try {
+    await db.execute(sql`
+      INSERT INTO ${agentRefusals} (token_id, day, method, route, status, code, last_entity_id)
+      SELECT t.id, (now() at time zone 'utc')::date, ${method}, ${route}, 429, 'RATE_LIMITED', ${entityId}::uuid
+      FROM ${apiTokens} t JOIN ${users} u ON u.id = t.user_id
+      WHERE t.token_hash = ${hashToken(plaintext)} AND t.kind = 'agent' AND t.revoked_at IS NULL
+        AND (t.expires_at IS NULL OR t.expires_at > now()) AND u.deactivated_at IS NULL
+      ON CONFLICT (token_id, day, method, route, status, code)
+      DO UPDATE SET count = agent_refusals.count + 1, last_at = now(), last_entity_id = excluded.last_entity_id`);
   } catch (error) {
     logFailure(error);
   }

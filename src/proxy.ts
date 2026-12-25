@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkCsrfOrigin, limitsPerMinute } from "@/lib/api/request-guards";
 import { rateLimit } from "@/lib/api/rate-limit";
+import { recordRateLimited } from "@/lib/services/agent-refusals";
 import { demoBodyRefusal, demoLimit, isDemo, isDemoRefused } from "@/lib/demo/mode";
 
 const PUBLIC_PATHS = [
@@ -36,7 +37,10 @@ export async function proxy(request: NextRequest) {
     let limit = isAuth ? limits.auth : isRead ? limits.read : limits.mutation;
     if (isDemo()) limit = Math.min(limit, demoLimit(request.method, pathname));
     const limited = await rateLimit(request, limit, 60_000, isAuth ? "auth" : "api");
-    if (limited) return limited;
+    if (limited) {
+      await recordRateLimited(request);
+      return limited;
+    }
   }
 
   // before the public paths: self-registration and password reset are on the list
