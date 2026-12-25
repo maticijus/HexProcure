@@ -1,6 +1,5 @@
 import type { StoredFinding } from "@/domain/en16931/rule-set-link";
 import { EN16931_RULES } from "@/domain/en16931/rules";
-import { readInWorker } from "@/lib/einvoice/read-pool";
 import { containerOf, type StoredEInvoiceCheck } from "@/lib/einvoice/read-summary";
 
 export { summariseEInvoice, type StoredEInvoiceCheck } from "@/lib/einvoice/read-summary";
@@ -10,6 +9,8 @@ export { summariseEInvoice, type StoredEInvoiceCheck } from "@/lib/einvoice/read
 export async function summariseEInvoiceUpload(userId: string, content: Uint8Array): Promise<StoredEInvoiceCheck | null> {
   if (!containerOf(content)) return null;
   try {
+    // Loaded here, not at the top: Playwright loads this file as CommonJS, which cannot parse the `import.meta` of the pool.
+    const { readInWorker } = await import("@/lib/einvoice/read-pool");
     const read = await readInWorker(userId, content, "summary");
     return read.status === "done" ? read.value : null;
   } catch (error) {
