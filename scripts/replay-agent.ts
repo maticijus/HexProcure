@@ -31,8 +31,9 @@ const listening = () => fetch(`${base}/api/health`).then(() => true, () => false
 
 async function startServer() {
   if (await listening()) throw new Error(`port ${port} is already in use; set REPLAY_PORT to a free one`);
+  // loopback only: the demo users have a public password
   // an empty value, not a deleted one: Next would fill a missing variable from a .env file
-  const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(port)], {
+  const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
     env: { ...process.env, SMTP_URL: "" },
     stdio: ["ignore", "pipe", "pipe"],
   });
