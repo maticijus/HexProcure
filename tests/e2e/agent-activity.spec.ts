@@ -242,4 +242,8 @@ test("the list and the page agree on the state, a long label wraps, and the spen
   await expect(page.locator('[data-fact="state"]')).toHaveText("Expired");
   await expect(page.locator('[data-fact="spent"]')).toHaveText("€5.00");
   await expect(page.locator('[data-fact="cancelled"]')).toHaveText("€2.00");
+  for (const [label, state] of [["fiona Cut Bot", "Revoked"], ["fiona Reader Bot", "Active"]]) {
+    await page.goto(`/admin/agent-tokens/${await tokenIdOf(label)}`);
+    await expect(page.locator('[data-fact="state"]')).toHaveText(state);
+  }
 });
