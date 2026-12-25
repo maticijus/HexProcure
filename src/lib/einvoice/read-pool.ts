@@ -2,6 +2,7 @@ import { Worker } from "node:worker_threads";
 import { runReadJob, type ReadMode, type ReadResults } from "./read-job";
 
 const MAX_WAITING = 16;
+const MAX_USER_JOBS = 8;
 const DEFAULT_LIMIT_MS = 5000;
 const START_LIMIT_MS = 30_000;
 
@@ -12,7 +13,7 @@ export interface ReadWorker {
   unref(): void;
 }
 
-/** `limit`: the read ran over its time, or the worker ended during it. `busy`: the queue is full. */
+/** `limit`: the read ran over its time, or the worker ended during it. `busy`: the queue or the user's share is full. */
 export type ReadOutcome<T> = { status: "done"; value: T } | { status: "limit" } | { status: "busy" };
 
 interface Job {
@@ -24,7 +25,8 @@ interface Job {
 }
 
 /** One worker, one job at a time. A user has at most one job in the queue or running; that user's
- *  further jobs are parked and join the end of the queue when it finishes. */
+ *  further jobs are parked and join the end of the queue when it finishes. A user holds at most
+ *  MAX_USER_JOBS unfinished jobs. */
 export function createReadPool({ spawn, limitMs }: { spawn: () => ReadWorker; limitMs: () => number }) {
   const queue: Job[] = [];
   const parked: Job[] = [];
@@ -90,7 +92,10 @@ export function createReadPool({ spawn, limitMs }: { spawn: () => ReadWorker; li
 
   return {
     read<M extends ReadMode>(userId: string, bytes: Uint8Array, mode: M): Promise<ReadOutcome<ReadResults[M]>> {
-      if (running && queue.length + parked.length >= MAX_WAITING) return Promise.resolve({ status: "busy" });
+      const held = [running, ...queue, ...parked].filter((job) => job?.userId === userId).length;
+      if (held >= MAX_USER_JOBS || (running && queue.length + parked.length >= MAX_WAITING)) {
+        return Promise.resolve({ status: "busy" });
+      }
       return new Promise((resolve, reject) => {
         const job: Job = { userId, bytes, mode, resolve: resolve as Job["resolve"], reject };
         const holds = running?.userId === userId || queue.some((q) => q.userId === userId);
