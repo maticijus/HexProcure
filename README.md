@@ -392,9 +392,9 @@ npm run dev          # dev server
 npm run build        # production build
 npm run lint         # eslint
 npx tsc --noEmit     # typecheck
-npx vitest run             # unit + integration tests (266 files, 3377 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 3366 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
+npx vitest run             # unit + integration tests (279 files, 3498 tests; a run without TEST_REDIS_URL and TEST_S3_ENDPOINT passes 3487 and skips 11 Redis and S3 tests; the payment file schema test needs `xmllint`)
 npx vitest run --coverage  # with coverage gate on business logic
-npm run test:e2e           # Playwright suite, 81 tests in 38 files (builds, boots on :3100, DB from .env.e2e)
+npm run test:e2e           # Playwright suite, 86 tests in 39 files (builds, boots on :3100, DB from .env.e2e)
 node --env-file=.env scripts/migrate.mjs   # apply schema migrations (new migration from schema edits: npx drizzle-kit generate)
 ```
 
@@ -487,6 +487,7 @@ What is not built yet. How each finished feature behaves at its edges is in [doc
 - Returns to a supplier are not built; a price-only rebate on order goods cannot be entered.
 - A rejected or voided credit note is final: no route reopens it, so it is entered again.
 - API tokens cannot decide an approval step, approve an invoice, or reject, void, withdraw, cancel or resubmit: a signed-in person does that. An agent token can only auto-approve requisitions inside its daily cap.
+- E-invoice files are read one at a time in a worker thread with a time limit. Uploads wait behind each other, and three users together can keep the queue full. See [docs/limits.md](docs/limits.md#e-invoice-checks).
 - Invoice rules are a starting point, not tax or legal advice; credit notes are not checked.
 - An install with one ADMIN and no second eligible user cannot approve what that user entered, confirm bank details or export a payment file.
 
