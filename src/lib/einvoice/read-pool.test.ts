@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createReadPool, type ReadWorker } from "./read-pool";
+import { createReadPool, readLimitMs, type ReadWorker } from "./read-pool";
 
 /** Stand-in for the worker thread: the test decides when it is ready and when it answers. */
 class FakeWorker extends EventEmitter implements ReadWorker {
@@ -41,7 +41,10 @@ beforeEach(() => {
   workers = [];
   vi.useFakeTimers();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const done = (text: string) => ({ status: "done", value: `read ${text}` });
 
@@ -254,4 +257,75 @@ describe("read pool", () => {
     await first;
     expect(workers[0].unrefed).toBe(true);
   });
+});
+
+describe("read pool log", () => {
+  const spyOnLog = () => vi.spyOn(console, "error").mockImplementation(() => {});
+  const coded = () => Object.assign(new Error("MARKER-file-value"), { code: "ERR_WORKER_OUT_OF_MEMORY" });
+
+  it.each([
+    ["an error", (w: FakeWorker) => [w.emit("error", coded()), w.emit("exit", 1)], "ERR_WORKER_OUT_OF_MEMORY"],
+    ["an error without a code", (w: FakeWorker) => w.emit("error", new RangeError("MARKER-file-value")), "RangeError"],
+    ["an exit", (w: FakeWorker) => w.emit("exit", 1), "Error"],
+  ])("writes one line for %s during a read, and one more for the next such read", async (_, end, label) => {
+    const log = spyOnLog();
+    const pool = makePool();
+    for (const [index, user] of ["a", "b"].entries()) {
+      const lost = pool.read(user, bytes("x"), "import");
+      workers[index].ready();
+      end(workers[index]);
+      expect(await lost).toEqual({ status: "limit" });
+    }
+    const line = ["E-invoice worker ended during a read", label];
+    expect(log.mock.calls).toEqual([line, line]);
+  });
+
+  it("writes nothing for a read over its time limit, or for a worker that ended without a read", async () => {
+    const log = spyOnLog();
+    const pool = makePool();
+    const slow = pool.read("a", bytes("slow"), "import");
+    workers[0].ready();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await slow).toEqual({ status: "limit" });
+    const next = pool.read("a", bytes("a2"), "import");
+    workers[1].ready();
+    workers[1].answer();
+    await next;
+    workers[1].emit("exit", 1);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["has an error code", Object.assign(new Error("MARKER"), { code: "MODULE_NOT_FOUND" }), "MODULE_NOT_FOUND"],
+    ["has a class name only", new SyntaxError("MARKER"), "SyntaxError"],
+  ])("names the worker in the error of a start that %s", async (_, cause, label) => {
+    const pool = makePool();
+    const failed = pool.read("a", bytes("a1"), "import");
+    workers[0].emit("error", cause);
+    await expect(failed).rejects.toMatchObject({ name: `EInvoiceWorkerError(${label})` });
+  });
+
+  it("names the worker when starting it throws", async () => {
+    const pool = createReadPool({
+      spawn: () => {
+        throw new TypeError("no threads");
+      },
+      limitMs: () => 1000,
+    });
+    for (const user of ["a", "b"]) {
+      await expect(pool.read(user, bytes("x"), "import")).rejects.toMatchObject({ name: "EInvoiceWorkerError(TypeError)" });
+    }
+  });
+});
+
+describe("read limit variable", () => {
+  it.each([
+    ["1", 1],
+    ["200", 200],
+    ["2147483647", 2147483647],
+  ])("takes %j", (value, expected) => expect(readLimitMs(value)).toBe(expected));
+
+  it.each([undefined, "", "0", "-1", "1.5", "text", "Infinity", "2147483648"])("gives 5000 for %j", (value) =>
+    expect(readLimitMs(value)).toBe(5000),
+  );
 });
