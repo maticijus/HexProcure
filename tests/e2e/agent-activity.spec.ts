@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { test, expect, request, type APIRequestContext, type Page } from "@playwright/test";
 import { PASSWORD, apiPost, dbQuery, login } from "./helpers";
 
-// The agent tokens and refusal rows stay in the e2e database: the wave gate reads the newest token,
-// so the token of Max, which has rows of all three kinds, is minted last.
+// The agent tokens and refusal rows stay in the e2e database for the wave gate. When this spec runs
+// alone, the newest token is the one of Max, which has rows of all three kinds.
 test.describe.configure({ mode: "serial" });
 
 const one = async (sql: string, values: unknown[] = []) => (await dbQuery<{ id: string }>(sql, values)).rows[0].id;
@@ -102,6 +102,12 @@ test("an owner who is not an admin sees the token, a submit sent to a person, an
   await page.getByRole("link", { name: "Older events" }).click();
   await expect(page).toHaveURL(/cursor=/);
   await expect(page.getByTestId("agent-activity")).toBeVisible();
+
+  // the later specs expect an empty approval inbox: Ada rejects what the agent sent to a person
+  await page.context().clearCookies();
+  await login(page, "admin@hexprocure.dev");
+  const approval = await one("SELECT id FROM approvals WHERE requisition_id = $1 AND decision IS NULL", [requisitionId]);
+  expect((await apiPost(page, `/api/v1/approvals/${approval}/decide`, { decision: "reject" })).ok()).toBe(true);
 });
 
 test("every other person gets the same not-found state, and a signed-out visitor the login page", async ({ browser }) => {
