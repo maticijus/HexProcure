@@ -1,4 +1,5 @@
 import { admin } from "./en/admin";
+import { agentActivity } from "./en/agent-activity";
 import { agentTokens } from "./en/agent-tokens";
 import { auditLog } from "./en/audit-log";
 import { analytics } from "./en/analytics";
@@ -26,6 +27,7 @@ import { suppliers } from "./en/suppliers";
 // One import and one spread per area file; add new areas here.
 export const en = {
   ...admin,
+  ...agentActivity,
   ...agentTokens,
   ...auditLog,
   ...analytics,

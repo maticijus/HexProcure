@@ -43,14 +43,16 @@ function initials(name: string) {
 
 export default function AppShell({
   user,
+  ownsAgentToken,
   children,
 }: {
   user: { name: string; role: string };
+  ownsAgentToken: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const adminLinks = ADMIN_NAV.filter((item) => item.roles.includes(user.role));
+  const adminLinks = ADMIN_NAV.filter((item) => item.roles.includes(user.role) || (ownsAgentToken && item.href === "/admin/agent-tokens"));
 
   async function logout() {
     await fetch("/api/v1/auth/logout", { method: "POST" });

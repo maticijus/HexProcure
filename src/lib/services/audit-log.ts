@@ -162,6 +162,7 @@ export async function listAuditLog(q: AuditLogQuery) {
       // The currency of the record a row is about, for payloads written without one. Null when not cheap to resolve.
       entityCurrency: sql<string | null>`CASE ${auditEvents.entityType}
         WHEN 'requisition' THEN (SELECT currency FROM requisitions WHERE id = ${auditEvents.entityId})
+        WHEN 'purchase_order' THEN (SELECT currency FROM purchase_orders WHERE id = ${auditEvents.entityId})
         WHEN 'rfq' THEN (SELECT currency FROM rfqs WHERE id = ${auditEvents.entityId}) END`,
     })
     .from(auditEvents)

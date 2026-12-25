@@ -30,7 +30,8 @@ const PAGES: Target[] = [
     "/suppliers", "/suppliers/:id", "/contracts", "/contracts/new", "/contracts/:id", "/contracts/:id/edit",
     "/sourcing", "/sourcing/new", "/sourcing/:id", "/recurring", "/analytics", "/analytics/aging", "/attachments",
     "/categories/:id", "/admin/users", "/admin/suppliers", "/admin/cost-centers", "/admin/budgets",
-    "/admin/approval-rules", "/admin/categories", "/admin/invoice-rules", "/admin/agent-tokens", "/admin/audit-log",
+    "/admin/approval-rules", "/admin/categories", "/admin/invoice-rules", "/admin/agent-tokens", "/admin/agent-tokens/:id",
+    "/admin/audit-log",
   ].map((route): Target => ["admin", route]),
   ["rita", "/dashboard"],
   ["rita", "/requisitions/new"],
@@ -95,6 +96,7 @@ test("every listed page passes the automated check", async ({ browser, baseURL }
   ids["/contracts/:id/edit"] = ids["/contracts/:id"];
   ids["/sourcing/:id"] = await first("SELECT id FROM rfqs WHERE status <> 'DRAFT' LIMIT 1");
   ids["/categories/:id"] = await first("SELECT id FROM categories WHERE parent_id IS NULL ORDER BY name LIMIT 1");
+  ids["/admin/agent-tokens/:id"] = await first("SELECT id FROM api_tokens WHERE kind = 'agent' ORDER BY created_at DESC LIMIT 1");
 
   const passed = new Set<string>();
   const incomplete = new Set<string>();
