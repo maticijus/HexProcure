@@ -13,6 +13,7 @@
     "test:e2e": "next build && playwright test",
     "test:e2e:only": "playwright test",
     "seed:demo": "tsx scripts/seed-demo.ts",
+    "replay:agent": "tsx scripts/replay-agent.ts",
     "demo:url": "node -e \"console.log('http://localhost:' + (process.env.PORT || 3000))\"",
     "test:e2e:pirate": "E2E_LOCALE=pirate playwright test",
     "mcp:test": "npm --prefix services/mcp test",
