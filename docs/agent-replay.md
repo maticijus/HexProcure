@@ -28,7 +28,7 @@ The replay is one command that shows this end to end on demo data. It starts the
 
 You need Node 22 or later, a PostgreSQL 16 and an empty database with `demo` in its name. **The command deletes all data in that database.**
 
-If you have Docker, this starts such a database (if port 5432 is taken, change the first number and the port in `DATABASE_URL`):
+If you have Docker, this starts such a database (if port 5432 is taken, change the first `5432` and the port in `DATABASE_URL`):
 
 ```bash
 docker run -d --name hexprocure-replay -e POSTGRES_PASSWORD=replay -e POSTGRES_DB=hexprocure_demo -p 127.0.0.1:5432:5432 postgres:16
@@ -42,12 +42,12 @@ AUTH_SECRET=                # at least 32 random characters: openssl rand -hex 3
 INTEGRATION_ENC_KEY=        # 32 random bytes in base64: openssl rand -base64 32
 ```
 
-Then:
+Then install the packages and create the tables, make the two builds, and start the replay:
 
 ```bash
-npm ci && node --env-file=.env scripts/migrate.mjs                # install and create the tables
-npm run build && (cd services/mcp && npm ci --ignore-scripts && npm run build)   # the two builds
-HEXPROCURE_DEMO_SEED=1 npm run replay:agent                        # the replay
+npm ci && node --env-file=.env scripts/migrate.mjs
+npm run build && (cd services/mcp && npm ci --ignore-scripts && npm run build)
+HEXPROCURE_DEMO_SEED=1 npm run replay:agent
 ```
 
 `HEXPROCURE_DEMO_SEED=1` confirms that the database may be emptied. Keep it in the command and out of `.env`, so that no later command finds it there. A `DATABASE_URL` that is set in your shell wins over the one in `.env`. The first line of the output names the host and the database.
