@@ -128,7 +128,7 @@ You can also set `INTEGRATION_DISPATCH_INTERVAL_MS` (e.g. `60000`) to run dispat
 |---|---|---|
 | `whoami` | The token's kind, label, scopes, owner role, expiry, auto-approve limits and what is left of the 24 h allowance | any valid token |
 | `draft_requisition` | Creates a DRAFT from free-form lines. Supplier and cost center resolve by exact id or exact name only; anything missing or ambiguous creates nothing and returns `missing_fields` with candidates. A missing price may come back as a labelled suggestion (last PO price for the same supplier and description). Never submits | `requisitions:read`, `requisitions:write`; suggestions also `purchase-orders:read` |
-| `submit_requisition` | Submits a DRAFT and says which happened: auto-approved and a purchase order exists, waiting for human approval (and who is next), or rejected with the reason | `requisitions:write`, `purchase-orders:write` for auto-approval |
+| `submit_requisition` | Submits a DRAFT and says which happened: auto-approved and a purchase order exists, waiting for human approval (who is next, and `auto_approval_reason` when the app gives one), or rejected with the reason | `requisitions:write`, `purchase-orders:write` for auto-approval |
 | `get_request_status` | What is blocking a requisition: status, pending approver and since when, whether the budget blocks it, purchase order, receipts, invoices, and a `next_action` | `requisitions:read`; the purchase order and receipts also need `purchase-orders:read`, invoices need `invoices:read` (otherwise `not_permitted`) |
 | `record_receipt` | Goods receipt or service acceptance against a purchase order | `receipts:write` (never on an auto-approve token, by design) |
 | `create_rfq` | Creates a DRAFT RFQ from lines and invited suppliers (exact id or name; nothing is guessed), with an optional `category`. Nobody is contacted | `sourcing:write` |
@@ -184,7 +184,7 @@ Leave `autoApprove` out and every submit goes to a human. The token is shown onc
 
 `services/mcp/scripts/smoke.ts` drives the built server end to end against a running app and prints a transcript.
 
-`npm run replay:agent` runs a scripted example of an agent under limits through the MCP server: [docs/agent-replay.md](docs/agent-replay.md).
+`npm run replay:agent` runs a scripted example of an agent under limits through the MCP server: [docs/agent-replay.md](docs/agent-replay.md). The command deletes all data in its demo database.
 
 ## How this project uses AI
 

@@ -56,5 +56,5 @@ The `services/mcp` server exposes `whoami`, `draft_requisition`, `submit_requisi
 
 1. The agent calls `whoami` to learn its limits.
 2. "Three monitors for IT": `draft_requisition`. A missing price or an ambiguous supplier comes back as `missing_fields` with candidates (and the last PO price as a suggestion); the agent asks the human and calls again.
-3. The human agrees to the draft; the agent calls `submit_requisition`. The result says: auto-approved and ordered (with the PO id), waiting for human approval (with the next approver), or rejected (with the reason).
+3. The human agrees to the draft; the agent calls `submit_requisition`. The result says: auto-approved and ordered (with the PO id), waiting for human approval (with the next approver, and `auto_approval_reason` when the app gives one), or rejected (with the reason).
 4. `get_request_status` answers "what is blocking this" at any time, with a `next_action`. A token sees the purchase order, receipts and invoices only with the matching read scope (else `not_permitted`) and only a `budgetBlocked` flag, never budget figures. `next_action` is computed from the full data, so it can reveal that a purchase order or an invoice exists (for example `RECEIVE_GOODS`) to a token without those read scopes; no ids or amounts leak. This is accepted behaviour.
