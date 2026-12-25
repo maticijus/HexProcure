@@ -74,8 +74,8 @@ async function actorFromToken(request: Request, plaintext: string, holder: Holde
     throw new DomainError("FORBIDDEN", "Invalid or revoked API token");
   }
   // filled before the checks below, so their refusals are attributed
-  holder.token = { id: resolved.token.id, kind: resolved.token.kind, label: resolved.token.agentLabel };
-  holder.facts = requestFacts(request.method, request.url);
+  const token = { id: resolved.token.id, kind: resolved.token.kind, label: resolved.token.agentLabel };
+  holder.caller = { token, facts: requestFacts(request.method, request.url) };
   const path = apiPath(request.url);
   if (request.headers.has("idempotency-key") && !isSafeMethod(request.method) && !supportsIdempotency(request.method, path)) {
     throw new DomainError("VALIDATION", "Idempotency-Key is not supported on this endpoint; remove the header");
@@ -107,7 +107,11 @@ export async function getSessionAdmin(request: Request): Promise<Actor> {
 }
 
 export function getActor(request: Request): Promise<Actor> {
-  return resolveActor(request, beginActorContext());
+  const holder = beginActorContext();
+  return resolveActor(request, holder).then((actor) => {
+    if (actor.token) holder.token = holder.caller!.token;
+    return actor;
+  });
 }
 
 async function resolveActor(request: Request, holder: Holder): Promise<Actor> {

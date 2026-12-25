@@ -8,8 +8,10 @@ export interface TokenAttribution {
 }
 
 interface Holder {
+  /** The caller writes are attributed to: set once the token passed every check. */
   token: TokenAttribution | null;
-  facts: RefusalFacts | null;
+  /** Who a refusal is counted for: set as soon as the token verified, so it covers the checks after that. */
+  caller: { token: TokenAttribution; facts: RefusalFacts } | null;
 }
 
 const storage = new AsyncLocalStorage<Holder>();
@@ -19,7 +21,7 @@ const storage = new AsyncLocalStorage<Holder>();
  *  holder is filled in once the token is verified. Lets audit() attribute every
  *  write without threading the token through each service signature. */
 export function beginActorContext(): Holder {
-  const holder: Holder = { token: null, facts: null };
+  const holder: Holder = { token: null, caller: null };
   storage.enterWith(holder);
   return holder;
 }
@@ -28,7 +30,7 @@ export function beginActorContext(): Holder {
  *  For the vitest setup (scripts/test-env.ts) only, never for a request path: it keeps a bearer
  *  call of one test from colouring a later test of the same file. */
 export function clearActorContext(): void {
-  storage.enterWith({ token: null, facts: null });
+  storage.enterWith({ token: null, caller: null });
 }
 
 export function currentTokenAttribution(): TokenAttribution | null {
@@ -37,13 +39,13 @@ export function currentTokenAttribution(): TokenAttribution | null {
 
 /** The agent token and request facts of the current request, when a refusal of it is to be counted. */
 export function currentRefusalCaller(): { tokenId: string; facts: RefusalFacts } | null {
-  const holder = storage.getStore();
-  return holder?.token?.kind === "agent" && holder.facts ? { tokenId: holder.token.id, facts: holder.facts } : null;
+  const caller = storage.getStore()?.caller;
+  return caller?.token.kind === "agent" ? { tokenId: caller.token.id, facts: caller.facts } : null;
 }
 
 /** Runs `fn` with the given token (or none) as the caller, and restores the previous caller afterwards.
  *  Unlike beginActorContext this never leaks past `fn`: on Node 22 a store set with enterWith stays
  *  visible to every later step of the same async chain, including later tests in one file. */
 export function runWithToken<T>(token: TokenAttribution | null, fn: () => T): T {
-  return storage.run({ token, facts: null }, fn);
+  return storage.run({ token, caller: null }, fn);
 }

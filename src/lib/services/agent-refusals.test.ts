@@ -27,8 +27,7 @@ async function caller(kind: "agent" | "user" = "agent") {
 /** Synchronous: the holder only reaches the caller's later steps when it is opened in them. */
 function arm({ id, kind }: { id: string; kind: "agent" | "user" }) {
   const holder = beginActorContext();
-  holder.token = { id, kind, label: "Bot" };
-  holder.facts = requestFacts("POST", `http://x/api/v1/approvals/${UUID}/decide?secret=1`);
+  holder.caller = { token: { id, kind, label: "Bot" }, facts: requestFacts("POST", `http://x/api/v1/approvals/${UUID}/decide?secret=1`) };
 }
 
 describe("requestFacts", () => {
