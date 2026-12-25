@@ -24,10 +24,16 @@ The replay is one command that shows this end to end on demo data. It starts the
 
 You need Node 22 or later, a PostgreSQL 16 and an empty database with `demo` in its name. **The command deletes all data in that database.**
 
+If you have Docker, this starts such a database (if port 5432 is taken, change the first number and the port in `DATABASE_URL`):
+
+```bash
+docker run -d --name hexprocure-replay -e POSTGRES_PASSWORD=replay -e POSTGRES_DB=hexprocure_demo -p 127.0.0.1:5432:5432 postgres:16
+```
+
 Put these lines in `.env` in the repository root, with your own values:
 
 ```bash
-DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/hexprocure_demo
+DATABASE_URL=postgresql://postgres:replay@localhost:5432/hexprocure_demo   # the database above
 AUTH_SECRET=                # at least 32 random characters: openssl rand -hex 32
 INTEGRATION_ENC_KEY=        # 32 random bytes in base64: openssl rand -base64 32
 HEXPROCURE_DEMO_SEED=1      # confirms that the database may be wiped
