@@ -55,13 +55,13 @@ const assertPortFree = () =>
   });
 
 /** The driver error only: the message around it holds the whole statement and its parameters. */
-function databaseError(what: string, error: unknown): Error {
+function databaseError(what: string, error: unknown, hint = ""): Error {
   let cause = error as Error & { code?: string };
   while (cause.cause instanceof Error) cause = cause.cause;
   if (cause.code === "42P01" || cause.code === "42703") {
     return new Error(`the database has no tables, or old ones (${cause.code}). Run: node --env-file=.env scripts/migrate.mjs`);
   }
-  return new Error(`${what} (${cause.code ?? cause.message})`);
+  return new Error(`${what} (${cause.code ?? cause.message})${hint}`);
 }
 
 /** Empties the database, fills it with the demo data and returns the token of the agent. */
@@ -73,7 +73,7 @@ async function seed(): Promise<string> {
     await client.connect();
     await client.end();
   } catch (error) {
-    throw databaseError("the database cannot be opened. Start it and check DATABASE_URL", error);
+    throw databaseError("the database cannot be opened", error, ". Start it and check DATABASE_URL");
   }
   // Imported after the checks, so a refused run never opens a connection.
   const { runDemoSeed } = await import("../src/lib/demo/demo-seed");
