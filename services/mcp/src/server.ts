@@ -10,7 +10,7 @@ import { registerRequisitionTools } from "./tools/requisitions.js";
 import { registerSourcingTools } from "./tools/sourcing.js";
 
 export function createServer(client: ApiClient): McpServer {
-  const server = new McpServer({ name: "hexprocure", version: "0.3.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "hexprocure", version: "0.4.0" }, { instructions: INSTRUCTIONS });
   registerReadTools(server, client);
   registerDraftTool(server, client);
   registerRequisitionTools(server, client);

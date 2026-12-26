@@ -63,15 +63,16 @@ planned as 0.4.0 and 0.5.0 shipped together as 0.4.0, so the later numbers moved
 - An automated check of 44 page loads on 2026-12-23, published with the rules that passed; none is open in that scan (1280 px wide) ([accessibility-check.md](accessibility-check.md)). It is one scan, not a review by a person.
 - A demo profile with a one-command reset.
 
-### 0.6.0: agents under limits (unreleased)
+### 0.6.0: agents under limits (released 2026-12-26)
 
-- A public demo instance that resets every night. The repository has the demo profile; no public demo runs.
-- A page that shows what each agent token did and what the app refused. Merged, not released.
+- A page that shows what each agent token did and what the app refused.
 - A scripted example that anyone can replay: an agent raises requisitions, the daily
-  cap stops it, a person approves. Merged, not released.
+  cap stops it, a person approves.
+- E-invoice files are read in a worker thread, one at a time, with a time limit.
 
 ### 0.7.0: the rest of the loop
 
+- A public demo instance that resets every night, first planned for 0.6.0. The repository has the demo profile; no public demo runs.
 - Returns to a supplier.
 - A change to a purchase order after it was issued.
 - A credit for a price-only rebate on order goods.

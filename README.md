@@ -8,7 +8,7 @@ Open-core procure-to-pay for small and mid-sized businesses: RFQ quote compariso
 
 **Demo:** [3:25 walkthrough on YouTube](https://youtu.be/84E99d2E-c0) ([download](https://github.com/maticijus/hexprocure/releases/tag/demo-2026-12-08)). Also in [Pirate English](https://youtu.be/w3DTe2ZTqLc), the same app in another locale pack.
 
-**Status:** v0.5.0, an early release. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
+**Status:** v0.6.0, an early release. The procure-to-pay loop for indirect spend (goods and services a business buys to run itself, not production inventory) works end to end in the API and the UI. See [Known gaps](#known-gaps) before deploying. Changes are tracked in the [CHANGELOG](CHANGELOG.md).
 
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
@@ -167,7 +167,7 @@ Amounts come back as minor units plus a formatted string in the row currency. Ev
 }
 ```
 
-Leave `autoApprove` out and every submit goes to a human. The token is shown once. The server is on npm as [`hexprocure-mcp`](https://www.npmjs.com/package/hexprocure-mcp), so there is nothing to build (it needs Node.js 22 or later). Register it, for example in the Claude Desktop config (Claude Code: `claude mcp add hexprocure --env HEXPROCURE_URL=... --env HEXPROCURE_TOKEN=... -- npx -y hexprocure-mcp`):
+Leave `autoApprove` out and every submit goes to a human. The token is shown once. The server is on npm as [`hexprocure-mcp`](https://www.npmjs.com/package/hexprocure-mcp), so there is nothing to build (it needs Node.js 22 or later). On 2026-12-26 npm has version 0.3.0, which does not pass on `auto_approval_reason`; for that field, build 0.4.0 from a checkout as described below. Register it, for example in the Claude Desktop config (Claude Code: `claude mcp add hexprocure --env HEXPROCURE_URL=... --env HEXPROCURE_TOKEN=... -- npx -y hexprocure-mcp`):
 
 ```json
 {
@@ -185,6 +185,8 @@ Leave `autoApprove` out and every submit goes to a human. The token is shown onc
 ```
 
 To run it from a checkout instead, build with `cd services/mcp && npm install --ignore-scripts && npm run build` and use `node` with the path to `services/mcp/dist/index.js`.
+
+An ADMIN, or the owner of an agent token, can open `/admin/agent-tokens/<id>` to see what the agent did and what the app refused: [Activity and refusals](docs/agents.md#activity-and-refusals).
 
 `services/mcp/scripts/smoke.ts` drives the built server end to end against a running app and prints a transcript.
 
@@ -503,7 +505,7 @@ The core in this repository is Apache-2.0 and free to self-host with no seat cap
 [`ee/`](ee/) carries the source-available [HexProcure Commercial Licence](ee/LICENSE)
 (version 1.0) and `ee/features.ts`, the map from planned paid features (AI lanes,
 connector packs, SSO and more) to the tier that will unlock them. No feature is
-gated yet: everything in v0.5.0 works without a key. A licence key in
+gated yet: everything in v0.6.0 works without a key. A licence key in
 `HEXPROCURE_LICENSE`, verified offline against the Licensor's public key pinned
 in `src/lib/license.ts`, sets the tier and status returned by
 `GET /api/v1/license`; without a valid key the app runs as Community. Tiers and
