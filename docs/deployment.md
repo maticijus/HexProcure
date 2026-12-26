@@ -657,6 +657,7 @@ change them until the next reset.
 
 The commands below were run on 2026-12-24 against the test image `0.5.0-rc.1`.
 Both passed for that version, and both failed with the pattern of another version.
+They were run again on 2026-12-25 against `0.5.0`, with the same result.
 The image also started against an empty database and answered the health check.
 0.5.0 is the first release with a signed image.
 
@@ -699,12 +700,12 @@ You need [cosign](https://github.com/sigstore/cosign) 3.1.6 or newer and the
 refuses an anonymous pull, run `docker login ghcr.io` first with a token that
 has `read:packages`.
 
-Replace the version in both places: `0.5.0` in `IMAGE` and `0\.5\.0`, with the
+Replace the version in both places: `0.6.0` in `IMAGE` and `0\.6\.0`, with the
 backslashes, in `SIGNER`:
 
 ```bash
-IMAGE=ghcr.io/maticijus/hexprocure:0.5.0
-SIGNER='(?i)^https://github\.com/maticijus/HexProcure/\.github/workflows/release\.yml@refs/tags/v0\.5\.0$'
+IMAGE=ghcr.io/maticijus/hexprocure:0.6.0
+SIGNER='(?i)^https://github\.com/maticijus/HexProcure/\.github/workflows/release\.yml@refs/tags/v0\.6\.0$'
 
 # 1. the signature
 cosign verify "$IMAGE" \
