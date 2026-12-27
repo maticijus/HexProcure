@@ -1,5 +1,7 @@
 # hexprocure-mcp
 
+[![HexProcure MCP server](https://mcprush.com/badge/hexprocure-mcp/card.svg)](https://mcprush.com/to/hexprocure-mcp?ref=badge)
+
 [MCP](https://modelcontextprotocol.io) server (stdio) for
 [HexProcure](https://hexenkraft.cz/hexprocure.html), the open-core,
 self-hosted procure-to-pay app (the core is Apache-2.0, `ee/` is under the
