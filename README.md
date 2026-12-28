@@ -12,6 +12,8 @@ Open-core procure-to-pay for small and mid-sized businesses: RFQ quote compariso
 
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
+[![HexProcure MCP server](https://mcprush.com/badge/hexprocure-mcp/card.svg)](https://mcprush.com/to/hexprocure-mcp?ref=badge)
+
 ## Why
 
 Small teams manage purchasing over email and spreadsheets: no approval control, no PO trail, invoice mismatches discovered at month-end. Enterprise suites cost thousands per month and take weeks to implement. HexProcure covers the core procure-to-pay loop and runs on your own server.
