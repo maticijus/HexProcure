@@ -67,7 +67,7 @@ Sizes: small is under a day, medium is a few days, large is a week or more. "Ema
 | 2 | Supplier identifiers (VAT id, country, endpoint scheme and id), in forms and the CSV import, and matching on them in the importer. Overlaps deferred rows 15 and 40 | Medium | Yes | Yes |
 | 3 | Review queue: a person turns an inbox item into an invoice, reusing the existing new-invoice form. Full automatic saving is not possible today, because an invoice without an order needs an issue date and a cost center per line. `docs/ai-roadmap.md` item 8 already names a review queue | Medium | Yes | Yes |
 | 4 | The buyer's own identity, and a check that the buyer in the file is this organisation | Small to medium | Yes | Yes |
-| 5 | Mail receiver: read a mailbox, take the XML or PDF attachments, put them in the inbox. `docs/ai-roadmap.md` item 8 describes it as an IMAP poll and rates the whole item medium | Medium, per that page | Yes | No |
+| 5 | Mail receiver: read a mailbox, take the XML or PDF attachments, put them in the inbox. `docs/ai-roadmap.md` item 8 describes it as an IMAP poll | Not sized separately; item 8 rates the whole item medium friction | Yes | No |
 | 6 | Access point receiver: a poller, or a webhook with a signature check. A webhook needs a public path and a poller does not. Both need an actor that is not a user | Small to medium | No | Yes |
 | 7 | Envelope unwrap, if the provider delivers the envelope | Small | No | Yes |
 | 8 | Peppol BIS rules and any national rules | Large. Needed only if the access point does not validate | No | Maybe |
@@ -90,7 +90,7 @@ Vendor pages are vendor marketing. Prices exclude VAT.
 | Storecove | Per legal entity, amount not found | Webhook or pull queue | Production only after a signed contract | Lane report |
 | Billit, B2Brouter, Qvalia, ePošťák | Mixed; B2Brouter is quote only | Mostly webhooks | Mixed | Lane report |
 
-What this means for a self-hosted install: the customer opens its own account with a provider and pastes the key into HexProcure. With polling, no server of ours is in the path and the install needs no open inbound port. According to the lane report, the providers read register the customer's participant id and carry the identity check; whether a given provider does so for a given country is a question to put to that provider (section 6, point 4). The provider APIs differ, so the app needs one inbound adapter interface and a small driver per provider, the same shape as the outgoing `Connector` interface.
+What this means for a self-hosted install: the customer opens its own account with a provider and pastes the key into HexProcure. With polling, no server of ours is in the path and the install needs no open inbound port. According to the lane report, the providers whose pages were read register the customer's participant id and carry the identity check; whether a given provider does so for a given country is a question to put to that provider (section 6, point 4). The provider APIs differ, so the app needs one inbound adapter interface and a small driver per provider, the same shape as the outgoing `Connector` interface.
 
 What this means for a hosted HexProcure: one partner account with pooled volume. The cost per document then comes out of the flat tier price. At Recommand's published rates, 1,000 documents a month across all customers cost 99 EUR. HexProcure would be a recorded intermediary and may have to carry the identity checks of its customers (lane report).
 
@@ -99,7 +99,7 @@ What this means for a hosted HexProcure: one partner account with pooled volume.
 | Item | What the pages say | Label |
 |---|---|---|
 | Fees for an organisation of 1 to 50 staff, access point only | 1,050 EUR sign-up, 1,850 EUR a year, 1,500 EUR certification fee that is then added to each year | Checked: OpenPeppol fees page |
-| Fees with an own SMP (service metadata publisher, the directory entry that says where a receiver is reached), 1 to 10 staff | 1,800 EUR sign-up, 2,750 EUR a year, 2,500 EUR certification fee each year | Checked: same page |
+| Fees with an own SMP (service metadata publisher, the service that publishes where a receiver is reached), 1 to 10 staff | 1,800 EUR sign-up, 2,750 EUR a year, 2,500 EUR certification fee each year | Checked: same page |
 | Security | Every service provider must hold an ISO/IEC 27001 certificate or an equivalent from 1 October 2027 | Checked: OpenPeppol implementation plan, updated 25.6.2026 |
 | Security for a new provider | No first production certificate without that certificate from 1 January 2027 | Lane report: a search excerpt of an Australian authority page, not seen on an OpenPeppol page |
 | Agreement | The Czech Republic has no national Peppol authority, so the agreement is with OpenPeppol | Lane report |
@@ -112,7 +112,7 @@ Route B does nothing for a self-hosted install: the certificate belongs to the s
 
 1. Do not become an access point. The yearly fees, the ISO/IEC 27001 certificate and the duties towards end users are out of proportion for a product without a production user, and the route does not serve self-hosted installs.
 2. When receiving is built, build pieces 1 to 4 of section 4 first. They serve email and Peppol alike, and pieces 2 and 4 are already wanted by the invoice rules (deferred rows 15 and 40).
-3. Then the mail receiver (piece 5), because German suppliers must issue structured invoices from 2027 and the mail route needs no third party.
+3. Then the mail receiver (piece 5), because larger German suppliers must issue them from 2027 and all from 2028, and the mail route needs no third party.
 4. Then the Peppol receiver (piece 6, and piece 7 if needed) as a polling driver for one hosted provider, chosen with the first customer that needs it. Ask that provider in writing two things before building: whether it validates Peppol rules before delivery, which decides piece 8, and whether it registers a company from the customer's country, including one without a VAT number.
 5. The triggers: a German user needs the mail route. The Peppol driver waits for a Belgian user, or for the United Kingdom rules due 12 to 18 months before April 2029.
 
